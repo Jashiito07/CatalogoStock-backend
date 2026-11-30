@@ -1,7 +1,8 @@
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import { ImportacionNoEncontradaError } from '../../dominio/errores-importacion.js';
-import { eliminarImportacion } from '../eliminar-importacion.js';
+import { borrarFotos, eliminarImportacion } from '../eliminar-importacion.js';
+import type { AlmacenFotosImportacion } from '../puertos/almacen-fotos.puerto.js';
 import type { BorradorRepositorio } from '../puertos/borrador.repositorio.js';
 import type { ImportacionRepositorio } from '../puertos/importacion.repositorio.js';
 
@@ -16,7 +17,8 @@ export interface DatosEliminarImportacion {
  * cualquier estado) y sus borradores; **nunca** los productos ya creados ni
  * sus precios. Libera la huella: el mismo PDF puede subirse otra vez. 404 si
  * no existe (también ante dos eliminaciones simultáneas: gana la primera).
- * `IMPORTACION_ELIMINADA` con `motivo: MANUAL` en la misma transacción.
+ * `IMPORTACION_ELIMINADA` con `motivo: MANUAL` en la misma transacción. Al
+ * confirmarla, borra del disco los archivos de sus fotos propuestas (D-64).
  */
 export class EliminarImportacionCasoUso {
   constructor(
@@ -24,10 +26,11 @@ export class EliminarImportacionCasoUso {
     private readonly borradores: BorradorRepositorio,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly almacenFotos: AlmacenFotosImportacion,
   ) {}
 
   async ejecutar(datos: DatosEliminarImportacion): Promise<void> {
-    await this.unidadTrabajo.ejecutar(async () => {
+    const archivos = await this.unidadTrabajo.ejecutar(async () => {
       const importacion = await this.importaciones.bloquearPorId(
         datos.idImportacion,
       );
@@ -35,7 +38,7 @@ export class EliminarImportacionCasoUso {
       if (importacion === null || !importacion.perteneceA(datos.idVendedor)) {
         throw new ImportacionNoEncontradaError();
       }
-      const eliminada = await eliminarImportacion(
+      const { eliminada, fotos } = await eliminarImportacion(
         {
           importaciones: this.importaciones,
           borradores: this.borradores,
@@ -48,6 +51,8 @@ export class EliminarImportacionCasoUso {
       if (!eliminada) {
         throw new ImportacionNoEncontradaError();
       }
+      return fotos;
     });
+    await borrarFotos(this.almacenFotos, archivos);
   }
 }

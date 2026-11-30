@@ -88,3 +88,37 @@ export class BorradorNoEditableError extends ReglaNegocioError {
     );
   }
 }
+
+/** D-64: el PDF enviado para recortar fotos no tiene la huella de la importación (422 `PDF_DISTINTO`). */
+export class PdfDistintoError extends ReglaNegocioError {
+  constructor() {
+    super('PDF_DISTINTO', 'El PDF no es el mismo de esta importación.');
+  }
+}
+
+/** D-64: ya hay un recorte de fotos en curso para la importación (409 `FOTOS_EN_PROCESO`). */
+export class FotosEnProcesoError extends ConflictoError {
+  constructor() {
+    super(
+      'FOTOS_EN_PROCESO',
+      'Las fotos de esta importación se están procesando. Espere a que terminen.',
+    );
+  }
+}
+
+/** D-64: solo se recortan fotos de los catálogos de Yanbal (422 `SIN_FOTOS_PARA_PERFIL`). */
+export class SinFotosParaPerfilError extends ReglaNegocioError {
+  constructor() {
+    super(
+      'SIN_FOTOS_PARA_PERFIL',
+      'Las fotos solo se recortan de los catálogos de Yanbal.',
+    );
+  }
+}
+
+/** D-64: la foto propuesta no existe (404 `NO_ENCONTRADO`). */
+export class FotoNoEncontradaError extends NoEncontradoError {
+  constructor() {
+    super('La foto no existe.');
+  }
+}

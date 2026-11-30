@@ -243,6 +243,9 @@ describe('Subfase 2.8 (e2e): importación asistida del catálogo en PDF (RF-PRO-
         creadaEn: expect.any(String),
         archivadaEn: null,
         eliminaEn: null,
+        // D-64: Yanbal recorta las fotos propuestas en segundo plano.
+        estadoFotos: 'PROCESANDO',
+        fotosPropuestas: null,
       });
       const lista = await borradores(importacion.id);
       expect(lista).toMatchObject({ pagina: 1, tamanio: 20, total: 3 });

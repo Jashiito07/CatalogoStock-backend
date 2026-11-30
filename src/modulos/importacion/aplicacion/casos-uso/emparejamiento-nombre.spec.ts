@@ -20,6 +20,11 @@ import {
   ProductosExistentesFalso,
   RelojFalso,
   UnidadDeTrabajoFalsa,
+  AlmacenFotosEnMemoria,
+  type AprobacionSoloResultados,
+  asignadorFotosFalso,
+  ProgramadorFotosFalso,
+  soloResultados,
 } from './dobles.prueba-spec.js';
 import { EditarBorradorCasoUso } from './editar-borrador.caso-uso.js';
 import { ListarBorradoresCasoUso } from './listar-borradores.caso-uso.js';
@@ -64,7 +69,7 @@ describe('D-57: emparejado por nombre y filtro accion (casos de uso)', () => {
   let existentes: ProductosExistentesFalso;
   let creador: CreadorProductosFalso;
   let crear: CrearImportacionCasoUso;
-  let aprobar: AprobarBorradoresCasoUso;
+  let aprobar: AprobacionSoloResultados;
   let listar: ListarBorradoresCasoUso;
   let editar: EditarBorradorCasoUso;
   let contador = 0;
@@ -91,18 +96,29 @@ describe('D-57: emparejado por nombre y filtro accion (casos de uso)', () => {
       unidad,
       auditoria,
       new CalculadorTotalesImportacion(borradores, existentes),
+      new ProgramadorFotosFalso(),
     );
-    aprobar = new AprobarBorradoresCasoUso(
-      borradores,
-      creador,
-      existentes,
-      marcas,
-      reloj,
-      unidad,
-      auditoria,
+    aprobar = soloResultados(
+      new AprobarBorradoresCasoUso(
+        borradores,
+        creador,
+        existentes,
+        marcas,
+        reloj,
+        unidad,
+        auditoria,
+        asignadorFotosFalso(),
+      ),
     );
     listar = new ListarBorradoresCasoUso(importaciones, borradores, existentes);
-    editar = new EditarBorradorCasoUso(borradores, marcas, existentes, reloj, unidad);
+    editar = new EditarBorradorCasoUso(
+      borradores,
+      marcas,
+      existentes,
+      reloj,
+      unidad,
+      new AlmacenFotosEnMemoria(),
+    );
   });
 
   const importar = (items?: readonly Item[], marcaId: string = ID_MARCA_ACTIVA) => {

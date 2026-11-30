@@ -24,9 +24,14 @@ import {
   type Disponibilidad,
 } from '../../../productos/validaciones.js';
 import type { Borrador } from '../../dominio/borrador.js';
+import type { EstadoFotos, FotoPropuesta } from '../../dominio/foto-propuesta.js';
+import type { PlanFoto } from '../../dominio/fotos-borradores.js';
 import type { Importacion, TotalesBorradores } from '../../dominio/importacion.js';
 import { requiereRevision } from '../../dominio/advertencias.js';
 import type { PaginaTexto } from '../../dominio/texto-pagina.js';
+import { AsignadorFotos } from '../asignador-fotos.js';
+import type { ProgramadorFotos, TrabajoFotos } from '../procesador-fotos.js';
+import type { AlmacenFotosImportacion } from '../puertos/almacen-fotos.puerto.js';
 import type {
   BorradorRepositorio,
   FiltroBorradores,
@@ -39,6 +44,8 @@ import type {
   DatosProductoAprobado,
 } from '../puertos/creador-productos.puerto.js';
 import type { DirectorioMarcas } from '../puertos/directorio-marcas.puerto.js';
+import type { ExtractorFotosPdf } from '../puertos/extractor-fotos.puerto.js';
+import type { FotosProductos } from '../puertos/fotos-productos.puerto.js';
 import {
   type FiltroImportaciones,
   HuellaDuplicadaError,
@@ -51,6 +58,12 @@ import type {
   ProductoSinCodigo,
   ProductosExistentes,
 } from '../puertos/productos-existentes.puerto.js';
+import type { RegistroTecnico } from '../puertos/registro-tecnico.puerto.js';
+import type {
+  AprobarBorradoresCasoUso,
+  DatosAprobarBorradores,
+  ResultadoAprobacion,
+} from './aprobar-borradores.caso-uso.js';
 
 export const INICIO = new Date('2026-11-16T15:00:00.000Z');
 export const ID_VENDEDOR = '00000000-0000-4000-8000-0000000000aa';
@@ -198,6 +211,34 @@ export class ImportacionRepositorioEnMemoria implements ImportacionRepositorio {
     this.importaciones = this.importaciones.filter((i) => i.id !== id);
     return Promise.resolve(this.importaciones.length < antes);
   }
+
+  marcarFotos(
+    id: string,
+    estado: EstadoFotos,
+    fotosPropuestas: number | null,
+  ): Promise<boolean> {
+    const indice = this.importaciones.findIndex((i) => i.id === id);
+    if (indice < 0) {
+      return Promise.resolve(false);
+    }
+    this.importaciones[indice] = this.importaciones[indice].conEstadoFotos(
+      estado,
+      fotosPropuestas,
+    );
+    return Promise.resolve(true);
+  }
+
+  marcarFotosInterrumpidas(excepto: readonly string[]): Promise<number> {
+    let cambiadas = 0;
+    this.importaciones = this.importaciones.map((i) => {
+      if (i.estadoFotos === 'PROCESANDO' && !excepto.includes(i.id)) {
+        cambiadas++;
+        return i.conEstadoFotos('FALLIDA', null);
+      }
+      return i;
+    });
+    return Promise.resolve(cambiadas);
+  }
 }
 
 export class BorradorRepositorioEnMemoria implements BorradorRepositorio {
@@ -232,6 +273,35 @@ export class BorradorRepositorioEnMemoria implements BorradorRepositorio {
     }
     this.borradores[indice] = borrador;
     return Promise.resolve(true);
+  }
+
+  guardarFoto(id: string, foto: FotoPropuesta | null): Promise<boolean> {
+    const indice = this.borradores.findIndex((b) => b.id === id);
+    if (indice < 0) {
+      return Promise.resolve(false);
+    }
+    const actual = this.borradores[indice];
+    this.borradores[indice] = foto === null ? actual.sinFoto() : actual.conFoto(foto);
+    return Promise.resolve(true);
+  }
+
+  listarDeImportacion(idImportacion: string): Promise<Borrador[]> {
+    return Promise.resolve(
+      this.borradores
+        .filter((b) => b.idImportacion === idImportacion)
+        .toSorted(
+          (a, b) =>
+            a.pagina - b.pagina || a.posicion - b.posicion || a.id.localeCompare(b.id),
+        ),
+    );
+  }
+
+  fotosDeImportacion(idImportacion: string): Promise<string[]> {
+    return Promise.resolve(
+      this.borradores
+        .filter((b) => b.idImportacion === idImportacion)
+        .flatMap((b) => (b.foto === null ? [] : [b.foto.nombreArchivo])),
+    );
   }
 
   listar(
@@ -595,4 +665,133 @@ export class AuditoriaFalsa implements ServicioAuditoria {
   acciones(): string[] {
     return this.registradas.map((r) => r.actividad.accion);
   }
+}
+
+
+/** Almacén de fotos propuestas en memoria (D-64); como el de disco, nunca sobrescribe. */
+export class AlmacenFotosEnMemoria implements AlmacenFotosImportacion {
+  archivos = new Map<string, Uint8Array>();
+  /** Si se define, `guardar` falla después de guardar esta cantidad de archivos. */
+  fallarDespuesDe: number | undefined;
+  private guardados = 0;
+
+  guardar(nombreArchivo: string, contenido: Uint8Array): Promise<void> {
+    if (this.fallarDespuesDe !== undefined && this.guardados >= this.fallarDespuesDe) {
+      return Promise.reject(new Error('disco lleno'));
+    }
+    if (this.archivos.has(nombreArchivo)) {
+      return Promise.reject(new Error('ya existe'));
+    }
+    this.guardados++;
+    this.archivos.set(nombreArchivo, contenido);
+    return Promise.resolve();
+  }
+
+  eliminar(nombreArchivo: string): Promise<void> {
+    this.archivos.delete(nombreArchivo);
+    return Promise.resolve();
+  }
+
+  leer(nombreArchivo: string): Promise<Uint8Array | null> {
+    return Promise.resolve(this.archivos.get(nombreArchivo) ?? null);
+  }
+}
+
+/**
+ * Recorte falso (D-64): no lee el PDF; devuelve `foto-<idBorrador>` por cada
+ * plan que no hereda, salvo los de `sinFoto`. Guarda los planes recibidos.
+ */
+export class ExtractorFotosFalso implements ExtractorFotosPdf {
+  llamadas: PlanFoto[][] = [];
+  sinFoto = new Set<string>();
+  error: Error | undefined;
+  /** Si se define, `recortar` espera a que se resuelva (para probar la cola). */
+  espera: Promise<void> | undefined;
+
+  async recortar(
+    _contenido: Uint8Array,
+    planes: readonly PlanFoto[],
+  ): Promise<Map<string, Uint8Array>> {
+    this.llamadas.push([...planes]);
+    if (this.espera !== undefined) {
+      await this.espera;
+    }
+    if (this.error !== undefined) {
+      throw this.error;
+    }
+    const resultado = new Map<string, Uint8Array>();
+    for (const plan of planes) {
+      if (plan.heredaDe === null && !this.sinFoto.has(plan.idBorrador)) {
+        resultado.set(plan.idBorrador, new TextEncoder().encode(`foto-${plan.idBorrador}`));
+      }
+    }
+    return resultado;
+  }
+}
+
+/** `productos` falso para las fotos (D-64): cuántas imágenes tiene cada producto. */
+export class FotosProductosFalso implements FotosProductos {
+  imagenes = new Map<string, number>();
+  llamadas: Array<{ idVendedor: string; idProducto: string; contenido: string }> = [];
+  /** Productos para los que `productos` falla (p. ej. imagen ilegible). */
+  fallos = new Set<string>();
+
+  agregarSiNoTiene(
+    idVendedor: string,
+    idProducto: string,
+    contenido: Uint8Array,
+  ): Promise<boolean> {
+    this.llamadas.push({
+      idVendedor,
+      idProducto,
+      contenido: new TextDecoder().decode(contenido),
+    });
+    if (this.fallos.has(idProducto)) {
+      return Promise.reject(new Error('imagen ilegible'));
+    }
+    if ((this.imagenes.get(idProducto) ?? 0) > 0) {
+      return Promise.resolve(false);
+    }
+    this.imagenes.set(idProducto, 1);
+    return Promise.resolve(true);
+  }
+}
+
+export class RegistroTecnicoFalso implements RegistroTecnico {
+  mensajes: string[] = [];
+
+  advertir(mensaje: string): void {
+    this.mensajes.push(mensaje);
+  }
+}
+
+/** Programador de recortes falso (D-64): solo anota los trabajos. */
+export class ProgramadorFotosFalso implements ProgramadorFotos {
+  trabajos: TrabajoFotos[] = [];
+
+  programar(trabajo: TrabajoFotos): void {
+    this.trabajos.push(trabajo);
+  }
+}
+
+/** Asignador de fotos (D-64) con dobles, para los casos de uso que lo necesitan y no prueban fotos. */
+export function asignadorFotosFalso(): AsignadorFotos {
+  return new AsignadorFotos(
+    new AlmacenFotosEnMemoria(),
+    new FotosProductosFalso(),
+    new RegistroTecnicoFalso(),
+  );
+}
+
+/** La aprobación vista solo por sus resultados (las pruebas anteriores a D-64 no miran `fotosAsignadas`). */
+export interface AprobacionSoloResultados {
+  ejecutar(datos: DatosAprobarBorradores): Promise<ResultadoAprobacion[]>;
+}
+
+export function soloResultados(
+  caso: AprobarBorradoresCasoUso,
+): AprobacionSoloResultados {
+  return {
+    ejecutar: async (datos) => (await caso.ejecutar(datos)).resultados,
+  };
 }

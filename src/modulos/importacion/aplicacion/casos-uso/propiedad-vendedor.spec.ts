@@ -18,6 +18,11 @@ import {
   ProductosExistentesFalso,
   RelojFalso,
   UnidadDeTrabajoFalsa,
+  AlmacenFotosEnMemoria,
+  type AprobacionSoloResultados,
+  asignadorFotosFalso,
+  ProgramadorFotosFalso,
+  soloResultados,
 } from './dobles.prueba-spec.js';
 import { EliminarImportacionCasoUso } from './eliminar-importacion.caso-uso.js';
 import { ListarAusentesCasoUso } from './listar-ausentes.caso-uso.js';
@@ -48,7 +53,7 @@ describe('D-60: propiedad de las importaciones y los borradores por Vendedor', (
   let borradores: BorradorRepositorioEnMemoria;
   let existentes: ProductosExistentesFalso;
   let crear: CrearImportacionCasoUso;
-  let aprobar: AprobarBorradoresCasoUso;
+  let aprobar: AprobacionSoloResultados;
   let descartar: DescartarBorradoresCasoUso;
   let listarBorradores: ListarBorradoresCasoUso;
   let listarImportaciones: ListarImportacionesCasoUso;
@@ -93,14 +98,32 @@ describe('D-60: propiedad de las importaciones y los borradores por Vendedor', (
       unidad,
       auditoria,
       totales,
+      new ProgramadorFotosFalso(),
     );
-    aprobar = new AprobarBorradoresCasoUso(borradores, creador, existentes, marcas, reloj, unidad, auditoria);
+    aprobar = soloResultados(
+      new AprobarBorradoresCasoUso(
+        borradores,
+        creador,
+        existentes,
+        marcas,
+        reloj,
+        unidad,
+        auditoria,
+        asignadorFotosFalso(),
+      ),
+    );
     descartar = new DescartarBorradoresCasoUso(borradores, reloj, unidad, auditoria);
     listarBorradores = new ListarBorradoresCasoUso(importaciones, borradores, existentes);
     listarImportaciones = new ListarImportacionesCasoUso(importaciones, totales, marcas);
     obtener = new ObtenerImportacionCasoUso(importaciones, totales, marcas);
     ausentes = new ListarAusentesCasoUso(importaciones, borradores, existentes);
-    eliminar = new EliminarImportacionCasoUso(importaciones, borradores, unidad, auditoria);
+    eliminar = new EliminarImportacionCasoUso(
+      importaciones,
+      borradores,
+      unidad,
+      auditoria,
+      new AlmacenFotosEnMemoria(),
+    );
   });
 
   const importar = (idVendedor: string) =>

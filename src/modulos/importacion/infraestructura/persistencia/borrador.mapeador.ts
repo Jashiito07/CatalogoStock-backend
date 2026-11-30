@@ -1,9 +1,35 @@
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { Borrador } from '../../dominio/borrador.js';
+import {
+  type FotoPropuesta,
+  nombreDeRutaFoto,
+  rutaDeFoto,
+} from '../../dominio/foto-propuesta.js';
 import { BorradorOrmEntity } from './borrador.orm-entity.js';
+
+/** Foto propuesta de la fila (D-64); una ruta con otro formato se ignora (la restricción de la tabla lo impide). */
+function fotoDe(fila: BorradorOrmEntity): FotoPropuesta | null {
+  if (fila.rutaFoto === null) {
+    return null;
+  }
+  const nombreArchivo = nombreDeRutaFoto(fila.rutaFoto);
+  return nombreArchivo === null
+    ? null
+    : { nombreArchivo, heredada: fila.fotoHeredada };
+}
 
 /** Traduce entre la fila de `borradores_producto` y la entidad de dominio. */
 export const BorradorMapeador = {
+  /** Columnas de la foto propuesta (D-64). */
+  columnasFoto(foto: FotoPropuesta | null): {
+    rutaFoto: string | null;
+    fotoHeredada: boolean;
+  } {
+    return foto === null
+      ? { rutaFoto: null, fotoHeredada: false }
+      : { rutaFoto: rutaDeFoto(foto.nombreArchivo), fotoHeredada: foto.heredada };
+  },
+
   aDominio(fila: BorradorOrmEntity): Borrador {
     return Borrador.reconstituir({
       id: fila.id,
@@ -22,6 +48,7 @@ export const BorradorMapeador = {
       estado: fila.estado,
       advertencias: fila.advertencias,
       idProducto: fila.idProducto,
+      foto: fotoDe(fila),
       creadoEn: fila.fechaCreacion,
       actualizadoEn: fila.fechaActualizacion,
     });
@@ -45,6 +72,11 @@ export const BorradorMapeador = {
     fila.estado = borrador.estado;
     fila.advertencias = [...borrador.advertencias];
     fila.idProducto = borrador.idProducto;
+    const { rutaFoto, fotoHeredada } = BorradorMapeador.columnasFoto(
+      borrador.foto,
+    );
+    fila.rutaFoto = rutaFoto;
+    fila.fotoHeredada = fotoHeredada;
     fila.fechaCreacion = borrador.creadoEn;
     fila.fechaActualizacion = borrador.actualizadoEn;
     return fila;

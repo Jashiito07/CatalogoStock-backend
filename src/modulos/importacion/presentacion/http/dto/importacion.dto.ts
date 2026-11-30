@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  Equals,
   IsArray,
   IsBoolean,
   IsInt,
@@ -31,7 +32,11 @@ import {
   ACCIONES_REVISION,
   esAccionRevision,
 } from '../../../dominio/accion-revision.js';
-import { ESTADOS_BORRADOR, esEstadoBorrador } from '../../../dominio/borrador.js';
+import {
+  ESTADOS_BORRADOR,
+  esEstadoBorrador,
+  MENSAJE_QUITAR_FOTO_INVALIDO,
+} from '../../../dominio/borrador.js';
 import {
   ESTADOS_IMPORTACION,
   esEstadoImportacion,
@@ -104,7 +109,7 @@ export class ConsultaBorradoresDto extends PaginacionDto {
 /**
  * Cuerpo parcial de `PATCH /productos/importaciones/borradores/{id}`: las
  * mismas validaciones que `POST /productos`; ningún campo admite `null` y uno
- * no declarado responde 400.
+ * no declarado responde 400. D-64: `quitarFoto` solo admite `true`.
  */
 export class EditarBorradorDto {
   @ValidateIf(presente)
@@ -126,6 +131,11 @@ export class EditarBorradorDto {
   @ValidateIf(presente)
   @CumpleReglaDominio(validarDisponibilidad, MENSAJE_DISPONIBILIDAD_INVALIDA)
   disponibilidad?: string;
+
+  /** D-64: `true` quita la foto propuesta del borrador. */
+  @ValidateIf(presente)
+  @Equals(true, { message: MENSAJE_QUITAR_FOTO_INVALIDO })
+  quitarFoto?: boolean;
 }
 
 /** Cuerpo de `aprobar` y `descartar`: de 1 a 100 ids de borrador. */

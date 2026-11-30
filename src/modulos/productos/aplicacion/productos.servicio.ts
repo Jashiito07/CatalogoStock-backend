@@ -5,6 +5,7 @@ import type {
 import { claveDeEmparejamiento } from '../dominio/busqueda.js';
 import type { ProductoPublico } from '../dominio/producto.js';
 import type { ActualizarProductoCasoUso } from './casos-uso/actualizar-producto.caso-uso.js';
+import type { AgregarImagenCasoUso } from './casos-uso/agregar-imagen.caso-uso.js';
 import type {
   CrearProductoCasoUso,
   DatosCrearProducto,
@@ -22,6 +23,7 @@ export class ProductosServicio {
     private readonly productos: ProductoRepositorio,
     private readonly crearProducto: CrearProductoCasoUso,
     private readonly actualizarProducto: ActualizarProductoCasoUso,
+    private readonly agregarImagen: AgregarImagenCasoUso,
   ) {}
 
   /** El producto no eliminado o `null` (un eliminado se trata como inexistente, PA-07). */
@@ -141,6 +143,27 @@ export class ProductosServicio {
       idProducto: datos.idProducto,
       cambios: { precio: datos.precio },
     });
+  }
+
+  /**
+   * Agrega una imagen al producto **solo si no tiene ninguna** (D-64: la foto
+   * propuesta de un borrador aprobado). Es exactamente `POST
+   * /productos/{id}/imagenes`: valida el archivo, lo procesa (D-62: JPEG de
+   * 800 px y miniatura de 320 px, sin EXIF), comprueba que el producto sea del
+   * Vendedor (404 si no, D-60) y registra `IMAGEN_AGREGADA`. Devuelve `false`
+   * sin cambiar nada si el producto ya tenía al menos una imagen.
+   */
+  async agregarImagenSiNoTiene(
+    idVendedor: string,
+    idProducto: string,
+    contenido: Uint8Array,
+  ): Promise<boolean> {
+    const imagen = await this.agregarImagen.ejecutarSiNoTiene({
+      idVendedor,
+      idProducto,
+      contenido,
+    });
+    return imagen !== null;
   }
 
   /**

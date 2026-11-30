@@ -1,3 +1,5 @@
+import { createCanvas } from '@napi-rs/canvas';
+
 /**
  * Generador de PDF sintéticos mínimos para las pruebas (D-49, D-55): el PDF
  * real de referencia no se versiona y las pruebas no llevan binarios. El
@@ -5,7 +7,9 @@
  * `.spec.ts`, para que Vitest no lo tome como archivo de pruebas.
  *
  * Cada línea es un texto Helvetica (WinAnsi) con su posición **desde el borde
- * superior** de la página; las páginas miden 510 x 708 puntos.
+ * superior** de la página; las páginas miden 510 x 708 puntos. Una página
+ * puede llevar además una imagen JPEG de fondo que la cubre entera, como las
+ * páginas del catálogo real (D-64: de ahí se recortan las fotos propuestas).
  */
 export interface LineaSintetica {
   texto: string;
@@ -15,8 +19,34 @@ export interface LineaSintetica {
   tamanio?: number;
 }
 
-const ANCHO = 510;
-const ALTO = 708;
+/** Imagen JPEG (`/DCTDecode`, RGB de 8 bits) que se dibuja de fondo en toda la página. */
+export interface FondoSintetico {
+  jpeg: Uint8Array;
+  /** Píxeles de la imagen (no los puntos de la página). */
+  ancho: number;
+  alto: number;
+}
+
+/** Página con su texto y, si se da, su imagen de fondo. */
+export interface PaginaSintetica {
+  lineas: readonly LineaSintetica[];
+  fondo?: FondoSintetico;
+}
+
+/** Rectángulo o elipse de color, en **puntos** de la página y desde el borde superior. */
+export interface FiguraSintetica {
+  forma: 'rectangulo' | 'elipse';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  color: string;
+}
+
+export const ANCHO_PAGINA_SINTETICA = 510;
+export const ALTO_PAGINA_SINTETICA = 708;
+const ANCHO = ANCHO_PAGINA_SINTETICA;
+const ALTO = ALTO_PAGINA_SINTETICA;
 
 /** Literal PDF en WinAnsi: escapa `( ) \` y escribe los caracteres no ASCII en octal. */
 function literal(texto: string): string {
@@ -50,19 +80,50 @@ export function crearPdfSintetico(
   paginas: readonly (readonly LineaSintetica[])[],
   extraTrailer = '',
 ): Buffer {
+  return crearPdfSinteticoConFondos(
+    paginas.map((lineas) => ({ lineas })),
+    extraTrailer,
+  );
+}
+
+/**
+ * Como `crearPdfSintetico`, pero cada página puede llevar una imagen JPEG de
+ * fondo (`/Im1`), dibujada antes del texto y estirada a toda la página. Los
+ * bytes del JPEG viajan tal cual dentro del flujo (`latin1` los conserva).
+ */
+export function crearPdfSinteticoConFondos(
+  paginas: readonly PaginaSintetica[],
+  extraTrailer = '',
+): Buffer {
   const objetos: string[] = [];
-  const idsPagina = paginas.map((_p, i) => 4 + i * 2);
+  const idsPagina: number[] = [];
+  let siguienteId = 4;
+  const ids = paginas.map((pagina) => {
+    const idPagina = siguienteId++;
+    const idContenido = siguienteId++;
+    const idImagen = pagina.fondo === undefined ? null : siguienteId++;
+    idsPagina.push(idPagina);
+    return { idPagina, idContenido, idImagen };
+  });
   objetos[1] = '<< /Type /Catalog /Pages 2 0 R >>';
   objetos[2] = `<< /Type /Pages /Kids [${idsPagina.map((id) => `${id} 0 R`).join(' ')}] /Count ${paginas.length} >>`;
   objetos[3] =
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
-  paginas.forEach((lineas, i) => {
-    const idPagina = 4 + i * 2;
-    const idContenido = idPagina + 1;
+  paginas.forEach((pagina, i) => {
+    const { idPagina, idContenido, idImagen } = ids[i];
+    const imagenes =
+      idImagen === null ? '' : ` /XObject << /Im1 ${idImagen} 0 R >>`;
     objetos[idPagina] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ANCHO} ${ALTO}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${idContenido} 0 R >>`;
-    const contenido = contenidoDePagina(lineas);
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ANCHO} ${ALTO}] /Resources << /Font << /F1 3 0 R >>${imagenes} >> /Contents ${idContenido} 0 R >>`;
+    const fondo =
+      idImagen === null ? '' : `q ${ANCHO} 0 0 ${ALTO} 0 0 cm /Im1 Do Q\n`;
+    const contenido = fondo + contenidoDePagina(pagina.lineas);
     objetos[idContenido] = `<< /Length ${Buffer.byteLength(contenido, 'latin1')} >>\nstream\n${contenido}\nendstream`;
+    if (idImagen !== null && pagina.fondo !== undefined) {
+      const { jpeg, ancho, alto } = pagina.fondo;
+      objetos[idImagen] =
+        `<< /Type /XObject /Subtype /Image /Width ${ancho} /Height ${alto} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${Buffer.from(jpeg).toString('latin1')}\nendstream`;
+    }
   });
 
   let cuerpo = '%PDF-1.4\n';
@@ -154,5 +215,91 @@ export function crearPdfLeonisaSintetico(): Buffer {
       { texto: 'Ref. 72323', x: 260, y: 150 },
       { texto: 'Antes$15.99', x: 340, y: 150, tamanio: 7 },
     ],
+  ]);
+}
+
+/**
+ * Fondo JPEG de una página: blanco con figuras de color (las «fotos» de los
+ * productos). `escala` = píxeles por punto (las páginas reales vienen a más
+ * resolución que 1:1).
+ */
+export function crearFondoSintetico(
+  figuras: readonly FiguraSintetica[],
+  escala = 2,
+): FondoSintetico {
+  const ancho = ANCHO * escala;
+  const alto = ALTO * escala;
+  const lienzo = createCanvas(ancho, alto);
+  const contexto = lienzo.getContext('2d');
+  contexto.fillStyle = '#FFFFFF';
+  contexto.fillRect(0, 0, ancho, alto);
+  for (const figura of figuras) {
+    contexto.fillStyle = figura.color;
+    const x0 = figura.x0 * escala;
+    const y0 = figura.y0 * escala;
+    const x1 = figura.x1 * escala;
+    const y1 = figura.y1 * escala;
+    if (figura.forma === 'rectangulo') {
+      contexto.fillRect(x0, y0, x1 - x0, y1 - y0);
+    } else {
+      contexto.beginPath();
+      contexto.ellipse(
+        (x0 + x1) / 2,
+        (y0 + y1) / 2,
+        (x1 - x0) / 2,
+        (y1 - y0) / 2,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      contexto.fill();
+    }
+  }
+  return {
+    jpeg: new Uint8Array(lienzo.toBuffer('image/jpeg', 90)),
+    ancho,
+    alto,
+  };
+}
+
+/** Figuras del catálogo con fotos: una por ficha, al lado de su texto (en puntos). */
+export const FIGURAS_YANBAL_CON_FOTOS: readonly FiguraSintetica[] = [
+  // Crema (CÓD. 43873): rectángulo rojo encima de su texto.
+  { forma: 'rectangulo', x0: 40, y0: 150, x1: 190, y1: 280, color: '#DC2626' },
+  // Perfume (CÓD. 11111): círculo azul encima de su texto.
+  { forma: 'elipse', x0: 300, y0: 150, x1: 430, y1: 280, color: '#2563EB' },
+  // Ficha de esmaltes (CÓD. 6232 y 6233, dos tonos): rectángulo verde al lado.
+  { forma: 'rectangulo', x0: 100, y0: 480, x1: 180, y1: 620, color: '#16A34A' },
+];
+
+/**
+ * Catálogo sintético estilo Yanbal **con imagen de fondo** (D-64): 4
+ * borradores en una página, con una figura de color junto a cada ficha.
+ *
+ *   1. Crema Hidratante Mani · CÓD. 43873 · US$ 35.00 → rectángulo rojo
+ *   2. Perfume Floral Ciel   · CÓD. 11111 · US$ 20.00 → círculo azul
+ *   3. Esmalte Tono Rosa     · CÓD. 6232  · sin precio ┐ misma ficha: rectángulo
+ *   4. Esmalte Tono Coral    · CÓD. 6233  · sin precio ┘ verde (el 4 lo hereda)
+ *
+ * `variante` cambia un texto invisible para el lector (otra huella, mismo contenido).
+ */
+export function crearPdfYanbalConFotosSintetico(variante = 0): Buffer {
+  const lineas: LineaSintetica[] = [
+    { texto: 'Crema Hidratante Mani', x: 40, y: 300 },
+    { texto: 'OFERTA US$ 35.00', x: 40, y: 312 },
+    { texto: 'CÓD. 43873', x: 40, y: 324 },
+    { texto: 'Perfume Floral Ciel', x: 290, y: 300 },
+    { texto: 'OFERTA US$ 20.00', x: 290, y: 312 },
+    { texto: 'CÓD. 11111', x: 290, y: 324 },
+    { texto: 'Esmalte Tono Rosa', x: 40, y: 520 },
+    { texto: 'CÓD. 6232', x: 40, y: 530 },
+    { texto: 'Esmalte Tono Coral', x: 40, y: 550 },
+    { texto: 'CÓD. 6233', x: 40, y: 560 },
+  ];
+  if (variante > 0) {
+    lineas.push({ texto: `Pág. ${variante}`, x: 470, y: 700, tamanio: 6 });
+  }
+  return crearPdfSinteticoConFondos([
+    { lineas, fondo: crearFondoSintetico(FIGURAS_YANBAL_CON_FOTOS) },
   ]);
 }

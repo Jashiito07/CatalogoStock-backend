@@ -2,6 +2,7 @@ import type {
   Pagina,
   Paginacion,
 } from '../../../../compartido/dominio/paginacion.js';
+import type { EstadoFotos } from '../../dominio/foto-propuesta.js';
 import type {
   EstadoImportacion,
   Importacion,
@@ -65,6 +66,23 @@ export interface ImportacionRepositorio {
 
   /** Borra la fila de la importación; `false` si ya no existía. Sus borradores se borran antes. */
   eliminar(id: string): Promise<boolean>;
+
+  /**
+   * Cambia el estado del recorte de fotos (D-64) y cuántos borradores quedaron
+   * con foto. `false` si la importación ya no existe.
+   */
+  marcarFotos(
+    id: string,
+    estado: EstadoFotos,
+    fotosPropuestas: number | null,
+  ): Promise<boolean>;
+
+  /**
+   * Pasa a `FALLIDA` las importaciones que quedaron en `PROCESANDO` (el
+   * servidor se reinició a mitad del recorte, D-64), salvo las de `excepto`
+   * (las que este proceso tiene en cola). Devuelve cuántas cambió.
+   */
+  marcarFotosInterrumpidas(excepto: readonly string[]): Promise<number>;
 }
 
 export const IMPORTACION_REPOSITORIO = Symbol('IMPORTACION_REPOSITORIO');

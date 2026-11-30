@@ -34,9 +34,9 @@ interface Fragmento {
  * ya no tiene evaluación dinámica (su compilación no contiene `eval` ni
  * `new Function`) y la ignora, pero se deja por defensa ante un cambio de
  * versión. Se declara aparte para que TypeScript no la rechace como propiedad
- * desconocida.
+ * desconocida. El recorte de fotos (D-64) usa estas mismas opciones.
  */
-const OPCIONES_SEGURAS = {
+export const OPCIONES_SEGURAS_PDFJS = {
   isEvalSupported: false,
   enableXfa: false,
   useSystemFonts: false,
@@ -207,7 +207,7 @@ export class LectorPdfPdfjs implements LectorPdf {
     const limite = Date.now() + this.tiempoMaximoMs;
     // pdfjs puede apropiarse del búfer: se le entrega una copia.
     const tarea = pdfjs.getDocument({
-      ...OPCIONES_SEGURAS,
+      ...OPCIONES_SEGURAS_PDFJS,
       data: Uint8Array.from(contenido),
     });
     try {

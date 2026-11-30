@@ -3,6 +3,7 @@ import type {
   Paginacion,
 } from '../../../../compartido/dominio/paginacion.js';
 import type { Borrador, EstadoBorrador } from '../../dominio/borrador.js';
+import type { FotoPropuesta } from '../../dominio/foto-propuesta.js';
 import type { TotalesBorradores } from '../../dominio/importacion.js';
 
 export interface FiltroBorradores {
@@ -48,8 +49,20 @@ export interface BorradorRepositorio {
    */
   bloquearPorId(id: string, idVendedor: string): Promise<Borrador | null>;
 
-  /** `false` si el borrador ya no existe. */
+  /** `false` si el borrador ya no existe. Guarda también su foto propuesta (D-64). */
   guardar(borrador: Borrador): Promise<boolean>;
+
+  /**
+   * Cambia **solo** la foto propuesta (D-64), en cualquier estado del
+   * borrador; no toca la fecha de actualización. `false` si ya no existe.
+   */
+  guardarFoto(id: string, foto: FotoPropuesta | null): Promise<boolean>;
+
+  /** Todos los borradores de la importación, en cualquier estado (orden: página, posición e id). */
+  listarDeImportacion(idImportacion: string): Promise<Borrador[]>;
+
+  /** Nombres de archivo (`<uuid>.jpg`) de las fotos propuestas de la importación (D-64). */
+  fotosDeImportacion(idImportacion: string): Promise<string[]>;
 
   /** Orden: página del PDF, posición y id. */
   listar(

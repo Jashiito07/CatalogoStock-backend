@@ -27,7 +27,14 @@ import {
   Roles,
   UsuarioActual,
 } from '../../../usuarios/index.js';
-import { AprobarBorradoresCasoUso } from '../../aplicacion/casos-uso/aprobar-borradores.caso-uso.js';
+import {
+  AprobarBorradoresCasoUso,
+  type ResultadoAprobaciones,
+} from '../../aplicacion/casos-uso/aprobar-borradores.caso-uso.js';
+import {
+  AsignarFotosCasoUso,
+  type ResultadoAsignacionFotos,
+} from '../../aplicacion/casos-uso/asignar-fotos.caso-uso.js';
 import { CrearImportacionCasoUso } from '../../aplicacion/casos-uso/crear-importacion.caso-uso.js';
 import { DescartarBorradoresCasoUso } from '../../aplicacion/casos-uso/descartar-borradores.caso-uso.js';
 import { EditarBorradorCasoUso } from '../../aplicacion/casos-uso/editar-borrador.caso-uso.js';
@@ -36,6 +43,7 @@ import { ListarAusentesCasoUso } from '../../aplicacion/casos-uso/listar-ausente
 import { ListarBorradoresCasoUso } from '../../aplicacion/casos-uso/listar-borradores.caso-uso.js';
 import { ListarImportacionesCasoUso } from '../../aplicacion/casos-uso/listar-importaciones.caso-uso.js';
 import { ObtenerImportacionCasoUso } from '../../aplicacion/casos-uso/obtener-importacion.caso-uso.js';
+import { RecortarFotosCasoUso } from '../../aplicacion/casos-uso/recortar-fotos.caso-uso.js';
 import { TAMANIO_MAXIMO_PDF_BYTES } from '../../dominio/archivo-pdf.js';
 import { esAccionRevision } from '../../dominio/accion-revision.js';
 import { esEstadoBorrador } from '../../dominio/borrador.js';
@@ -67,6 +75,21 @@ interface ArchivoSubido {
   originalname?: string;
 }
 
+/** El PDF del campo `archivo`, o 400 si falta. */
+function contenidoPdf(archivo: ArchivoSubido | undefined): Uint8Array {
+  if (archivo === undefined || archivo.buffer === undefined) {
+    throw new DatosInvalidosError('Falta el archivo PDF.', {
+      errores: [
+        {
+          campo: 'archivo',
+          errores: ['Envíe el PDF en el campo archivo.'],
+        },
+      ],
+    });
+  }
+  return archivo.buffer;
+}
+
 /**
  * Rutas de la importación asistida del catálogo en PDF (contrato
  * `productos-importacion`, RF-PRO-01, D-49, D-55). Todas son del Vendedor
@@ -95,6 +118,10 @@ export class ImportacionesController {
     private readonly listarAusentes: ListarAusentesCasoUso,
     @Inject(EliminarImportacionCasoUso)
     private readonly eliminarImportacion: EliminarImportacionCasoUso,
+    @Inject(RecortarFotosCasoUso)
+    private readonly recortarFotos: RecortarFotosCasoUso,
+    @Inject(AsignarFotosCasoUso)
+    private readonly asignarFotos: AsignarFotosCasoUso,
   ) {}
 
   /**
@@ -138,39 +165,32 @@ export class ImportacionesController {
     @Body() cuerpo: CrearImportacionDto,
     @UploadedFile() archivo: ArchivoSubido | undefined,
   ): Promise<RespuestaImportacion> {
-    if (archivo === undefined || archivo.buffer === undefined) {
-      throw new DatosInvalidosError('Falta el archivo PDF.', {
-        errores: [
-          {
-            campo: 'archivo',
-            errores: ['Envíe el PDF en el campo archivo.'],
-          },
-        ],
-      });
-    }
+    const contenido = contenidoPdf(archivo);
     return aRespuestaImportacion(
       await this.crearImportacion.ejecutar({
         idVendedor: actor.id,
         marcaId: cuerpo.marcaId,
-        nombreArchivo: archivo.originalname,
-        contenido: archivo.buffer,
+        nombreArchivo: archivo?.originalname,
+        contenido,
       }),
     );
   }
 
-  /** POST /api/v1/productos/importaciones/borradores/aprobar */
+  /**
+   * POST /api/v1/productos/importaciones/borradores/aprobar. D-64: la
+   * respuesta suma `fotosAsignadas` (productos que recibieron la foto
+   * propuesta de su borrador).
+   */
   @Post('borradores/aprobar')
   @HttpCode(HttpStatus.OK)
   async aprobar(
     @UsuarioActual() actor: ActorAutenticado,
     @Body() cuerpo: IdsBorradoresDto,
-  ): Promise<{ resultados: unknown[] }> {
-    return {
-      resultados: await this.aprobarBorradores.ejecutar({
-        idVendedor: actor.id,
-        ids: cuerpo.ids.map((id) => id.toLowerCase()),
-      }),
-    };
+  ): Promise<ResultadoAprobaciones> {
+    return this.aprobarBorradores.ejecutar({
+      idVendedor: actor.id,
+      ids: cuerpo.ids.map((id) => id.toLowerCase()),
+    });
   }
 
   /** POST /api/v1/productos/importaciones/borradores/descartar */
@@ -205,6 +225,7 @@ export class ImportacionesController {
           precio: cuerpo.precio,
           marcaId: cuerpo.marcaId,
           disponibilidad: cuerpo.disponibilidad,
+          quitarFoto: cuerpo.quitarFoto,
         },
       }),
     );
@@ -257,6 +278,50 @@ export class ImportacionesController {
         paginacionDe(consulta),
       ),
     );
+  }
+
+  /**
+   * POST /api/v1/productos/importaciones/{id}/fotos (D-64) - `multipart/form-data`
+   * con el campo `archivo`: el **mismo** PDF de la importación (misma huella).
+   * Vuelve a recortar las fotos propuestas en segundo plano y responde 202 con
+   * la importación en `estadoFotos = PROCESANDO`. Mismo límite que importar
+   * (grupo `IMPORTACION_PDF`): lee el PDF completo.
+   */
+  @Post(':id/fotos')
+  @LimiteIntentos('IMPORTACION_PDF')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      limits: { fileSize: TAMANIO_MAXIMO_PDF_BYTES, files: 1, fields: 0 },
+    }),
+  )
+  async recortar(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idImportacion: string,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+  ): Promise<RespuestaImportacion> {
+    const contenido = contenidoPdf(archivo);
+    return aRespuestaImportacion(
+      await this.recortarFotos.ejecutar({
+        idVendedor: actor.id,
+        idImportacion: idImportacion.toLowerCase(),
+        contenido,
+      }),
+    );
+  }
+
+  /**
+   * POST /api/v1/productos/importaciones/{id}/fotos/asignar (D-64): pasa la
+   * foto propuesta de cada borrador aprobado a su producto, si este no tiene
+   * imágenes.
+   */
+  @Post(':id/fotos/asignar')
+  @HttpCode(HttpStatus.OK)
+  async asignar(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idImportacion: string,
+  ): Promise<ResultadoAsignacionFotos> {
+    return this.asignarFotos.ejecutar(idImportacion.toLowerCase(), actor.id);
   }
 
   /** GET /api/v1/productos/importaciones/{id}/borradores */
