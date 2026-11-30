@@ -836,7 +836,11 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
       const aprobar = await como(segundo, http().post('/api/v1/productos/importaciones/borradores/aprobar'))
         .send({ ids: [idBorrador] })
         .expect(200);
-      expect(aprobar.body).toEqual({ resultados: [{ id: idBorrador, error: 'NO_ENCONTRADO' }] });
+      // D-64: la respuesta de aprobar suma `fotosAsignadas`.
+      expect(aprobar.body).toEqual({
+        resultados: [{ id: idBorrador, error: 'NO_ENCONTRADO' }],
+        fotosAsignadas: 0,
+      });
       const descartar = await como(segundo, http().post('/api/v1/productos/importaciones/borradores/descartar'))
         .send({ ids: [idBorrador] })
         .expect(200);

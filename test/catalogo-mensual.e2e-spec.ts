@@ -7,6 +7,7 @@ import {
   crearPdfSintetico,
 } from '../src/modulos/importacion/infraestructura/pdf/pdf-sintetico.prueba-spec.js';
 import { EliminarImportacionesVencidasCasoUso } from '../src/modulos/importacion/aplicacion/casos-uso/eliminar-importaciones-vencidas.caso-uso.js';
+import { ALMACEN_FOTOS_IMPORTACION } from '../src/modulos/importacion/aplicacion/puertos/almacen-fotos.puerto.js';
 import { BORRADOR_REPOSITORIO } from '../src/modulos/importacion/aplicacion/puertos/borrador.repositorio.js';
 import { IMPORTACION_REPOSITORIO } from '../src/modulos/importacion/aplicacion/puertos/importacion.repositorio.js';
 import { PlanificadorRetencionImportaciones } from '../src/modulos/importacion/infraestructura/planificador/planificador-retencion.js';
@@ -276,6 +277,7 @@ describe('D-57 (e2e): catálogos mensuales', () => {
       reloj,
       contexto.app.get(UNIDAD_DE_TRABAJO, { strict: false }),
       contexto.app.get(SERVICIO_AUDITORIA, { strict: false }),
+      contexto.app.get(ALMACEN_FOTOS_IMPORTACION, { strict: false }),
     );
 
   async function fijarArchivada(id: string, archivadaEn: string): Promise<void> {

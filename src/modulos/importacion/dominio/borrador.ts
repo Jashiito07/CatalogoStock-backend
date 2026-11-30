@@ -1,4 +1,5 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
+import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
 import {
   claveDeBusqueda,
   claveDeEmparejamiento,
@@ -16,6 +17,7 @@ import {
   type EmparejadoPor,
 } from './advertencias.js';
 import { BorradorNoEditableError } from './errores-importacion.js';
+import type { FotoPropuesta } from './foto-propuesta.js';
 import type { BorradorExtraido } from './lector-catalogo.js';
 
 /** Estado de un borrador: solo el `PENDIENTE` se edita, se aprueba o se descarta. */
@@ -60,6 +62,8 @@ export interface DatosBorrador {
   estado: EstadoBorrador;
   advertencias: AdvertenciaBorrador[];
   idProducto: string | null;
+  /** Foto propuesta (D-64) o `null` si no tiene (Leonisa, sin ancla, quitada o anterior a D-64). */
+  foto: FotoPropuesta | null;
   creadoEn: Date;
   actualizadoEn: Date;
 }
@@ -79,10 +83,14 @@ export interface CambiosBorrador {
   precio?: unknown;
   marcaId?: unknown;
   disponibilidad?: unknown;
+  /** D-64: `true` quita la foto propuesta (solo en un borrador `PENDIENTE`). */
+  quitarFoto?: unknown;
 }
 
 export type CampoBorrador =
-  'nombre' | 'descripcion' | 'precio' | 'marcaId' | 'disponibilidad';
+  'nombre' | 'descripcion' | 'precio' | 'marcaId' | 'disponibilidad' | 'foto';
+
+export const MENSAJE_QUITAR_FOTO_INVALIDO = 'quitarFoto solo admite true.';
 
 /** Vista pública de un borrador (el precio es dinero exacto, se serializa como texto). */
 export interface BorradorPublico {
@@ -105,6 +113,8 @@ export interface BorradorPublico {
   /** Solo en un borrador `PENDIENTE` con código que ya existe en la marca (D-57); si no, `null`. */
   productoExistente: ProductoExistente | null;
   idProducto: string | null;
+  /** Foto propuesta (D-64); `null` si no tiene. */
+  foto: FotoPropuesta | null;
 }
 
 /**
@@ -145,13 +155,18 @@ export class Borrador {
         persistentes: extraido.advertencias,
       }),
       idProducto: null,
+      foto: null,
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
   }
 
   static reconstituir(datos: DatosBorrador): Borrador {
-    return new Borrador({ ...datos, advertencias: [...datos.advertencias] });
+    return new Borrador({
+      ...datos,
+      advertencias: [...datos.advertencias],
+      foto: datos.foto === null ? null : { ...datos.foto },
+    });
   }
 
   get id(): string {
@@ -195,6 +210,9 @@ export class Borrador {
   }
   get idProducto(): string | null {
     return this.datos.idProducto;
+  }
+  get foto(): FotoPropuesta | null {
+    return this.datos.foto;
   }
   get creadoEn(): Date {
     return this.datos.creadoEn;
@@ -296,9 +314,24 @@ export class Borrador {
         campos.push('disponibilidad');
       }
     }
+    if (cambios.quitarFoto !== undefined) {
+      if (cambios.quitarFoto !== true) {
+        throw errorDeCampo('quitarFoto', MENSAJE_QUITAR_FOTO_INVALIDO);
+      }
+      // D-64: quitar una foto que no hay no cambia nada.
+      if (this.datos.foto !== null) {
+        siguiente.foto = null;
+        campos.push('foto');
+      }
+    }
 
     if (campos.length === 0) {
       return { borrador: this, campos };
+    }
+    siguiente.actualizadoEn = ahora;
+    if (campos.every((campo) => campo === 'foto')) {
+      // La foto no influye en las advertencias.
+      return { borrador: new Borrador(siguiente), campos };
     }
     const nombreEditado = campos.includes('nombre');
     const precioConfirmado = campos.includes('precio');
@@ -315,8 +348,21 @@ export class Borrador {
           !(precioConfirmado && advertencia === 'PRECIO_HEREDADO'),
       ),
     });
-    siguiente.actualizadoEn = ahora;
     return { borrador: new Borrador(siguiente), campos };
+  }
+
+  /**
+   * Copia del borrador con otra foto propuesta (D-64). La usa el recorte en
+   * segundo plano, que propone fotos en cualquier estado del borrador: un
+   * aprobado también la recibe para poder asignarla después a su producto.
+   */
+  conFoto(foto: FotoPropuesta): Borrador {
+    return new Borrador({ ...this.datos, foto: { ...foto } });
+  }
+
+  /** Copia del borrador sin foto propuesta (D-64). */
+  sinFoto(): Borrador {
+    return new Borrador({ ...this.datos, foto: null });
   }
 
   /**
@@ -378,6 +424,7 @@ export class Borrador {
       ),
       productoExistente,
       idProducto: this.datos.idProducto,
+      foto: this.datos.foto === null ? null : { ...this.datos.foto },
     };
   }
 }

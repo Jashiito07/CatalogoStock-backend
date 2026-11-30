@@ -14,6 +14,7 @@ import {
 import { Importacion } from '../../dominio/importacion.js';
 import type { CalculadorTotalesImportacion } from '../calculador-totales.js';
 import { leerCatalogo } from '../../dominio/lector-catalogo.js';
+import type { ProgramadorFotos } from '../procesador-fotos.js';
 import type { CalculadorHuella } from '../puertos/calculador-huella.puerto.js';
 import type { BorradorRepositorio } from '../puertos/borrador.repositorio.js';
 import type { DirectorioMarcas } from '../puertos/directorio-marcas.puerto.js';
@@ -44,6 +45,11 @@ const LOTE_INSERCION = 100;
  * 422 ilegible o sin productos). El PDF **no se guarda**: solo su SHA-256.
  * Importación, borradores y `IMPORTACION_CREADA` van en una transacción; la
  * bitácora no lleva el PDF, su contenido ni su nombre (D-20).
+ *
+ * D-64: si el catálogo es de Yanbal, la importación nace con `estadoFotos =
+ * PROCESANDO` y, ya confirmada la transacción, se programa el recorte de las
+ * fotos propuestas **en segundo plano** (no alarga este análisis). Un catálogo
+ * de Leonisa no tiene fotos (`estadoFotos = null`).
  */
 export class CrearImportacionCasoUso {
   constructor(
@@ -57,6 +63,7 @@ export class CrearImportacionCasoUso {
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
     private readonly totales: CalculadorTotalesImportacion,
+    private readonly fotos: ProgramadorFotos,
   ) {}
 
   async ejecutar(datos: DatosCrearImportacion): Promise<VistaImportacion> {
@@ -89,6 +96,7 @@ export class CrearImportacionCasoUso {
     }
 
     const ahora = this.reloj.ahora();
+    const conFotos = lectura.perfil === 'YANBAL';
     const importacion = Importacion.crear({
       id: this.generadorId.generar(),
       // D-60: el dueño es el Vendedor autenticado, nunca un dato del cliente.
@@ -98,6 +106,7 @@ export class CrearImportacionCasoUso {
       marcaId: marca.id,
       paginas: paginas.length,
       creadaEn: ahora,
+      estadoFotos: conFotos ? 'PROCESANDO' : null,
     });
     const borradores = lectura.borradores.map((extraido) =>
       Borrador.desdeExtraccion({
@@ -148,6 +157,15 @@ export class CrearImportacionCasoUso {
         }
       }
       throw error;
+    }
+
+    if (conFotos) {
+      // D-64: ya confirmada; el recorte corre aparte y nunca lanza.
+      this.fotos.programar({
+        idImportacion: importacion.id,
+        contenido: datos.contenido,
+        paginas,
+      });
     }
 
     return {

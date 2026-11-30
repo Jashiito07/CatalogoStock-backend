@@ -6,6 +6,7 @@ import {
   Index,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import type { EstadoFotos } from '../../dominio/foto-propuesta.js';
 import {
   ESTADOS_IMPORTACION,
   type EstadoImportacion,
@@ -26,6 +27,9 @@ import {
  * - `estado` (D-57): `VIGENTE` (la más reciente de su marca; el índice único
  *   parcial impide dos por Vendedor y marca) o `ARCHIVADA`, con `archivada_en`. A los 6
  *   meses calendario de `archivada_en` se elimina sola.
+ * - `estado_fotos` y `fotos_propuestas` (D-64, migración AgregarFotosBorradores):
+ *   recorte de las fotos propuestas (`PROCESANDO`, `LISTA`, `FALLIDA`; `NULL` si
+ *   nunca se procesó) y cuántos borradores quedaron con foto.
  */
 @Entity('importaciones_producto')
 @ForeignKey('marcas', ['idMarca'], ['id'], {
@@ -51,6 +55,14 @@ import {
 @Check(
   'ck_importaciones_producto_archivada',
   `(estado = 'ARCHIVADA') = (archivada_en IS NOT NULL)`,
+)
+@Check(
+  'ck_importaciones_producto_estado_fotos',
+  `estado_fotos IS NULL OR estado_fotos IN ('PROCESANDO', 'LISTA', 'FALLIDA')`,
+)
+@Check(
+  'ck_importaciones_producto_fotos_propuestas',
+  'fotos_propuestas IS NULL OR fotos_propuestas >= 0',
 )
 export class ImportacionOrmEntity {
   /** El id lo genera la aplicación; la columna conserva el valor por defecto. */
@@ -84,6 +96,12 @@ export class ImportacionOrmEntity {
 
   @Column({ name: 'archivada_en', type: 'timestamptz', nullable: true })
   archivadaEn: Date | null;
+
+  @Column({ name: 'estado_fotos', type: 'varchar', length: 12, nullable: true })
+  estadoFotos: EstadoFotos | null;
+
+  @Column({ name: 'fotos_propuestas', type: 'integer', nullable: true })
+  fotosPropuestas: number | null;
 
   @Column({
     name: 'fecha_creacion',

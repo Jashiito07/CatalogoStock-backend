@@ -2,7 +2,8 @@ import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import type { Importacion } from '../../dominio/importacion.js';
-import { eliminarImportacion } from '../eliminar-importacion.js';
+import { borrarFotos, eliminarImportacion } from '../eliminar-importacion.js';
+import type { AlmacenFotosImportacion } from '../puertos/almacen-fotos.puerto.js';
 import type { BorradorRepositorio } from '../puertos/borrador.repositorio.js';
 import type { ImportacionRepositorio } from '../puertos/importacion.repositorio.js';
 
@@ -27,8 +28,9 @@ export interface ResultadoRetencion {
  * (`FOR UPDATE`); la segunda ejecución la encuentra ya eliminada y no hace ni
  * registra nada. Los lotes son pequeños (`TAMANIO_LOTE_RETENCION`).
  * `IMPORTACION_ELIMINADA` con `motivo: RETENCION` y usuario nulo (sin nombre
- * de archivo ni contenido, D-20). Lo invoca el planificador interno del
- * servidor al arrancar y cada 24 horas.
+ * de archivo ni contenido, D-20). Al confirmar cada eliminación borra del
+ * disco los archivos de sus fotos propuestas (D-64). Lo invoca el planificador
+ * interno del servidor al arrancar y cada 24 horas.
  */
 export class EliminarImportacionesVencidasCasoUso {
   constructor(
@@ -37,6 +39,7 @@ export class EliminarImportacionesVencidasCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly almacenFotos: AlmacenFotosImportacion,
   ) {}
 
   async ejecutar(): Promise<ResultadoRetencion> {
@@ -60,12 +63,15 @@ export class EliminarImportacionesVencidasCasoUso {
     return resultado;
   }
 
-  private eliminarUna(candidata: Importacion, ahora: Date): Promise<boolean> {
-    return this.unidadTrabajo.ejecutar(async () => {
+  private async eliminarUna(
+    candidata: Importacion,
+    ahora: Date,
+  ): Promise<boolean> {
+    const { eliminada, fotos } = await this.unidadTrabajo.ejecutar(async () => {
       const importacion = await this.importaciones.bloquearPorId(candidata.id);
       // Otra ejecución (u otra instancia) ya la eliminó, o dejó de estar vencida.
       if (importacion === null || !importacion.estaVencida(ahora)) {
-        return false;
+        return { eliminada: false, fotos: [] };
       }
       return eliminarImportacion(
         {
@@ -78,5 +84,7 @@ export class EliminarImportacionesVencidasCasoUso {
         null,
       );
     });
+    await borrarFotos(this.almacenFotos, fotos);
+    return eliminada;
   }
 }

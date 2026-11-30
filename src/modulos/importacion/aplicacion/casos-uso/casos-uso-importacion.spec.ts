@@ -22,6 +22,11 @@ import {
   ProductosExistentesFalso,
   RelojFalso,
   UnidadDeTrabajoFalsa,
+  AlmacenFotosEnMemoria,
+  type AprobacionSoloResultados,
+  asignadorFotosFalso,
+  ProgramadorFotosFalso,
+  soloResultados,
 } from './dobles.prueba-spec.js';
 import { EditarBorradorCasoUso } from './editar-borrador.caso-uso.js';
 import { ListarBorradoresCasoUso } from './listar-borradores.caso-uso.js';
@@ -63,7 +68,7 @@ describe('Casos de uso de la importación del catálogo (RF-PRO-01, D-49)', () =
   let auditoria: AuditoriaFalsa;
   let crear: CrearImportacionCasoUso;
   let editar: EditarBorradorCasoUso;
-  let aprobar: AprobarBorradoresCasoUso;
+  let aprobar: AprobacionSoloResultados;
   let descartar: DescartarBorradoresCasoUso;
   let listar: ListarBorradoresCasoUso;
   let obtener: ObtenerImportacionCasoUso;
@@ -89,16 +94,27 @@ describe('Casos de uso de la importación del catálogo (RF-PRO-01, D-49)', () =
       unidad,
       auditoria,
       new CalculadorTotalesImportacion(borradores, existentes),
+      new ProgramadorFotosFalso(),
     );
-    editar = new EditarBorradorCasoUso(borradores, marcas, existentes, reloj, unidad);
-    aprobar = new AprobarBorradoresCasoUso(
+    editar = new EditarBorradorCasoUso(
       borradores,
-      productos,
-      existentes,
       marcas,
+      existentes,
       reloj,
       unidad,
-      auditoria,
+      new AlmacenFotosEnMemoria(),
+    );
+    aprobar = soloResultados(
+      new AprobarBorradoresCasoUso(
+        borradores,
+        productos,
+        existentes,
+        marcas,
+        reloj,
+        unidad,
+        auditoria,
+        asignadorFotosFalso(),
+      ),
     );
     descartar = new DescartarBorradoresCasoUso(borradores, reloj, unidad, auditoria);
     listar = new ListarBorradoresCasoUso(importaciones, borradores, existentes);

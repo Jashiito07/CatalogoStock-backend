@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import type { FindOptionsWhere, Repository } from 'typeorm';
+import { type FindOptionsWhere, In, Not, type Repository } from 'typeorm';
 import {
   desplazamiento,
   type Pagina,
@@ -13,6 +13,7 @@ import {
   HuellaDuplicadaError,
   type ImportacionRepositorio,
 } from '../../aplicacion/puertos/importacion.repositorio.js';
+import type { EstadoFotos } from '../../dominio/foto-propuesta.js';
 import { Importacion } from '../../dominio/importacion.js';
 import { ImportacionOrmEntity } from './importacion.orm-entity.js';
 
@@ -29,6 +30,8 @@ function aDominio(fila: ImportacionOrmEntity): Importacion {
     estado: fila.estado,
     archivadaEn: fila.archivadaEn,
     creadaEn: fila.fechaCreacion,
+    estadoFotos: fila.estadoFotos,
+    fotosPropuestas: fila.fotosPropuestas,
   });
 }
 
@@ -56,6 +59,8 @@ export class ImportacionRepositorioTypeorm implements ImportacionRepositorio {
         estado: importacion.estado,
         archivadaEn: importacion.archivadaEn,
         fechaCreacion: importacion.creadaEn,
+        estadoFotos: importacion.estadoFotos,
+        fotosPropuestas: importacion.fotosPropuestas,
       });
     } catch (error) {
       if (restriccionUnicaVioladaEn(error) === RESTRICCION_HUELLA) {
@@ -142,5 +147,31 @@ export class ImportacionRepositorioTypeorm implements ImportacionRepositorio {
   async eliminar(id: string): Promise<boolean> {
     const resultado = await this.filas.delete({ id });
     return (resultado.affected ?? 0) > 0;
+  }
+
+  async marcarFotos(
+    id: string,
+    estado: EstadoFotos,
+    fotosPropuestas: number | null,
+  ): Promise<boolean> {
+    const resultado = await this.filas.update(
+      { id },
+      { estadoFotos: estado, fotosPropuestas },
+    );
+    return (resultado.affected ?? 0) > 0;
+  }
+
+  async marcarFotosInterrumpidas(excepto: readonly string[]): Promise<number> {
+    const donde: FindOptionsWhere<ImportacionOrmEntity> = {
+      estadoFotos: 'PROCESANDO',
+    };
+    if (excepto.length > 0) {
+      donde.id = Not(In([...excepto]));
+    }
+    const resultado = await this.filas.update(donde, {
+      estadoFotos: 'FALLIDA',
+      fotosPropuestas: null,
+    });
+    return resultado.affected ?? 0;
   }
 }

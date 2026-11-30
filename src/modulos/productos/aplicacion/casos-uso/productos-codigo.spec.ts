@@ -1,6 +1,7 @@
 import { crearPaginacion } from '../../../../compartido/dominio/paginacion.js';
 import { ProductosServicio } from '../productos.servicio.js';
 import { ActualizarProductoCasoUso } from './actualizar-producto.caso-uso.js';
+import { AgregarImagenCasoUso } from './agregar-imagen.caso-uso.js';
 import { CrearProductoCasoUso } from './crear-producto.caso-uso.js';
 import {
   AuditoriaFalsa,
@@ -12,6 +13,11 @@ import {
   RelojFalso,
   UnidadDeTrabajoFalsa,
 } from './dobles.prueba-spec.js';
+import {
+  AlmacenImagenesEnMemoria,
+  ImagenRepositorioEnMemoria,
+  ProcesadorImagenesFalso,
+} from './dobles-imagen.prueba-spec.js';
 
 describe('D-57: código del producto y servicio público para los catálogos mensuales', () => {
   let repositorio: ProductoRepositorioEnMemoria;
@@ -35,6 +41,16 @@ describe('D-57: código del producto y servicio público para los catálogos men
         auditoria,
       ),
       new ActualizarProductoCasoUso(repositorio, marcas, reloj, unidad, auditoria),
+      new AgregarImagenCasoUso(
+        repositorio,
+        new ImagenRepositorioEnMemoria(),
+        new AlmacenImagenesEnMemoria(),
+        new ProcesadorImagenesFalso(),
+        generadorIdSecuencial(),
+        reloj,
+        unidad,
+        auditoria,
+      ),
     );
   });
 

@@ -14,6 +14,10 @@ import type {
   PendientesPorCodigo,
 } from '../../aplicacion/puertos/borrador.repositorio.js';
 import type { Borrador } from '../../dominio/borrador.js';
+import {
+  type FotoPropuesta,
+  nombreDeRutaFoto,
+} from '../../dominio/foto-propuesta.js';
 import type { TotalesBorradores } from '../../dominio/importacion.js';
 import { BorradorMapeador } from './borrador.mapeador.js';
 import { BorradorOrmEntity } from './borrador.orm-entity.js';
@@ -97,10 +101,41 @@ export class BorradorRepositorioTypeorm implements BorradorRepositorio {
         estado: fila.estado,
         advertencias: fila.advertencias,
         idProducto: fila.idProducto,
+        rutaFoto: fila.rutaFoto,
+        fotoHeredada: fila.fotoHeredada,
         fechaActualizacion: fila.fechaActualizacion,
       },
     );
     return (resultado.affected ?? 0) > 0;
+  }
+
+  async guardarFoto(id: string, foto: FotoPropuesta | null): Promise<boolean> {
+    const resultado = await this.filas.update(
+      { id },
+      BorradorMapeador.columnasFoto(foto),
+    );
+    return (resultado.affected ?? 0) > 0;
+  }
+
+  async listarDeImportacion(idImportacion: string): Promise<Borrador[]> {
+    const filas = await this.filas.find({
+      where: { idImportacion },
+      order: { pagina: 'ASC', posicion: 'ASC', id: 'ASC' },
+    });
+    return filas.map((fila) => BorradorMapeador.aDominio(fila));
+  }
+
+  async fotosDeImportacion(idImportacion: string): Promise<string[]> {
+    const filas = await this.filas
+      .createQueryBuilder('borrador')
+      .select('borrador.rutaFoto', 'rutaFoto')
+      .where('borrador.idImportacion = :idImportacion', { idImportacion })
+      .andWhere('borrador.rutaFoto IS NOT NULL')
+      .getRawMany<{ rutaFoto: string }>();
+    return filas.flatMap((fila) => {
+      const nombre = nombreDeRutaFoto(fila.rutaFoto);
+      return nombre === null ? [] : [nombre];
+    });
   }
 
   async listar(

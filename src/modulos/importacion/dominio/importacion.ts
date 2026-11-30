@@ -1,3 +1,5 @@
+import type { EstadoFotos } from './foto-propuesta.js';
+
 /** Estados de una importación (D-57): la más reciente de su marca está `VIGENTE`; las anteriores, `ARCHIVADA`. */
 export const ESTADOS_IMPORTACION = ['VIGENTE', 'ARCHIVADA'] as const;
 
@@ -77,12 +79,22 @@ export interface DatosImportacion {
   /** Cuándo pasó a `ARCHIVADA`; `null` mientras esté `VIGENTE`. */
   archivadaEn: Date | null;
   creadaEn: Date;
+  /**
+   * Recorte de las fotos propuestas (D-64): `PROCESANDO`, `LISTA` o `FALLIDA`;
+   * `null` si nunca se procesó (Leonisa o importaciones anteriores a D-64).
+   */
+  estadoFotos: EstadoFotos | null;
+  /** Borradores con foto propuesta al terminar el recorte; `null` mientras no termine. */
+  fotosPropuestas: number | null;
 }
 
 export type DatosNuevaImportacion = Omit<
   DatosImportacion,
-  'estado' | 'archivadaEn'
->;
+  'estado' | 'archivadaEn' | 'estadoFotos' | 'fotosPropuestas'
+> & {
+  /** D-64: `PROCESANDO` si se recortarán fotos (perfil Yanbal); si no, `null`. */
+  estadoFotos?: EstadoFotos | null;
+};
 
 /**
  * Importación del catálogo en PDF (RF-PRO-01, D-49, D-57). El PDF no se
@@ -95,7 +107,13 @@ export class Importacion {
 
   /** Importación nueva: siempre `VIGENTE`. */
   static crear(datos: DatosNuevaImportacion): Importacion {
-    return new Importacion({ ...datos, estado: 'VIGENTE', archivadaEn: null });
+    return new Importacion({
+      ...datos,
+      estado: 'VIGENTE',
+      archivadaEn: null,
+      estadoFotos: datos.estadoFotos ?? null,
+      fotosPropuestas: null,
+    });
   }
 
   static reconstituir(datos: DatosImportacion): Importacion {
@@ -137,6 +155,26 @@ export class Importacion {
 
   get estaArchivada(): boolean {
     return this.datos.estado === 'ARCHIVADA';
+  }
+
+  get estadoFotos(): EstadoFotos | null {
+    return this.datos.estadoFotos;
+  }
+  get fotosPropuestas(): number | null {
+    return this.datos.fotosPropuestas;
+  }
+
+  /** `true` mientras el recorte de fotos está en curso (D-64): no se puede lanzar otro. */
+  get fotosEnProceso(): boolean {
+    return this.datos.estadoFotos === 'PROCESANDO';
+  }
+
+  /** La misma importación con el recorte de fotos en otro estado (D-64). */
+  conEstadoFotos(
+    estadoFotos: EstadoFotos,
+    fotosPropuestas: number | null = null,
+  ): Importacion {
+    return new Importacion({ ...this.datos, estadoFotos, fotosPropuestas });
   }
 
   /** `archivadaEn` + 6 meses calendario; `null` si sigue `VIGENTE` (la vigente nunca se elimina sola). */

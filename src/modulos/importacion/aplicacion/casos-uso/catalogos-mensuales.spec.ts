@@ -24,6 +24,11 @@ import {
   ProductosExistentesFalso,
   RelojFalso,
   UnidadDeTrabajoFalsa,
+  AlmacenFotosEnMemoria,
+  type AprobacionSoloResultados,
+  asignadorFotosFalso,
+  ProgramadorFotosFalso,
+  soloResultados,
 } from './dobles.prueba-spec.js';
 import { EliminarImportacionCasoUso } from './eliminar-importacion.caso-uso.js';
 import {
@@ -78,7 +83,7 @@ describe('D-57: catálogos mensuales (casos de uso)', () => {
   let reloj: RelojFalso;
   let totales: CalculadorTotalesImportacion;
   let crear: CrearImportacionCasoUso;
-  let aprobar: AprobarBorradoresCasoUso;
+  let aprobar: AprobacionSoloResultados;
   let listarBorradores: ListarBorradoresCasoUso;
   let obtener: ObtenerImportacionCasoUso;
   let listarImportaciones: ListarImportacionesCasoUso;
@@ -108,15 +113,19 @@ describe('D-57: catálogos mensuales (casos de uso)', () => {
       unidad,
       auditoria,
       totales,
+      new ProgramadorFotosFalso(),
     );
-    aprobar = new AprobarBorradoresCasoUso(
-      borradores,
-      creador,
-      existentes,
-      marcas,
-      reloj,
-      unidad,
-      auditoria,
+    aprobar = soloResultados(
+      new AprobarBorradoresCasoUso(
+        borradores,
+        creador,
+        existentes,
+        marcas,
+        reloj,
+        unidad,
+        auditoria,
+        asignadorFotosFalso(),
+      ),
     );
     listarBorradores = new ListarBorradoresCasoUso(importaciones, borradores, existentes);
     obtener = new ObtenerImportacionCasoUso(importaciones, totales, marcas);
@@ -127,6 +136,7 @@ describe('D-57: catálogos mensuales (casos de uso)', () => {
       borradores,
       unidad,
       auditoria,
+      new AlmacenFotosEnMemoria(),
     );
     retencion = new EliminarImportacionesVencidasCasoUso(
       importaciones,
@@ -134,6 +144,7 @@ describe('D-57: catálogos mensuales (casos de uso)', () => {
       reloj,
       unidad,
       auditoria,
+      new AlmacenFotosEnMemoria(),
     );
   });
 

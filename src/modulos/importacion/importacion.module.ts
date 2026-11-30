@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import {
   GENERADOR_ID,
   type GeneradorId,
@@ -21,8 +22,10 @@ import {
 } from '../auditoria/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
 import { ProductosModule, ProductosServicio } from '../productos/index.js';
+import { AsignadorFotos } from './aplicacion/asignador-fotos.js';
 import { CalculadorTotalesImportacion } from './aplicacion/calculador-totales.js';
 import { AprobarBorradoresCasoUso } from './aplicacion/casos-uso/aprobar-borradores.caso-uso.js';
+import { AsignarFotosCasoUso } from './aplicacion/casos-uso/asignar-fotos.caso-uso.js';
 import { CrearImportacionCasoUso } from './aplicacion/casos-uso/crear-importacion.caso-uso.js';
 import { DescartarBorradoresCasoUso } from './aplicacion/casos-uso/descartar-borradores.caso-uso.js';
 import { EditarBorradorCasoUso } from './aplicacion/casos-uso/editar-borrador.caso-uso.js';
@@ -31,7 +34,14 @@ import { EliminarImportacionesVencidasCasoUso } from './aplicacion/casos-uso/eli
 import { ListarAusentesCasoUso } from './aplicacion/casos-uso/listar-ausentes.caso-uso.js';
 import { ListarBorradoresCasoUso } from './aplicacion/casos-uso/listar-borradores.caso-uso.js';
 import { ListarImportacionesCasoUso } from './aplicacion/casos-uso/listar-importaciones.caso-uso.js';
+import { ObtenerFotoPropuestaCasoUso } from './aplicacion/casos-uso/obtener-foto-propuesta.caso-uso.js';
 import { ObtenerImportacionCasoUso } from './aplicacion/casos-uso/obtener-importacion.caso-uso.js';
+import { RecortarFotosCasoUso } from './aplicacion/casos-uso/recortar-fotos.caso-uso.js';
+import { ProcesadorFotosImportacion } from './aplicacion/procesador-fotos.js';
+import {
+  ALMACEN_FOTOS_IMPORTACION,
+  type AlmacenFotosImportacion,
+} from './aplicacion/puertos/almacen-fotos.puerto.js';
 import {
   BORRADOR_REPOSITORIO,
   type BorradorRepositorio,
@@ -49,6 +59,14 @@ import {
   type DirectorioMarcas,
 } from './aplicacion/puertos/directorio-marcas.puerto.js';
 import {
+  EXTRACTOR_FOTOS_PDF,
+  type ExtractorFotosPdf,
+} from './aplicacion/puertos/extractor-fotos.puerto.js';
+import {
+  FOTOS_PRODUCTOS,
+  type FotosProductos,
+} from './aplicacion/puertos/fotos-productos.puerto.js';
+import {
   IMPORTACION_REPOSITORIO,
   type ImportacionRepositorio,
 } from './aplicacion/puertos/importacion.repositorio.js';
@@ -60,16 +78,26 @@ import {
   PRODUCTOS_EXISTENTES,
   type ProductosExistentes,
 } from './aplicacion/puertos/productos-existentes.puerto.js';
+import {
+  REGISTRO_TECNICO_IMPORTACION,
+  type RegistroTecnico,
+} from './aplicacion/puertos/registro-tecnico.puerto.js';
+import { AlmacenFotosImportacionDisco } from './infraestructura/almacenamiento/almacen-fotos.disco.js';
 import { CalculadorHuellaSha256 } from './infraestructura/archivo/calculador-huella.sha256.js';
 import { DirectorioMarcasModuloMarcas } from './infraestructura/marcas/directorio-marcas.modulo-marcas.js';
+import { ExtractorFotosPdfjs } from './infraestructura/pdf/extractor-fotos.pdfjs.js';
 import { LectorPdfPdfjs } from './infraestructura/pdf/lector-pdf.pdfjs.js';
 import { BorradorOrmEntity } from './infraestructura/persistencia/borrador.orm-entity.js';
 import { BorradorRepositorioTypeorm } from './infraestructura/persistencia/borrador.repositorio.typeorm.js';
 import { ImportacionOrmEntity } from './infraestructura/persistencia/importacion.orm-entity.js';
 import { ImportacionRepositorioTypeorm } from './infraestructura/persistencia/importacion.repositorio.typeorm.js';
+import { CicloFotosImportacion } from './infraestructura/planificador/ciclo-fotos.js';
 import { PlanificadorRetencionImportaciones } from './infraestructura/planificador/planificador-retencion.js';
 import { CreadorProductosModuloProductos } from './infraestructura/productos/creador-productos.modulo-productos.js';
+import { FotosProductosModuloProductos } from './infraestructura/productos/fotos-productos.modulo-productos.js';
 import { ProductosExistentesModuloProductos } from './infraestructura/productos/productos-existentes.modulo-productos.js';
+import { RegistroTecnicoNest } from './infraestructura/registro/registro-tecnico.nest.js';
+import { FotosImportacionController } from './presentacion/http/fotos-importacion.controller.js';
 import { ImportacionesController } from './presentacion/http/importaciones.controller.js';
 
 /**
@@ -79,6 +107,11 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
  * tablas y solo se convierten en productos (o actualizan su precio) al
  * aprobarlos. La retención automática de las importaciones archivadas la
  * ejecuta un planificador interno del servidor, sin dependencias nuevas.
+ *
+ * D-64: las fotos propuestas de los borradores se recortan en segundo plano
+ * (cola en memoria, un trabajo a la vez) y se guardan en
+ * `RUTA_ALMACENAMIENTO/importaciones`; pasan al producto con el servicio
+ * público de `productos` (D-62) al aprobar o al asignar.
  */
 @Module({
   imports: [
@@ -87,7 +120,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
     MarcasModule,
     ProductosModule,
   ],
-  controllers: [ImportacionesController],
+  controllers: [ImportacionesController, FotosImportacionController],
   providers: [
     { provide: IMPORTACION_REPOSITORIO, useClass: ImportacionRepositorioTypeorm },
     { provide: BORRADOR_REPOSITORIO, useClass: BorradorRepositorioTypeorm },
@@ -115,6 +148,69 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         new ProductosExistentesModuloProductos(productos),
     },
     {
+      // D-46, D-64: carpeta del servidor fuera de Git (RUTA_ALMACENAMIENTO/importaciones).
+      provide: ALMACEN_FOTOS_IMPORTACION,
+      inject: [ConfigService],
+      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) =>
+        new AlmacenFotosImportacionDisco(
+          configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }),
+        ),
+    },
+    { provide: EXTRACTOR_FOTOS_PDF, useFactory: () => new ExtractorFotosPdfjs() },
+    {
+      provide: FOTOS_PRODUCTOS,
+      inject: [ProductosServicio],
+      useFactory: (productos: ProductosServicio) =>
+        new FotosProductosModuloProductos(productos),
+    },
+    { provide: REGISTRO_TECNICO_IMPORTACION, useClass: RegistroTecnicoNest },
+    {
+      provide: ProcesadorFotosImportacion,
+      inject: [
+        IMPORTACION_REPOSITORIO,
+        BORRADOR_REPOSITORIO,
+        EXTRACTOR_FOTOS_PDF,
+        ALMACEN_FOTOS_IMPORTACION,
+        GENERADOR_ID,
+        UNIDAD_DE_TRABAJO,
+        REGISTRO_TECNICO_IMPORTACION,
+      ],
+      useFactory: (
+        importaciones: ImportacionRepositorio,
+        borradores: BorradorRepositorio,
+        extractor: ExtractorFotosPdf,
+        almacen: AlmacenFotosImportacion,
+        generadorId: GeneradorId,
+        unidadTrabajo: UnidadDeTrabajo,
+        registro: RegistroTecnico,
+      ) =>
+        new ProcesadorFotosImportacion(
+          importaciones,
+          borradores,
+          extractor,
+          almacen,
+          generadorId,
+          unidadTrabajo,
+          registro,
+        ),
+    },
+    {
+      // D-64: al arrancar, los recortes interrumpidos pasan a FALLIDA; al cerrar, espera al que está en curso.
+      provide: CicloFotosImportacion,
+      inject: [ProcesadorFotosImportacion, DataSource],
+      useFactory: (procesador: ProcesadorFotosImportacion, fuente: DataSource) =>
+        new CicloFotosImportacion(procesador, () => fuente.isInitialized),
+    },
+    {
+      provide: AsignadorFotos,
+      inject: [ALMACEN_FOTOS_IMPORTACION, FOTOS_PRODUCTOS, REGISTRO_TECNICO_IMPORTACION],
+      useFactory: (
+        almacen: AlmacenFotosImportacion,
+        productos: FotosProductos,
+        registro: RegistroTecnico,
+      ) => new AsignadorFotos(almacen, productos, registro),
+    },
+    {
       provide: CalculadorTotalesImportacion,
       inject: [BORRADOR_REPOSITORIO, PRODUCTOS_EXISTENTES],
       useFactory: (
@@ -135,6 +231,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
         CalculadorTotalesImportacion,
+        ProcesadorFotosImportacion,
       ],
       useFactory: (
         importaciones: ImportacionRepositorio,
@@ -147,6 +244,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
         totales: CalculadorTotalesImportacion,
+        fotos: ProcesadorFotosImportacion,
       ) =>
         new CrearImportacionCasoUso(
           importaciones,
@@ -159,7 +257,53 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
           unidadTrabajo,
           auditoria,
           totales,
+          fotos,
         ),
+    },
+    {
+      provide: RecortarFotosCasoUso,
+      inject: [
+        IMPORTACION_REPOSITORIO,
+        DIRECTORIO_MARCAS,
+        LECTOR_PDF,
+        CALCULADOR_HUELLA,
+        UNIDAD_DE_TRABAJO,
+        CalculadorTotalesImportacion,
+        ProcesadorFotosImportacion,
+      ],
+      useFactory: (
+        importaciones: ImportacionRepositorio,
+        marcas: DirectorioMarcas,
+        lector: LectorPdf,
+        huellas: CalculadorHuella,
+        unidadTrabajo: UnidadDeTrabajo,
+        totales: CalculadorTotalesImportacion,
+        fotos: ProcesadorFotosImportacion,
+      ) =>
+        new RecortarFotosCasoUso(
+          importaciones,
+          marcas,
+          lector,
+          huellas,
+          unidadTrabajo,
+          totales,
+          fotos,
+        ),
+    },
+    {
+      provide: AsignarFotosCasoUso,
+      inject: [IMPORTACION_REPOSITORIO, BORRADOR_REPOSITORIO, AsignadorFotos],
+      useFactory: (
+        importaciones: ImportacionRepositorio,
+        borradores: BorradorRepositorio,
+        fotos: AsignadorFotos,
+      ) => new AsignarFotosCasoUso(importaciones, borradores, fotos),
+    },
+    {
+      provide: ObtenerFotoPropuestaCasoUso,
+      inject: [ALMACEN_FOTOS_IMPORTACION],
+      useFactory: (almacen: AlmacenFotosImportacion) =>
+        new ObtenerFotoPropuestaCasoUso(almacen),
     },
     {
       provide: ObtenerImportacionCasoUso,
@@ -221,6 +365,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         PRODUCTOS_EXISTENTES,
         RELOJ,
         UNIDAD_DE_TRABAJO,
+        ALMACEN_FOTOS_IMPORTACION,
       ],
       useFactory: (
         borradores: BorradorRepositorio,
@@ -228,6 +373,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         productos: ProductosExistentes,
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
+        almacenFotos: AlmacenFotosImportacion,
       ) =>
         new EditarBorradorCasoUso(
           borradores,
@@ -235,6 +381,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
           productos,
           reloj,
           unidadTrabajo,
+          almacenFotos,
         ),
     },
     {
@@ -247,6 +394,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        AsignadorFotos,
       ],
       useFactory: (
         borradores: BorradorRepositorio,
@@ -256,6 +404,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        fotos: AsignadorFotos,
       ) =>
         new AprobarBorradoresCasoUso(
           borradores,
@@ -265,6 +414,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
           reloj,
           unidadTrabajo,
           auditoria,
+          fotos,
         ),
     },
     {
@@ -290,18 +440,21 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         BORRADOR_REPOSITORIO,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        ALMACEN_FOTOS_IMPORTACION,
       ],
       useFactory: (
         importaciones: ImportacionRepositorio,
         borradores: BorradorRepositorio,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        almacenFotos: AlmacenFotosImportacion,
       ) =>
         new EliminarImportacionCasoUso(
           importaciones,
           borradores,
           unidadTrabajo,
           auditoria,
+          almacenFotos,
         ),
     },
     {
@@ -312,6 +465,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        ALMACEN_FOTOS_IMPORTACION,
       ],
       useFactory: (
         importaciones: ImportacionRepositorio,
@@ -319,6 +473,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        almacenFotos: AlmacenFotosImportacion,
       ) =>
         new EliminarImportacionesVencidasCasoUso(
           importaciones,
@@ -326,6 +481,7 @@ import { ImportacionesController } from './presentacion/http/importaciones.contr
           reloj,
           unidadTrabajo,
           auditoria,
+          almacenFotos,
         ),
     },
     {

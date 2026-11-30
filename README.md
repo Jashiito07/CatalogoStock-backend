@@ -140,6 +140,9 @@ Migraciones actuales: `CrearTablaUsuarios` (1.2), `CrearTablaSesiones` (1.3),
 filas y no hay Vendedor). Ambas son aditivas y con `down()`; la primera no se revierte si ya hay cuentas
 eliminadas. `AgregarMiniaturaImagenesProducto` (D-62) agrega a `imagenes_producto` las columnas
 `ruta_miniatura`, `ancho` y `alto`, que admiten `NULL`; es aditiva y tiene `down()`.
+`AgregarFotosBorradores` (D-64) agrega a `borradores_producto` las columnas `ruta_foto` (única, `NULL`) y
+`foto_heredada` (`false` por defecto), y a `importaciones_producto` `estado_fotos` (`PROCESANDO`, `LISTA`,
+`FALLIDA` o `NULL`) y `fotos_propuestas`; es aditiva y tiene `down()`.
 
 ## Cuenta, políticas y perfil comercial (RF-USU-06 a RF-USU-08, D-60, PA-21)
 
@@ -240,6 +243,9 @@ Contrato en `docs/contrato-api/productos.md` («Endpoints: imágenes»).
   archivos.
 - Las altas bloquean la fila del producto (`FOR UPDATE`): dos subidas simultáneas nunca superan las 5.
 - Bitácora en la misma transacción: `IMAGEN_AGREGADA` e `IMAGEN_ELIMINADA` (solo `idImagen`, sin rutas).
+- **Fotos propuestas de la importación (D-64):** `ProductosServicio.agregarImagenSiNoTiene` agrega la foto de un
+  borrador aprobado **solo si el producto no tiene imágenes** (comprobado con el producto bloqueado). Es la misma
+  subida de arriba: mismas validaciones, mismo procesamiento (D-62), propiedad (404) e `IMAGEN_AGREGADA`.
 
 ## Importación asistida del catálogo en PDF (RF-PRO-01, RF-PRO-02, D-49, D-55)
 
@@ -271,7 +277,8 @@ propias tablas y ninguna consulta de `productos` lo incluye.
   `Ref. 091183 / Copa B`; el código es la primera referencia y, con varias (`VARIAS_REFERENCIAS`), todas van a la
   descripción con sus tallas y colores. Es **aproximado y conservador**: lo que no entiende queda vacío con su
   advertencia (`SIN_PRECIO`, `SIN_CODIGO`, `NOMBRE_DUDOSO`, `CODIGO_REPETIDO`, `YA_IMPORTADO`; informativas:
-  `PRECIO_EN_OFERTA`, `VARIAS_REFERENCIAS`). Un borrador sin precio no se aprueba. No se importan imágenes.
+  `PRECIO_EN_OFERTA`, `VARIAS_REFERENCIAS`). Un borrador sin precio no se aprueba. Las fotos se **proponen**
+  aparte, en segundo plano (ver «Fotos propuestas (D-64)»).
   **Yanbal, precio de ficha:** si una página tiene un único bloque de precio de ficha (sin promoción «2 X 1», sin
   artículo promocional) y variantes con solo «CÓD.», estas heredan ese precio con `PRECIO_HEREDADO` (exige
   revisión): no se aprueban, ni en bloque (`PRECIO_NO_CONFIRMADO`), hasta que el Vendedor confirma el precio con
@@ -325,6 +332,47 @@ en la sección «Catálogos mensuales» del mismo contrato.
   recibe la columna.
 - `ImportacionModule` se declara **antes** que `ProductosModule` en `AppModule` para que `GET /productos/importaciones`
   gane a `GET /productos/:id`.
+
+### Fotos propuestas (D-64, modifica D-55)
+
+Al importar un catálogo de **Yanbal**, el servidor recorta **en segundo plano** una foto por borrador a partir de la
+imagen de fondo de cada página del PDF y la **propone** en la lista de revisión. Detalle en la sección «Fotos
+propuestas (D-64)» del contrato.
+
+| Ruta | Qué hace |
+|---|---|
+| `POST /api/v1/productos/importaciones/{id}/fotos` | Vendedor; `multipart/form-data` con `archivo`: el **mismo** PDF (misma huella). Vuelve a recortar (también en una `ARCHIVADA`) y responde **202** con la importación en `PROCESANDO`. 404 de otro Vendedor, 422 `PDF_DISTINTO`, 409 `FOTOS_EN_PROCESO`, 422 `SIN_FOTOS_PARA_PERFIL` (Leonisa), más los errores del PDF. Mismo límite que importar (5 por hora y por IP) |
+| `POST /api/v1/productos/importaciones/{id}/fotos/asignar` | Vendedor; pasa la foto de cada borrador **aprobado** a su producto si este no tiene imágenes; `{ asignadas, omitidas }` |
+| `GET /api/v1/importaciones/fotos/{archivo}` | **Público** (D-46, D-64); solo `<uuid>.jpg`, mismas cabeceras que `GET /imagenes/{archivo}`; otro nombre → 404 |
+
+- **Respuestas:** la importación suma `estadoFotos` (`PROCESANDO` → `LISTA` o `FALLIDA`; `null` = nunca se procesó:
+  Leonisa o anterior a D-64) y `fotosPropuestas`; cada borrador, `foto: { url, heredada } | null`. Aprobar responde
+  además `fotosAsignadas`. `PATCH` de un borrador acepta `quitarFoto: true` (solo `PENDIENTE`; otro valor → 400).
+- **Sin alargar el análisis:** `POST /productos/importaciones` sigue respondiendo cuando termina de leer el texto (60 s
+  como máximo); la importación nace en `PROCESANDO` y, ya confirmada la transacción, el recorte se encola. El panel
+  consulta `GET /productos/importaciones/{id}` hasta que deja de estar en `PROCESANDO`.
+- **Cola en memoria, un trabajo a la vez** (`ProcesadorFotosImportacion`): el PDF solo vive en memoria mientras
+  espera y se procesa; **nunca se guarda** (sigue quedando solo la huella). Un error deja `FALLIDA` y una
+  advertencia sin datos (solo la clase del error). Al arrancar, las importaciones que quedaron en `PROCESANDO` (el
+  servidor se reinició a mitad) pasan a `FALLIDA`; al cerrar, se espera hasta 10 s al recorte en curso.
+- **Geometría en el dominio** (`planificarFotos`, TypeScript puro): ancla del borrador (`CÓD. <código>` o, sin
+  código, la línea `OFERTA` con su precio), texto de la ficha por encima, fichas con sus variantes (borradores con
+  `PRECIO_HEREDADO` o `SIN_PRECIO` de la misma columna) y zona entre las fichas vecinas. En una ficha, el primer
+  borrador se recorta y las variantes **heredan** su foto (`heredada: true`, el panel lo avisa).
+- **Recorte en infraestructura** (`ExtractorFotosPdfjs`, `pdfjs-dist` y `@napi-rs/canvas`, con las mismas opciones
+  seguras que el lector y los `.wasm` del paquete instalado para las imágenes JPX): la primera imagen de cada
+  página, saliencia sobre una copia a 1/4 y el objeto más grande y cercano al texto, con 6 % de margen; JPEG de
+  800 px como máximo (calidad 82). Tiempo máximo de 10 min. Con el catálogo real de 148 páginas: 444 de 451
+  borradores con foto en unos 12 s.
+- **Archivos:** `<RUTA_ALMACENAMIENTO>/importaciones/<uuid>.jpg`, **uno por borrador** (las variantes reciben una
+  copia, así quitar una foto no rompe otra). Volver a recortar reemplaza la propuesta y borra los archivos viejos;
+  quitar la foto, eliminar la importación (manual o por retención) borra sus archivos después de confirmar. Las
+  imágenes ya dadas a los productos son del producto y no se tocan.
+- **Al aprobar** (o con `asignar`), la foto pasa al producto **solo si no tiene imágenes**, con
+  `ProductosServicio.agregarImagenSiNoTiene` (D-62 e `IMAGEN_AGREGADA`); es de mejor esfuerzo: un fallo no deshace la
+  aprobación. No hay acciones nuevas de bitácora.
+- **Uso de las fotos de la marca (D-64):** se usan en desarrollo y en la presentación; antes de publicar en Google
+  Play hace falta una autorización escrita o fotos propias. Las pruebas usan un PDF sintético con figuras de color.
 
 ## Recuperación y cambio de clave (RF-USU-05, D-35, D-39)
 
@@ -487,10 +535,10 @@ src/
       productos.module.ts
       index.ts                    API pública del módulo
     importacion/
-      dominio/                    Lector del catálogo (perfiles Yanbal y Leonisa, sin pdfjs), Borrador, advertencias, validación del PDF
-      aplicacion/                 Casos de uso de importación y borradores, puertos (lector de PDF, productos, marcas)
-      infraestructura/            Tablas importaciones_producto y borradores_producto (TypeORM), lector con pdfjs-dist
-      presentacion/http/          ImportacionesController y DTOs
+      dominio/                    Lector del catálogo (perfiles Yanbal y Leonisa, sin pdfjs), Borrador, advertencias, validación del PDF, geometría de las fotos
+      aplicacion/                 Casos de uso de importación, borradores y fotos propuestas (cola en segundo plano), puertos
+      infraestructura/            Tablas (TypeORM), lector y recorte de fotos con pdfjs-dist y canvas, almacén de fotos en disco
+      presentacion/http/          ImportacionesController, FotosImportacionController (público) y DTOs
       importacion.module.ts
       index.ts
     salud/

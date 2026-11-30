@@ -28,6 +28,9 @@ import {
  * - `estado = APROBADO` si y solo si hay `id_producto`.
  * - Las claves foráneas (importación, marca, producto) se declaran por nombre
  *   de tabla y no borran en cascada.
+ * - `ruta_foto` y `foto_heredada` (D-64, migración AgregarFotosBorradores):
+ *   foto propuesta `importaciones/<uuid>.jpg` (única: cada borrador tiene su
+ *   propio archivo) y si es la de su ficha (variante). Sin foto: `NULL` y `false`.
  */
 @Entity('borradores_producto')
 @ForeignKey('importaciones_producto', ['idImportacion'], ['id'], {
@@ -46,6 +49,7 @@ import {
   'posicion',
 ])
 @Index('ix_borradores_producto_codigo_estado', ['codigo', 'estado'])
+@Index('uq_borradores_producto_ruta_foto', ['rutaFoto'], { unique: true })
 @Check('ck_borradores_producto_pagina', 'pagina >= 1')
 @Check(
   'ck_borradores_producto_codigo',
@@ -59,6 +63,14 @@ import {
 @Check(
   'ck_borradores_producto_aprobado',
   `(estado = 'APROBADO') = (id_producto IS NOT NULL)`,
+)
+@Check(
+  'ck_borradores_producto_ruta_foto',
+  `ruta_foto IS NULL OR ruta_foto ~ '^importaciones/[0-9a-f-]{36}[.]jpg$'`,
+)
+@Check(
+  'ck_borradores_producto_foto_heredada',
+  'ruta_foto IS NOT NULL OR foto_heredada = false',
 )
 export class BorradorOrmEntity {
   /** El id lo genera la aplicación; la columna conserva el valor por defecto. */
@@ -129,6 +141,12 @@ export class BorradorOrmEntity {
 
   @Column({ name: 'id_producto', type: 'uuid', nullable: true })
   idProducto: string | null;
+
+  @Column({ name: 'ruta_foto', type: 'varchar', length: 80, nullable: true })
+  rutaFoto: string | null;
+
+  @Column({ name: 'foto_heredada', type: 'boolean', default: false })
+  fotoHeredada: boolean;
 
   @Column({
     name: 'fecha_creacion',

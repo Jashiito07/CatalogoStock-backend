@@ -5,6 +5,8 @@ import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import type { EmparejadoPor } from '../../dominio/advertencias.js';
 import type { Dinero } from '../../../../compartido/dominio/dinero.js';
 import type { Borrador } from '../../dominio/borrador.js';
+import type { FotoPropuesta } from '../../dominio/foto-propuesta.js';
+import type { AsignadorFotos } from '../asignador-fotos.js';
 import type { BorradorRepositorio } from '../puertos/borrador.repositorio.js';
 import type { CreadorProductos } from '../puertos/creador-productos.puerto.js';
 import type { DirectorioMarcas } from '../puertos/directorio-marcas.puerto.js';
@@ -33,6 +35,22 @@ export type ResultadoAprobacion =
       emparejadoPor: EmparejadoPor | null;
     }
   | { id: string; error: ErrorResultadoBorrador };
+
+/** Respuesta de la aprobación en bloque. */
+export interface ResultadoAprobaciones {
+  resultados: ResultadoAprobacion[];
+  /**
+   * D-64: productos que recibieron la foto propuesta de su borrador al
+   * aprobarlo (solo los que no tenían ninguna imagen).
+   */
+  fotosAsignadas: number;
+}
+
+/** Un borrador recién aprobado con foto propuesta: su producto puede recibirla. */
+interface AprobadoConFoto {
+  idProducto: string;
+  foto: FotoPropuesta;
+}
 
 export interface DatosAprobarBorradores {
   /** Vendedor del token (ya verificado por `@Roles('VENDEDOR')`). */
@@ -63,6 +81,11 @@ const INTENTOS_POR_BORRADOR = 2;
  * producto del código también se bloquea, y si dos aprobaciones crean a la vez
  * el mismo código, la perdedora se reintenta y entonces actualiza. Al terminar
  * registra `BORRADORES_APROBADOS` por cada importación afectada.
+ *
+ * D-64: ya confirmadas las aprobaciones, la foto propuesta de cada borrador
+ * aprobado pasa a su producto **si este no tiene imágenes** (procesada como
+ * cualquier imagen, D-62, con su `IMAGEN_AGREGADA`). Es de mejor esfuerzo: un
+ * fallo no deshace la aprobación y solo no cuenta en `fotosAsignadas`.
  */
 export class AprobarBorradoresCasoUso {
   constructor(
@@ -73,19 +96,24 @@ export class AprobarBorradoresCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly fotos: AsignadorFotos,
   ) {}
 
   async ejecutar(
     datos: DatosAprobarBorradores,
-  ): Promise<ResultadoAprobacion[]> {
+  ): Promise<ResultadoAprobaciones> {
     const resultados: ResultadoAprobacion[] = [];
     const aprobadosPorImportacion = new Map<string, number>();
+    const conFoto: AprobadoConFoto[] = [];
     for (const id of datos.ids) {
-      const { resultado, idImportacion } = await this.aprobarUno(
+      const { resultado, idImportacion, foto } = await this.aprobarUno(
         id,
         datos.idVendedor,
       );
       resultados.push(resultado);
+      if (foto !== null && 'idProducto' in resultado) {
+        conFoto.push({ idProducto: resultado.idProducto, foto });
+      }
       if (idImportacion !== null) {
         aprobadosPorImportacion.set(
           idImportacion,
@@ -104,16 +132,27 @@ export class AprobarBorradoresCasoUso {
         }),
       );
     }
-    return resultados;
+    let fotosAsignadas = 0;
+    for (const { idProducto, foto } of conFoto) {
+      if (await this.fotos.asignar(datos.idVendedor, idProducto, foto)) {
+        fotosAsignadas++;
+      }
+    }
+    return { resultados, fotosAsignadas };
   }
 
   private async aprobarUno(
     id: string,
     idVendedor: string,
-  ): Promise<{ resultado: ResultadoAprobacion; idImportacion: string | null }> {
+  ): Promise<{
+    resultado: ResultadoAprobacion;
+    idImportacion: string | null;
+    foto: FotoPropuesta | null;
+  }> {
     const fallo = (error: ErrorResultadoBorrador) => ({
       resultado: { id, error } satisfies ResultadoAprobacion,
       idImportacion: null,
+      foto: null,
     });
     for (let intento = 1; ; intento++) {
       try {
@@ -155,6 +194,7 @@ export class AprobarBorradoresCasoUso {
               emparejadoPor,
             } satisfies ResultadoAprobacion,
             idImportacion: borrador.idImportacion,
+            foto: borrador.foto,
           };
         });
       } catch (error) {

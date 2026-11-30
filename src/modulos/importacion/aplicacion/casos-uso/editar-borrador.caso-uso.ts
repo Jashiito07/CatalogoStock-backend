@@ -8,6 +8,7 @@ import {
   MarcaNoEncontradaError,
 } from '../../dominio/errores-importacion.js';
 import { emparejarBorradores } from '../productos-de-borradores.js';
+import type { AlmacenFotosImportacion } from '../puertos/almacen-fotos.puerto.js';
 import type { BorradorRepositorio } from '../puertos/borrador.repositorio.js';
 import type { DirectorioMarcas } from '../puertos/directorio-marcas.puerto.js';
 import type { ProductosExistentes } from '../puertos/productos-existentes.puerto.js';
@@ -26,6 +27,9 @@ export interface DatosEditarBorrador {
  * actúa sobre un borrador `PENDIENTE` (422 `BORRADOR_NO_EDITABLE`). Una marca
  * nueva debe existir (404) y estar activa (422 `MARCA_INACTIVA`). El borrador
  * se bloquea durante la transacción.
+ *
+ * D-64: `quitarFoto: true` quita la foto propuesta; su archivo se borra del
+ * disco después de confirmar la transacción.
  */
 export class EditarBorradorCasoUso {
   constructor(
@@ -34,10 +38,11 @@ export class EditarBorradorCasoUso {
     private readonly productos: ProductosExistentes,
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
+    private readonly almacenFotos: AlmacenFotosImportacion,
   ) {}
 
   async ejecutar(datos: DatosEditarBorrador): Promise<BorradorPublico> {
-    return this.unidadTrabajo.ejecutar(async () => {
+    const { publico, fotoQuitada } = await this.unidadTrabajo.ejecutar(async () => {
       const actual = await this.borradores.bloquearPorId(
         datos.idBorrador,
         datos.idVendedor,
@@ -70,10 +75,17 @@ export class EditarBorradorCasoUso {
         this.productos,
       );
       const emparejamiento = emparejados.get(borrador.id);
-      return borrador.aPublico(
-        emparejamiento?.existente ?? null,
-        emparejamiento?.ambiguo ?? false,
-      );
+      return {
+        publico: borrador.aPublico(
+          emparejamiento?.existente ?? null,
+          emparejamiento?.ambiguo ?? false,
+        ),
+        fotoQuitada: campos.includes('foto') ? actual.foto : null,
+      };
     });
+    if (fotoQuitada !== null) {
+      await this.almacenFotos.eliminar(fotoQuitada.nombreArchivo);
+    }
+    return publico;
   }
 }

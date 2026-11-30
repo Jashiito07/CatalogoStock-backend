@@ -1,8 +1,13 @@
 import type { Pagina } from '../../../../compartido/dominio/paginacion.js';
+import { PREFIJO_API } from '../../../../configuracion/aplicacion-http.js';
 import type { VistaImportacion } from '../../aplicacion/vista-importacion.js';
 import type { BorradorPublico } from '../../dominio/borrador.js';
 import type { ProductoAusente } from '../../aplicacion/puertos/productos-existentes.puerto.js';
+import type { EstadoFotos, FotoPropuesta } from '../../dominio/foto-propuesta.js';
 import type { TotalesImportacion } from '../../dominio/importacion.js';
+
+/** Ruta pública de las fotos propuestas (D-64): `GET /api/v1/importaciones/fotos/{archivo}`. */
+export const RUTA_PUBLICA_FOTOS = `/${PREFIJO_API}/importaciones/fotos`;
 
 /** Resumen de marca dentro de una Importación (contrato, «Modelo»). */
 export interface RespuestaMarcaResumen {
@@ -28,6 +33,21 @@ export interface RespuestaImportacion {
   archivadaEn: string | null;
   /** `archivadaEn` + 6 meses calendario; `null` si es la vigente (D-57). */
   eliminaEn: string | null;
+  /**
+   * Recorte de las fotos propuestas (D-64): `PROCESANDO`, `LISTA` o `FALLIDA`;
+   * `null` si nunca se procesó (Leonisa o importaciones anteriores a D-64).
+   */
+  estadoFotos: EstadoFotos | null;
+  /** Borradores con foto propuesta al terminar el recorte; `null` mientras no termine. */
+  fotosPropuestas: number | null;
+}
+
+/** Foto propuesta de un borrador (D-64). */
+export interface RespuestaFotoBorrador {
+  /** Ruta pública relativa: `/api/v1/importaciones/fotos/<uuid>.jpg`. */
+  url: string;
+  /** `true` si es la foto de su ficha (variante o tono): el panel lo avisa. */
+  heredada: boolean;
 }
 
 /** Borrador del contrato: los precios viajan como texto decimal exacto. */
@@ -49,6 +69,8 @@ export interface RespuestaBorrador {
   /** Cómo se emparejó con `productoExistente`: por `CODIGO` o, sin código, por `NOMBRE` (D-57); `null` si no hay. */
   emparejadoPor: 'CODIGO' | 'NOMBRE' | null;
   idProducto: string | null;
+  /** Foto propuesta (D-64) o `null` si no tiene. */
+  foto: RespuestaFotoBorrador | null;
 }
 
 export interface RespuestaListaBorradores {
@@ -79,7 +101,20 @@ export function aRespuestaImportacion(
     creadaEn: importacion.creadaEn.toISOString(),
     archivadaEn: importacion.archivadaEn?.toISOString() ?? null,
     eliminaEn: importacion.eliminaEn?.toISOString() ?? null,
+    estadoFotos: importacion.estadoFotos,
+    fotosPropuestas: importacion.fotosPropuestas,
   };
+}
+
+export function aRespuestaFoto(
+  foto: FotoPropuesta | null,
+): RespuestaFotoBorrador | null {
+  return foto === null
+    ? null
+    : {
+        url: `${RUTA_PUBLICA_FOTOS}/${foto.nombreArchivo}`,
+        heredada: foto.heredada,
+      };
 }
 
 export function aRespuestaBorrador(borrador: BorradorPublico): RespuestaBorrador {
@@ -107,6 +142,7 @@ export function aRespuestaBorrador(borrador: BorradorPublico): RespuestaBorrador
           },
     emparejadoPor: borrador.productoExistente?.emparejadoPor ?? null,
     idProducto: borrador.idProducto,
+    foto: aRespuestaFoto(borrador.foto),
   };
 }
 
