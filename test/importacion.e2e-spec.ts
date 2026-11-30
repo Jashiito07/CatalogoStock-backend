@@ -495,7 +495,22 @@ describe('Subfase 2.8 (e2e): importación asistida del catálogo en PDF (RF-PRO-
       const respuesta = await comoVendedor(
         http().get(`${RUTA}/${importacion.id}`),
       ).expect(200);
-      expect(respuesta.body).toEqual(importacion);
+      // El recorte de fotos corre en segundo plano (D-64): entre la creación y
+      // esta consulta puede haber terminado, así que su estado se compara aparte.
+      const { estadoFotos, fotosPropuestas, ...resto } = respuesta.body as Record<
+        string,
+        unknown
+      >;
+      const esperado: Record<string, unknown> = { ...importacion };
+      delete esperado['estadoFotos'];
+      delete esperado['fotosPropuestas'];
+      expect(resto).toEqual(esperado);
+      if (estadoFotos === 'PROCESANDO') {
+        expect(fotosPropuestas).toBeNull();
+      } else {
+        expect(estadoFotos).toBe('LISTA');
+        expect(fotosPropuestas).toEqual(expect.any(Number));
+      }
       await comoVendedor(http().get(`${RUTA}/${ID_INEXISTENTE}`)).expect(404);
       await comoVendedor(http().get(`${RUTA}/no-es-uuid`)).expect(400);
       await comoVendedor(
