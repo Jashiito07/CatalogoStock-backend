@@ -49,7 +49,7 @@ describe('D-17: límite de intentos por IP', () => {
       SOLICITUD_ELIMINACION_CUENTA: { limite: 3, ventanaMs: 60_000 },
       ELIMINACION_CUENTA: { limite: 5, ventanaMs: 60_000 },
       SUBIDA_IMAGENES: { limite: 30, ventanaMs: 60_000 },
-      IMPORTACION_PDF: { limite: 5, ventanaMs: 3_600_000 },
+      SUBIDA_CATALOGOS: { limite: 10, ventanaMs: 3_600_000 },
     });
     // RF-USU-06 (contrato cuenta-y-politicas): eliminar la cuenta desde la web.
     expect(limitador('SOLICITUD_ELIMINACION_CUENTA')).toMatchObject({
@@ -75,9 +75,9 @@ describe('D-17: límite de intentos por IP', () => {
       limit: 30,
       ttl: 60_000,
     });
-    // Contrato de importación (D-17): 5 análisis de PDF por hora.
-    expect(limitador('IMPORTACION_PDF')).toMatchObject({
-      limit: 5,
+    // Contrato de catálogos (D-65): 10 subidas de PDF por hora.
+    expect(limitador('SUBIDA_CATALOGOS')).toMatchObject({
+      limit: 10,
       ttl: 3_600_000,
     });
   });

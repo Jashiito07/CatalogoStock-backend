@@ -80,19 +80,16 @@ describe('Migración de los catálogos mensuales (e2e): código, relleno, estado
   it('dryrun: las entidades y el esquema migrado no tienen diferencias; columnas, índices y enumerados existen', async () => {
     expect(await diferenciasDeEsquema()).toEqual([]);
     expect(await columnas('productos')).toContain('codigo');
-    expect(await columnas('importaciones_producto')).toEqual(
-      expect.arrayContaining(['estado', 'archivada_en']),
-    );
-    expect(await valores('estado_importacion')).toEqual(['VIGENTE', 'ARCHIVADA']);
+    // D-65: la importación se retiró (RetirarImportacionYCrearCatalogos), pero
+    // la acción de la bitácora se conserva por los registros históricos.
+    expect(await columnas('importaciones_producto')).toEqual([]);
     expect(await valores('accion_auditoria')).toContain('IMPORTACION_ELIMINADA');
     const indices = await contexto.fuente.query<{ indexname: string; indexdef: string }[]>(
-      `SELECT indexname, indexdef FROM pg_indexes
-       WHERE indexname IN ('uq_productos_marca_codigo', 'uq_importaciones_producto_vigente_marca')`,
+      `SELECT indexname, indexdef FROM pg_indexes WHERE indexname = 'uq_productos_marca_codigo'`,
     );
     const porNombre = Object.fromEntries(indices.map((i) => [i.indexname, i.indexdef]));
     expect(porNombre.uq_productos_marca_codigo).toContain('UNIQUE');
     expect(porNombre.uq_productos_marca_codigo).toContain('eliminado_en IS NULL');
-    expect(porNombre.uq_importaciones_producto_vigente_marca).toContain("'VIGENTE'");
   });
 
   it('D-57: el índice único impide dos productos iguales en la marca; permite el mismo código en otra marca, sin código repetido y con un eliminado', async () => {
@@ -176,7 +173,11 @@ describe('Migración de los catálogos mensuales (e2e): código, relleno, estado
     await insertarImportacion('00000000-0000-4000-8000-0000000002a3', MARCA_A, h('c'), '2026-07-01T00:00:00Z');
     await insertarImportacion('00000000-0000-4000-8000-0000000002b1', MARCA_B, h('d'), '2026-05-01T00:00:00Z');
 
-    await contexto.fuente.runMigrations({ transaction: 'each' });
+    // D-65: las migraciones hasta la de las fotos se aplican; la que retira la
+    // importación se niega porque hay importaciones y no cambia nada.
+    await expect(
+      contexto.fuente.runMigrations({ transaction: 'each' }),
+    ).rejects.toThrow(/No se puede retirar la importación/);
 
     const productos = await contexto.fuente.query<
       { id: string; codigo: string | null; descripcion: string; descripcion_busqueda: string }[]
@@ -200,6 +201,10 @@ describe('Migración de los catálogos mensuales (e2e): código, relleno, estado
     expect(estados.a3).toMatchObject({ estado: 'VIGENTE', archivada_en: null });
     expect(estados.b1).toMatchObject({ estado: 'VIGENTE', archivada_en: null });
     expect(estados.a1.archivada_en).toBeInstanceOf(Date);
+
+    // Vacías las importaciones (como se hizo antes de D-65), termina de migrar.
+    await contexto.fuente.query(`DELETE FROM importaciones_producto`);
+    await contexto.fuente.runMigrations({ transaction: 'each' });
     expect(await diferenciasDeEsquema()).toEqual([]);
 
     // Y de nuevo hacia atrás: el sufijo vuelve a la descripción.

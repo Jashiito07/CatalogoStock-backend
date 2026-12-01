@@ -156,19 +156,6 @@ export class VariablesEntorno {
   RUTA_ALMACENAMIENTO: string = RUTA_ALMACENAMIENTO_POR_DEFECTO;
 
   /**
-   * Retención automática de importaciones archivadas (D-57): con `true` (por
-   * defecto) el servidor elimina, al arrancar y cada 24 horas, las
-   * importaciones archivadas hace más de 6 meses calendario (sus borradores,
-   * nunca los productos). Las pruebas e2e la apagan (`false`).
-   */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    value === 'true' ? true : value === 'false' ? false : value,
-  )
-  @IsBoolean({ message: 'RETENCION_IMPORTACIONES_ACTIVA debe ser true o false' })
-  RETENCION_IMPORTACIONES_ACTIVA: boolean = true;
-
-  /**
    * Dirección pública de la API (RF-USU-07): con ella se arman las URL de las
    * políticas (`GET /api/v1/politicas`). Sin barra final. En producción es
    * obligatoria y debe empezar con `https://`; en desarrollo vale

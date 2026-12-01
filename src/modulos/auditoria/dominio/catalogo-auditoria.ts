@@ -37,6 +37,8 @@ export const ACCIONES_AUDITORIA = [
   'IMAGEN_ELIMINADA',
   // F2 (2.8): importación asistida del catálogo en PDF (contrato
   // productos-importacion, D-49). Migración AgregarAccionesImportacionAuditoria.
+  // D-65 retiró la importación; las acciones IMPORTACION_* y BORRADORES_* se
+  // conservan por los registros históricos de la bitácora.
   'IMPORTACION_CREADA',
   'BORRADORES_APROBADOS',
   'BORRADORES_DESCARTADOS',
@@ -50,6 +52,10 @@ export const ACCIONES_AUDITORIA = [
   // Migración AgregarEliminacionCuentaYPerfilVendedor.
   'CUENTA_ELIMINADA',
   'PERFIL_VENDEDOR_ACTUALIZADO',
+  // Catálogos en PDF (contrato catalogos, D-65, RF-CAT-01): publicar y
+  // eliminar el PDF de una campaña. Migración RetirarImportacionYCrearCatalogos.
+  'CATALOGO_PUBLICADO',
+  'CATALOGO_ELIMINADO',
   // F6/F7: su `detalle` se define en esas fases (CA-03).
   'PAGO_VERIFICADO',
   'PEDIDO_ESTADO_CAMBIADO',
@@ -63,7 +69,9 @@ export const ENTIDADES_AUDITORIA = [
   'SESION',
   'MARCA',
   'PRODUCTO',
+  // Solo registros históricos (la importación se retiró con D-65).
   'IMPORTACION',
+  'CATALOGO',
   'PEDIDO',
   'PAGO',
 ] as const;
@@ -106,6 +114,8 @@ export const ENTIDAD_DE_LA_ACCION: Readonly<
   IMPORTACION_ELIMINADA: 'IMPORTACION',
   CUENTA_ELIMINADA: 'USUARIO',
   PERFIL_VENDEDOR_ACTUALIZADO: 'USUARIO',
+  CATALOGO_PUBLICADO: 'CATALOGO',
+  CATALOGO_ELIMINADO: 'CATALOGO',
   PAGO_VERIFICADO: 'PAGO',
   PEDIDO_ESTADO_CAMBIADO: 'PEDIDO',
 };

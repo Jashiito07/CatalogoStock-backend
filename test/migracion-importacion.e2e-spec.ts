@@ -5,7 +5,10 @@ import { revertirHasta } from './preparacion/migraciones.js';
  * e2e de las migraciones de la importación del catálogo (CrearTablasImportacionProducto y
  * AgregarAccionesImportacionAuditoria; D-49) contra `catalogostock_pruebas`
  * (D-23): sin diferencias entre entidades y esquema (dryrun) y aplicar →
- * revertir → aplicar. Las suites corren una a la vez.
+ * revertir → aplicar. D-65 retiró la importación (RetirarImportacionYCrearCatalogos):
+ * con todas las migraciones aplicadas las tablas ya no existen, pero las
+ * migraciones antiguas se conservan para crear la base desde cero. Las suites
+ * corren una a la vez.
  */
 describe('Migración de la importación del catálogo (e2e): tablas, enumerados, reversión y reaplicación', () => {
   let contexto: AppPruebas;
@@ -37,16 +40,10 @@ describe('Migración de la importación del catálogo (e2e): tablas, enumerados,
     await contexto?.cerrar();
   });
 
-  it('dryrun: las entidades y el esquema migrado no tienen diferencias', async () => {
+  it('dryrun: sin diferencias; las tablas de la importación ya no existen (D-65) y la bitácora conserva sus acciones', async () => {
     expect(await diferenciasDeEsquema()).toEqual([]);
-    expect(await tablas()).toEqual(
-      expect.arrayContaining(['importaciones_producto', 'borradores_producto']),
-    );
-    expect(await valores('estado_borrador')).toEqual([
-      'PENDIENTE',
-      'APROBADO',
-      'DESCARTADO',
-    ]);
+    expect(await tablas()).not.toContain('importaciones_producto');
+    expect(await tablas()).not.toContain('borradores_producto');
     expect(await valores('accion_auditoria')).toEqual(
       expect.arrayContaining([
         'IMPORTACION_CREADA',
@@ -57,7 +54,17 @@ describe('Migración de la importación del catálogo (e2e): tablas, enumerados,
     expect(await valores('entidad_auditoria')).toContain('IMPORTACION');
   });
 
-  it('el precio es numeric(7,2), la huella es única y el código admite letras y dígitos hasta 20', async () => {
+  it('al revertir el retiro (D-65), las tablas vuelven con el precio numeric(7,2), la huella única y el código de hasta 20', async () => {
+    await contexto.limpiar();
+    await revertirHasta(
+      contexto.fuente,
+      'RetirarImportacionYCrearCatalogos1795400000001',
+    );
+    expect(await valores('estado_borrador')).toEqual([
+      'PENDIENTE',
+      'APROBADO',
+      'DESCARTADO',
+    ]);
     const [precio] = await contexto.fuente.query<
       { numeric_precision: number; numeric_scale: number }[]
     >(
@@ -76,6 +83,8 @@ describe('Migración de la importación del catálogo (e2e): tablas, enumerados,
       `SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_importaciones_producto_huella'`,
     );
     expect(indices[0].indexdef).toContain('UNIQUE');
+    await contexto.fuente.runMigrations({ transaction: 'each' });
+    expect(await diferenciasDeEsquema()).toEqual([]);
   });
 
   it('revertir quita tablas, enumerados y acciones; volver a aplicar deja el esquema sin diferencias', async () => {
@@ -98,9 +107,8 @@ describe('Migración de la importación del catálogo (e2e): tablas, enumerados,
 
     await contexto.fuente.runMigrations({ transaction: 'each' });
 
-    expect(await tablas()).toEqual(
-      expect.arrayContaining(['importaciones_producto', 'borradores_producto']),
-    );
+    // D-65: al aplicar todas, la importación vuelve a quedar retirada.
+    expect(await tablas()).not.toContain('importaciones_producto');
     expect(await valores('accion_auditoria')).toContain('BORRADORES_DESCARTADOS');
     expect(await diferenciasDeEsquema()).toEqual([]);
   });

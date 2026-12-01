@@ -728,7 +728,7 @@ describe('Subfase 2.3 (e2e): productos (RF-PRO-01 a RF-PRO-05)', () => {
       );
     });
 
-    it('RF-CAT-03: filtra por marca y por disponibilidad (RF-INV-03: incluye los agotados)', async () => {
+    it('RF-CAT-03: filtra por marca y por disponibilidad (el Vendedor ve los agotados; el Cliente solo los Disponibles, D-65)', async () => {
       await crearOk({ nombre: 'De Avon' });
       await crearOk({ nombre: 'Agotado Avon', disponibilidad: 'AGOTADO' });
       await crearOk({ nombre: 'De Cyzone', marcaId: cyzone.id });
@@ -752,6 +752,7 @@ describe('Subfase 2.3 (e2e): productos (RF-PRO-01 a RF-PRO-05)', () => {
           ).body,
         ),
       ).toEqual(['De Avon']);
+      // D-65: al Cliente se le ignora el filtro y solo ve los DISPONIBLE.
       expect(
         nombres(
           (
@@ -760,7 +761,30 @@ describe('Subfase 2.3 (e2e): productos (RF-PRO-01 a RF-PRO-05)', () => {
             ).expect(200)
           ).body,
         ),
-      ).toEqual(['Agotado Avon']);
+      ).toEqual(['De Avon', 'De Cyzone']);
+      expect(
+        nombres((await comoCliente(http().get(RUTA)).expect(200)).body),
+      ).toEqual(['De Avon', 'De Cyzone']);
+    });
+
+    it('D-65: el Cliente recibe 404 en el detalle de un producto agotado o pendiente de reposición; el Vendedor lo ve', async () => {
+      const agotado = await crearOk({
+        nombre: 'Agotado',
+        disponibilidad: 'AGOTADO',
+      });
+      const pendiente = await crearOk({
+        nombre: 'Pendiente',
+        disponibilidad: 'PENDIENTE_REPOSICION',
+      });
+      const disponible = await crearOk({ nombre: 'Disponible' });
+      for (const { id } of [agotado, pendiente]) {
+        const respuesta = await comoCliente(
+          http().get(`${RUTA}/${id}`),
+        ).expect(404);
+        expect(respuesta.body.codigo).toBe('NO_ENCONTRADO');
+        await comoVendedor(http().get(`${RUTA}/${id}`)).expect(200);
+      }
+      await comoCliente(http().get(`${RUTA}/${disponible.id}`)).expect(200);
     });
 
     it('RF-PRO-04: con una marca inactiva el Cliente no ve sus productos; el Vendedor sí', async () => {

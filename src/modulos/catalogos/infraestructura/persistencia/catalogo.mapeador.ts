@@ -1,0 +1,32 @@
+import { Catalogo } from '../../dominio/catalogo.js';
+import { CatalogoOrmEntity } from './catalogo.orm-entity.js';
+
+/** Traduce entre la fila de `catalogos` y la entidad de dominio. */
+export const CatalogoMapeador = {
+  aDominio(fila: CatalogoOrmEntity): Catalogo {
+    return Catalogo.reconstituir({
+      id: fila.id,
+      idVendedor: fila.idVendedor,
+      marcaId: fila.marcaId,
+      nombre: fila.nombre,
+      tamanioBytes: fila.tamanioBytes,
+      estado: fila.estado,
+      creadoEn: fila.creadoEn,
+      archivadoEn: fila.archivadoEn ?? null,
+    });
+  },
+
+  aPersistencia(catalogo: Catalogo): CatalogoOrmEntity {
+    const fila = new CatalogoOrmEntity();
+    fila.id = catalogo.id;
+    fila.idVendedor = catalogo.idVendedor;
+    fila.marcaId = catalogo.marcaId;
+    fila.nombre = catalogo.nombre;
+    fila.rutaArchivo = catalogo.rutaArchivo;
+    fila.tamanioBytes = catalogo.tamanioBytes;
+    fila.estado = catalogo.estado;
+    fila.creadoEn = catalogo.creadoEn;
+    fila.archivadoEn = catalogo.archivadoEn;
+    return fila;
+  },
+};

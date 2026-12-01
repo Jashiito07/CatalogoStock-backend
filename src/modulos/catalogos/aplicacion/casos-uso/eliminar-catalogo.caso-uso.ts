@@ -1,0 +1,53 @@
+import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
+import type { ServicioAuditoria } from '../../../auditoria/index.js';
+import { CatalogoNoEncontradoError } from '../../dominio/errores-catalogo.js';
+import type { AlmacenCatalogos } from '../puertos/almacen-catalogos.puerto.js';
+import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
+
+export interface DatosEliminarCatalogo {
+  /** Vendedor del token (ya verificado por `@Roles('VENDEDOR')`). */
+  idVendedor: string;
+  idCatalogo: string;
+}
+
+/**
+ * Elimina un catálogo (D-65; contrato de catálogos, `DELETE /catalogos/{id}`):
+ * borra la fila y el archivo. Si era el VIGENTE, la marca queda sin catálogo
+ * vigente: no se reactiva ningún archivado. `CATALOGO_ELIMINADO` se registra
+ * en la misma transacción. Si no existe o es de otro Vendedor (D-60), 404.
+ *
+ * El archivo se borra después de confirmar la transacción: si la base
+ * fallara, el catálogo seguiría completo.
+ */
+export class EliminarCatalogoCasoUso {
+  constructor(
+    private readonly catalogos: CatalogoRepositorio,
+    private readonly almacen: AlmacenCatalogos,
+    private readonly unidadTrabajo: UnidadDeTrabajo,
+    private readonly auditoria: ServicioAuditoria,
+  ) {}
+
+  async ejecutar(datos: DatosEliminarCatalogo): Promise<void> {
+    const nombreArchivo = await this.unidadTrabajo.ejecutar(async () => {
+      const catalogo = await this.catalogos.buscarPorId(
+        datos.idCatalogo.toLowerCase(),
+      );
+      if (
+        catalogo === null ||
+        !catalogo.perteneceA(datos.idVendedor) ||
+        !(await this.catalogos.eliminar(catalogo.id))
+      ) {
+        throw new CatalogoNoEncontradoError();
+      }
+      await this.auditoria.registrar({
+        accion: 'CATALOGO_ELIMINADO',
+        idUsuario: datos.idVendedor,
+        entidad: 'CATALOGO',
+        idEntidad: catalogo.id,
+        detalle: {},
+      });
+      return catalogo.nombreArchivo;
+    });
+    await this.almacen.eliminar(nombreArchivo);
+  }
+}

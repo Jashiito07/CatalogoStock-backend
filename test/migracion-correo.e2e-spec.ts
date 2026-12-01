@@ -42,8 +42,7 @@ describe('Migración del correo (e2e): esquema, reversión y reaplicación', () 
     // Con acciones nuevas en la bitácora la reversión se niega (nunca borra la
     // bitácora): la base de pruebas se vacía antes.
     await contexto.limpiar();
-    // Primero se revierten las migraciones posteriores (importación del
-    // catálogo, dos; catálogos mensuales, D-57; acciones de clientes, D-53) y después la del correo.
+    // Primero se revierten todas las migraciones posteriores y después la del correo.
     await revertirHasta(
       contexto.fuente,
       'AgregarCorreoVerificadoYPropositoCodigos1794700000001',

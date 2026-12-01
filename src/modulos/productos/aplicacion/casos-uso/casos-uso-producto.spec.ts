@@ -228,16 +228,52 @@ describe('Casos de uso de productos', () => {
       });
     });
 
-    it('ordena por nombre e incluye los agotados', async () => {
+    it('al Vendedor: ordena por nombre e incluye los agotados', async () => {
       const pagina = await new ListarProductosCasoUso(
         productos,
         marcas,
-      ).ejecutar(CLIENTE, { paginacion });
+      ).ejecutar(VENDEDOR, { paginacion });
       expect(pagina.elementos.map((v) => v.producto.nombre)).toEqual([
         'Crema Ésika',
         'Zapato',
       ]);
       expect(pagina.total).toBe(2);
+    });
+
+    it('D-65: al Cliente solo le lista los DISPONIBLE e ignora el filtro de disponibilidad', async () => {
+      await nuevo({ nombre: 'Labial', disponibilidad: 'PENDIENTE_REPOSICION' });
+      const listar = new ListarProductosCasoUso(productos, marcas);
+      const nombresDe = async (disponibilidad?: 'AGOTADO' | 'DISPONIBLE') =>
+        (
+          await listar.ejecutar(CLIENTE, { disponibilidad, paginacion })
+        ).elementos.map((v) => v.producto.nombre);
+      expect(await nombresDe()).toEqual(['Zapato']);
+      expect(await nombresDe('AGOTADO')).toEqual(['Zapato']);
+      expect(await nombresDe('DISPONIBLE')).toEqual(['Zapato']);
+      // El Vendedor sigue viendo los tres y filtrando.
+      expect((await listar.ejecutar(VENDEDOR, { paginacion })).total).toBe(3);
+    });
+
+    it('D-65: el Cliente recibe 404 en el detalle de un producto que no está DISPONIBLE; el Vendedor no', async () => {
+      const obtener = new ObtenerProductoCasoUso(productos, marcas);
+      const agotado = productos.productos.find(
+        (p) => p.disponibilidad === 'AGOTADO',
+      );
+      const disponible = productos.productos.find(
+        (p) => p.disponibilidad === 'DISPONIBLE',
+      );
+      if (agotado === undefined || disponible === undefined) {
+        throw new Error('Faltan productos de prueba.');
+      }
+      await expect(
+        obtener.ejecutar(CLIENTE, agotado.id),
+      ).rejects.toMatchObject({ codigo: 'NO_ENCONTRADO' });
+      expect(
+        (await obtener.ejecutar(VENDEDOR, agotado.id)).producto.disponibilidad,
+      ).toBe('AGOTADO');
+      expect(
+        (await obtener.ejecutar(CLIENTE, disponible.id)).producto.nombre,
+      ).toBe('Zapato');
     });
 
     it('busca sin tildes sobre nombre y descripción, y filtra por disponibilidad', async () => {

@@ -57,7 +57,7 @@ inválida, la API no inicia y el error solo nombra la variable, nunca su valor.
 | `RECUPERACION_SECRETO` | Secreto del HMAC-SHA256 de los códigos de recuperación (RF-USU-05). Mínimo 32 caracteres aleatorios, distinto de `JWT_SECRETO` | ver `.env.example` |
 | `URL_PUBLICA` | Dirección pública de la API, sin barra final; arma las URL de `GET /api/v1/politicas` (RF-USU-07). **Obligatoria y con `https://` en producción** (`NODE_ENV=production`); en desarrollo vale `http://localhost:3000` | `http://localhost:3000` |
 | `PROXY_SALTOS_CONFIABLES` | Opcional. Proxies de confianza delante de la API (`trust proxy`; 0 a 5, por defecto 0). En producción detrás de un proxy TLS: `1` (D-17) | `0` |
-| `RUTA_ALMACENAMIENTO` | Opcional. Carpeta de archivos del servidor; las imágenes de productos van en `<ruta>/productos/` (D-46). Por defecto `./almacenamiento` (fuera de Git). Las pruebas e2e usan una carpeta temporal | `./almacenamiento` |
+| `RUTA_ALMACENAMIENTO` | Opcional. Carpeta de archivos del servidor; las imágenes de productos van en `<ruta>/productos/` (D-46) y los PDF de catálogo en `<ruta>/catalogos/` (D-65). Por defecto `./almacenamiento` (fuera de Git). Las pruebas e2e usan una carpeta temporal | `./almacenamiento` |
 | `VENDEDOR_NOMBRE`, `VENDEDOR_CORREO`, `VENDEDOR_TELEFONO`, `VENDEDOR_CLAVE` | Solo para `npm run crear-vendedor`; la API no las usa | ver `.env.example` |
 | `VENDEDOR_CLAVE_NUEVA` | Solo para `npm run restablecer-clave-vendedor`; se define en la terminal, nunca en `.env` | — |
 
@@ -143,6 +143,13 @@ eliminadas. `AgregarMiniaturaImagenesProducto` (D-62) agrega a `imagenes_product
 `AgregarFotosBorradores` (D-64) agrega a `borradores_producto` las columnas `ruta_foto` (única, `NULL`) y
 `foto_heredada` (`false` por defecto), y a `importaciones_producto` `estado_fotos` (`PROCESANDO`, `LISTA`,
 `FALLIDA` o `NULL`) y `fotos_propuestas`; es aditiva y tiene `down()`.
+`RetirarImportacionYCrearCatalogos` (D-65) **retira la importación**: borra `borradores_producto` e
+`importaciones_producto` (y sus tipos) solo si están vacías (si no, falla con un mensaje claro y no cambia
+nada), crea la tabla `catalogos` (enumerado `estado_catalogo`, un solo `VIGENTE` por Vendedor y marca) y agrega
+a la bitácora `CATALOGO_PUBLICADO`, `CATALOGO_ELIMINADO` y la entidad `CATALOGO`. Las acciones `IMPORTACION_*`
+y `BORRADORES_*` y la entidad `IMPORTACION` se conservan por los registros históricos. Su `down()` recrea
+vacías las tablas de importación con su estructura final; no se revierte si la bitácora ya tiene acciones de
+catálogos. Las migraciones antiguas de la importación se conservan para crear la base desde cero.
 
 ## Cuenta, políticas y perfil comercial (RF-USU-06 a RF-USU-08, D-60, PA-21)
 
@@ -163,7 +170,7 @@ Contrato: `docs/contrato-api/cuenta-y-politicas.md`.
   filas que la referencian se conservan. La bitácora guarda `CUENTA_ELIMINADA` sin datos personales.
 - Los textos de las políticas son **borradores técnicos**: una persona con formación legal debe
   revisarlos antes de publicar (PA-21, PA-12).
-- Cada producto e importación tiene `id_vendedor` (no se expone en la API). Las operaciones de gestión
+- Cada producto y catálogo tiene `id_vendedor` (no se expone en la API). Las operaciones de gestión
   solo actúan sobre los del Vendedor autenticado; sobre los de otro responden 404. Las pruebas lo
   comprueban con un segundo Vendedor insertado directamente en la base de pruebas.
 
@@ -196,8 +203,8 @@ Contrato completo en `docs/contrato-api/productos.md` («Endpoints: productos»)
 
 | Ruta | Acceso |
 |---|---|
-| `GET /api/v1/productos` | Autenticado; paginación (`pagina`, `tamanio`) y filtros `marcaId`, `busqueda`, `disponibilidad`; orden por nombre |
-| `GET /api/v1/productos/{id}` | Autenticado; 404 si no existe, está eliminado o (Cliente) su marca está inactiva |
+| `GET /api/v1/productos` | Autenticado; paginación (`pagina`, `tamanio`) y filtros `marcaId`, `busqueda`, `disponibilidad` (el Cliente solo recibe los `DISPONIBLE`, D-65); orden por nombre |
+| `GET /api/v1/productos/{id}` | Autenticado; 404 si no existe, está eliminado o (Cliente) su marca está inactiva o no está `DISPONIBLE` (D-65) |
 | `POST /api/v1/productos` | Vendedor; 201, 404 (marca inexistente), 422 `MARCA_INACTIVA` |
 | `PATCH /api/v1/productos/{id}` | Vendedor; cuerpo parcial; un cambio de precio guarda `precioAnterior` y `precioNuevo` en la bitácora |
 | `DELETE /api/v1/productos/{id}` | Vendedor; 204, eliminación lógica; un segundo `DELETE` responde 404 |
@@ -205,7 +212,8 @@ Contrato completo en `docs/contrato-api/productos.md` («Endpoints: productos»)
 - El precio viaja como texto decimal (`"12.50"`, de `0.01` a `99999.99`, máximo 2 decimales) y se guarda
   en `numeric(7,2)` con `CHECK (precio > 0)`; en el código se usa `Dinero` (exacto, sin `number`).
 - La búsqueda ignora mayúsculas y tildes sobre nombre y descripción (columnas `nombre_busqueda` y
-  `descripcion_busqueda`). Los agotados se incluyen en el listado.
+  `descripcion_busqueda`). **D-65 (modifica RF-INV-03):** el Vendedor ve también los agotados y pendientes
+  de reposición; el Cliente solo los `DISPONIBLE` (se ignora su filtro `disponibilidad`).
 - Eliminación lógica (PA-07): `eliminado_en` con fecha; la fila se conserva. Al Cliente solo se le
   muestran productos de marcas activas.
 - Bitácora en la misma transacción: `PRODUCTO_CREADO`, `PRODUCTO_ACTUALIZADO`, `PRODUCTO_ELIMINADO`.
@@ -243,136 +251,31 @@ Contrato en `docs/contrato-api/productos.md` («Endpoints: imágenes»).
   archivos.
 - Las altas bloquean la fila del producto (`FOR UPDATE`): dos subidas simultáneas nunca superan las 5.
 - Bitácora en la misma transacción: `IMAGEN_AGREGADA` e `IMAGEN_ELIMINADA` (solo `idImagen`, sin rutas).
-- **Fotos propuestas de la importación (D-64):** `ProductosServicio.agregarImagenSiNoTiene` agrega la foto de un
-  borrador aprobado **solo si el producto no tiene imágenes** (comprobado con el producto bloqueado). Es la misma
-  subida de arriba: mismas validaciones, mismo procesamiento (D-62), propiedad (404) e `IMAGEN_AGREGADA`.
 
-## Importación asistida del catálogo en PDF (RF-PRO-01, RF-PRO-02, D-49, D-55)
+## Catálogos en PDF (RF-CAT-01, D-65)
 
-Contrato en `docs/contrato-api/productos-importacion.md`. Todas las rutas son del **Vendedor** (un Cliente recibe
-403 y queda `ACCESO_DENEGADO`). El módulo `importacion` lee un PDF de catálogo y propone **borradores** de producto
-(nombre, código, precio, descripción); el Vendedor los revisa y solo al **aprobar** se crea el producto, con las
-mismas validaciones y la misma bitácora que `POST /productos`. Un borrador nunca es un producto: vive en sus
-propias tablas y ninguna consulta de `productos` lo incluye.
+Contrato en `docs/contrato-api/catalogos.md`. El Vendedor sube el **PDF de cada campaña** por marca y el Cliente lo
+descarga y lo abre en la app. El PDF **no se analiza** (no se extraen productos, precios ni fotos): D-65 retiró la
+importación asistida (módulo `importacion`, rutas `/productos/importaciones/*` e `/importaciones/fotos/*`, variable
+`RETENCION_IMPORTACIONES_ACTIVA` y dependencia `pdfjs-dist`).
 
-| Ruta | Qué hace |
-|---|---|
-| `POST /api/v1/productos/importaciones` | `multipart/form-data`: `archivo` (PDF) y `marcaId` (marca **activa**); 201 con la importación y sus totales |
-| `GET /api/v1/productos/importaciones/{id}` | La importación con `totales` (`pendientes`, `aprobados`, `descartados`, `conAdvertencias`) |
-| `GET /api/v1/productos/importaciones/{id}/borradores` | Paginada; filtros `estado` (por defecto `PENDIENTE`), `conAdvertencias`, `busqueda`, `paginaPdf` |
-| `PATCH /api/v1/productos/importaciones/borradores/{id}` | Edita `nombre`, `descripcion`, `precio`, `marcaId`, `disponibilidad` (solo `PENDIENTE`) |
-| `POST /api/v1/productos/importaciones/borradores/aprobar` | `{ "ids": [...] }` (1 a 100); una transacción por borrador; idempotente (`NO_PENDIENTE`) |
-| `POST /api/v1/productos/importaciones/borradores/descartar` | `{ "ids": [...] }` (1 a 100); un descartado no se reactiva |
+| Ruta | Quién | Descripción |
+|---|---|---|
+| `POST /api/v1/catalogos` | Vendedor | `multipart/form-data`: `archivo` (PDF), `marcaId` y `nombre` (2 a 80). 201 con el catálogo; 413 si pasa de 60 MB; 415 si el contenido no empieza por `%PDF-`; 400 si falta algo; 404 `MARCA_NO_ENCONTRADA`. 10 por hora y por IP (`SUBIDA_CATALOGOS`) |
+| `GET /api/v1/catalogos` | Autenticado | `{ elementos }` sin paginación. Cliente: solo los `VIGENTE` de marcas activas. Vendedor: todos los suyos. Orden por marca (`orden` y nombre) y por fecha descendente |
+| `GET /api/v1/catalogos/{id}/archivo` | Autenticado | El PDF por partes (`createReadStream`), con `Content-Type: application/pdf`, `Content-Length`, `Content-Disposition: inline`, `Cache-Control: private, max-age=86400` y `nosniff`. Cliente: solo vigentes de marcas activas; Vendedor: solo los suyos. Si no, o si falta el archivo, 404 `CATALOGO_NO_ENCONTRADO` |
+| `DELETE /api/v1/catalogos/{id}` | Vendedor | 204; borra la fila y, tras confirmar, el archivo. No reactiva ningún archivado. De otro o inexistente → 404 |
 
-- **Límites**: 60 MB, 400 páginas, sin cifrar, 60 s de análisis y 5 análisis por hora y por IP (D-17). La firma
-  `%PDF-` se comprueba en el servidor (no la extensión): texto con extensión `.pdf` → 415. Más de 60 MB o de 400
-  páginas → 413; cifrado, dañado, sin texto o sin productos reconocibles → 422 `PDF_ILEGIBLE`.
-- **El PDF no se guarda**: se procesa en memoria y se descarta; solo queda su huella SHA-256 (índice único: el mismo
-  PDF dos veces → 409 `IMPORTACION_DUPLICADA` con el `id` de la existente). La bitácora
-  (`IMPORTACION_CREADA`, `BORRADORES_APROBADOS`, `BORRADORES_DESCARTADOS`) guarda solo ids y cantidades, nunca el
-  PDF, su contenido ni el nombre del archivo.
-- **Lectura** (`pdfjs-dist`, solo texto: sin ejecutar JavaScript del PDF, sin OCR ni recursos remotos): el lector
-  de dominio tiene **dos perfiles** y elige solo el que reconoce más productos. **Yanbal**: `CÓD. 43873`, precios
-  `US$ 35.00` y `P. Normal US$ 44.00`. **Leonisa**: `A. Magic Corset | $48.99 | descripción` seguido de
-  `Ref. 091183 / Copa B`; el código es la primera referencia y, con varias (`VARIAS_REFERENCIAS`), todas van a la
-  descripción con sus tallas y colores. Es **aproximado y conservador**: lo que no entiende queda vacío con su
-  advertencia (`SIN_PRECIO`, `SIN_CODIGO`, `NOMBRE_DUDOSO`, `CODIGO_REPETIDO`, `YA_IMPORTADO`; informativas:
-  `PRECIO_EN_OFERTA`, `VARIAS_REFERENCIAS`). Un borrador sin precio no se aprueba. Las fotos se **proponen**
-  aparte, en segundo plano (ver «Fotos propuestas (D-64)»).
-  **Yanbal, precio de ficha:** si una página tiene un único bloque de precio de ficha (sin promoción «2 X 1», sin
-  artículo promocional) y variantes con solo «CÓD.», estas heredan ese precio con `PRECIO_HEREDADO` (exige
-  revisión): no se aprueban, ni en bloque (`PRECIO_NO_CONFIRMADO`), hasta que el Vendedor confirma el precio con
-  `PATCH` de `precio`. El nombre de la variante lleva el título real de la ficha («Base en Polvo – Tono 1»).
-- Los precios son `numeric(7,2)` y viajan como texto (`"35.00"`). El código admite letras y dígitos (hasta 20).
-- Las pruebas usan PDF sintéticos creados en la propia prueba y fragmentos reproducidos a mano; el PDF real de
-  referencia (`Contexto/catalogos/`) **no** se versiona.
-
-### Catálogos mensuales (D-57)
-
-Los precios cambian cada mes: cada marca sube su catálogo nuevo y el sistema **actualiza** los productos. Detalle
-en la sección «Catálogos mensuales» del mismo contrato.
-
-- **Código del producto:** columna `productos.codigo` (letras y dígitos, hasta 20, opcional), única por marca entre
-  los no eliminados (índice único parcial; 409 `CODIGO_DUPLICADO`). `POST` y `PATCH /productos` lo aceptan y
-  `Producto` lo devuelve; el listado también busca por código. Al aprobar, la descripción **ya no** termina en
-  `Cód. <código>`.
-- **Actualizar precios:** un borrador con código que ya existe en un producto de la misma marca trae
-  `productoExistente` y la advertencia informativa `YA_IMPORTADO`. Al aprobar se actualiza **solo el precio**
-  (`PRODUCTO_ACTUALIZADO` con `precioAnterior` y `precioNuevo`); cada resultado trae `accion`:
-  `CREADO` | `ACTUALIZADO` | `SIN_CAMBIO` (y `emparejadoPor`: `CODIGO`, `NOMBRE` o `null` si se creó). Un producto
-  eliminado con ese código no cuenta.
-- **Borradores sin código: emparejado por nombre.** Si el borrador no tiene `codigo` ni `NOMBRE_DUDOSO`, se busca un
-  producto no eliminado de la misma marca **sin código** con el mismo nombre sin distinguir mayúsculas, tildes ni
-  signos (`claveDeEmparejamiento`: letras y dígitos separados por un espacio; en SQL se aplica sobre
-  `nombre_busqueda`, sin columna ni migración nueva). Exactamente uno → `productoExistente`, `emparejadoPor: "NOMBRE"`
-  y la advertencia informativa `EMPAREJADO_POR_NOMBRE`; al aprobar solo cambia el precio. Varios → no se empareja,
-  `EMPAREJAMIENTO_AMBIGUO` (informativa) y se crea un producto nuevo. Nunca se empareja con productos que tienen
-  código, ni un borrador con código por nombre. Así el mismo catálogo dos meses seguidos no crea repetidos de los
-  productos sin código. Al aprobar, un bloqueo asesor por marca y nombre evita que dos aprobaciones simultáneas del
-  mismo nombre creen dos productos. Estas advertencias no se guardan: se deducen al leer. `totales.actualizaran` y
-  `nuevos` también cuentan este emparejado.
-- **Filtro `accion`** en `GET .../{id}/borradores`: `ACTUALIZAR` (con `productoExistente`), `NUEVO` (crearán un
-  producto) o `CAMBIO_PRECIO` (actualizarán un precio que cambia; excluye `SIN_CAMBIO`); otro valor → 400. Se combina
-  con `estado`, `conAdvertencias`, `busqueda` (nombre o código del borrador), `paginaPdf` y la paginación, que con
-  este filtro se corta en el servidor después de emparejar. Solo los pendientes cumplen una acción.
-- **Ciclo de vida:** la importación más reciente de cada marca es `VIGENTE`; al subir otra de la misma marca la
-  anterior pasa a `ARCHIVADA` (`archivadaEn`, `eliminaEn` = +6 meses calendario). `totales` suma `actualizaran`,
-  `nuevos` y `ausentes` (productos de la marca con código que no vienen en el catálogo; 0 en una archivada).
-- **Rutas nuevas:** `GET /productos/importaciones` (lista paginada, `estado`, `marcaId`),
-  `GET /productos/importaciones/{id}/ausentes` (solo informativo; 422 `IMPORTACION_ARCHIVADA`) y
-  `DELETE /productos/importaciones/{id}` (204; borra importación y borradores, nunca productos; libera la huella).
-- **Retención automática:** un planificador interno del servidor (sin dependencias nuevas) elimina las
-  importaciones archivadas hace 6 meses calendario, al arrancar y cada 24 h, en lotes pequeños y con transacción
-  por importación (idempotente con varias instancias). Bitácora `IMPORTACION_ELIMINADA`
-  (`{ idImportacion, motivo: MANUAL | RETENCION, borradores }`; usuario nulo en `RETENCION`). Se apaga con
-  `RETENCION_IMPORTACIONES_ACTIVA=false` (las pruebas e2e lo hacen y usan un reloj controlado).
-- **Migración** `AgregarCodigoProductoYCicloImportacion`: aditiva y con `down()`; rellena `codigo` desde el sufijo
-  `Cód. <código>` de la descripción (y lo quita); de las importaciones existentes, la más reciente por marca queda
-  `VIGENTE` y el resto `ARCHIVADA`. Si dos productos no eliminados de la marca repiten código, solo el más antiguo
-  recibe la columna.
-- `ImportacionModule` se declara **antes** que `ProductosModule` en `AppModule` para que `GET /productos/importaciones`
-  gane a `GET /productos/:id`.
-
-### Fotos propuestas (D-64, modifica D-55)
-
-Al importar un catálogo de **Yanbal**, el servidor recorta **en segundo plano** una foto por borrador a partir de la
-imagen de fondo de cada página del PDF y la **propone** en la lista de revisión. Detalle en la sección «Fotos
-propuestas (D-64)» del contrato.
-
-| Ruta | Qué hace |
-|---|---|
-| `POST /api/v1/productos/importaciones/{id}/fotos` | Vendedor; `multipart/form-data` con `archivo`: el **mismo** PDF (misma huella). Vuelve a recortar (también en una `ARCHIVADA`) y responde **202** con la importación en `PROCESANDO`. 404 de otro Vendedor, 422 `PDF_DISTINTO`, 409 `FOTOS_EN_PROCESO`, 422 `SIN_FOTOS_PARA_PERFIL` (Leonisa), más los errores del PDF. Mismo límite que importar (5 por hora y por IP) |
-| `POST /api/v1/productos/importaciones/{id}/fotos/asignar` | Vendedor; pasa la foto de cada borrador **aprobado** a su producto si este no tiene imágenes; `{ asignadas, omitidas }` |
-| `GET /api/v1/importaciones/fotos/{archivo}` | **Público** (D-46, D-64); solo `<uuid>.jpg`, mismas cabeceras que `GET /imagenes/{archivo}`; otro nombre → 404 |
-
-- **Respuestas:** la importación suma `estadoFotos` (`PROCESANDO` → `LISTA` o `FALLIDA`; `null` = nunca se procesó:
-  Leonisa o anterior a D-64) y `fotosPropuestas`; cada borrador, `foto: { url, heredada } | null`. Aprobar responde
-  además `fotosAsignadas`. `PATCH` de un borrador acepta `quitarFoto: true` (solo `PENDIENTE`; otro valor → 400).
-- **Sin alargar el análisis:** `POST /productos/importaciones` sigue respondiendo cuando termina de leer el texto (60 s
-  como máximo); la importación nace en `PROCESANDO` y, ya confirmada la transacción, el recorte se encola. El panel
-  consulta `GET /productos/importaciones/{id}` hasta que deja de estar en `PROCESANDO`.
-- **Cola en memoria, un trabajo a la vez** (`ProcesadorFotosImportacion`): el PDF solo vive en memoria mientras
-  espera y se procesa; **nunca se guarda** (sigue quedando solo la huella). Un error deja `FALLIDA` y una
-  advertencia sin datos (solo la clase del error). Al arrancar, las importaciones que quedaron en `PROCESANDO` (el
-  servidor se reinició a mitad) pasan a `FALLIDA`; al cerrar, se espera hasta 10 s al recorte en curso.
-- **Geometría en el dominio** (`planificarFotos`, TypeScript puro): ancla del borrador (`CÓD. <código>` o, sin
-  código, la línea `OFERTA` con su precio), texto de la ficha por encima, fichas con sus variantes (borradores con
-  `PRECIO_HEREDADO` o `SIN_PRECIO` de la misma columna) y zona entre las fichas vecinas. En una ficha, el primer
-  borrador se recorta y las variantes **heredan** su foto (`heredada: true`, el panel lo avisa).
-- **Recorte en infraestructura** (`ExtractorFotosPdfjs`, `pdfjs-dist` y `@napi-rs/canvas`, con las mismas opciones
-  seguras que el lector y los `.wasm` del paquete instalado para las imágenes JPX): la primera imagen de cada
-  página, saliencia sobre una copia a 1/4 y el objeto más grande y cercano al texto, con 6 % de margen; JPEG de
-  800 px como máximo (calidad 82). Tiempo máximo de 10 min. Con el catálogo real de 148 páginas: 444 de 451
-  borradores con foto en unos 12 s.
-- **Archivos:** `<RUTA_ALMACENAMIENTO>/importaciones/<uuid>.jpg`, **uno por borrador** (las variantes reciben una
-  copia, así quitar una foto no rompe otra). Volver a recortar reemplaza la propuesta y borra los archivos viejos;
-  quitar la foto, eliminar la importación (manual o por retención) borra sus archivos después de confirmar. Las
-  imágenes ya dadas a los productos son del producto y no se tocan.
-- **Al aprobar** (o con `asignar`), la foto pasa al producto **solo si no tiene imágenes**, con
-  `ProductosServicio.agregarImagenSiNoTiene` (D-62 e `IMAGEN_AGREGADA`); es de mejor esfuerzo: un fallo no deshace la
-  aprobación. No hay acciones nuevas de bitácora.
-- **Uso de las fotos de la marca (D-64):** se usan en desarrollo y en la presentación; antes de publicar en Google
-  Play hace falta una autorización escrita o fotos propias. Las pruebas usan un PDF sintético con figuras de color.
+- **Uno vigente por marca:** al publicar, el `VIGENTE` anterior del Vendedor en esa marca pasa a `ARCHIVADO` (con
+  `archivadoEn`) en la misma transacción. Un candado de PostgreSQL por Vendedor y marca serializa dos subidas
+  simultáneas y el índice único parcial `uq_catalogos_vigente_marca` es la última defensa.
+- **Archivos:** `<RUTA_ALMACENAMIENTO>/catalogos/<uuid>.pdf`, detrás del puerto `AlmacenCatalogos` (en la nube será
+  Cloudflare R2, F11.2). El nombre lo genera el servidor; solo se aceptan nombres `<uuid>.pdf` (sin rutas) y nunca
+  se sobrescribe un archivo (`wx`). El PDF nunca se guarda en la base: la tabla `catalogos` guarda la ficha.
+- **Bitácora** en la misma transacción: `CATALOGO_PUBLICADO` (`{ marcaId, tamanioBytes }`, sin el PDF ni su
+  nombre) y `CATALOGO_ELIMINADO`, entidad `CATALOGO`.
+- **Uso del PDF de la marca:** en desarrollo y en la presentación; antes de producción hace falta una autorización
+  escrita de la marca (P-030). Las pruebas usan PDF sintéticos mínimos.
 
 ## Recuperación y cambio de clave (RF-USU-05, D-35, D-39)
 
@@ -534,12 +437,12 @@ src/
       presentacion/http/          ProductosController, ImagenesController (público) y DTOs
       productos.module.ts
       index.ts                    API pública del módulo
-    importacion/
-      dominio/                    Lector del catálogo (perfiles Yanbal y Leonisa, sin pdfjs), Borrador, advertencias, validación del PDF, geometría de las fotos
-      aplicacion/                 Casos de uso de importación, borradores y fotos propuestas (cola en segundo plano), puertos
-      infraestructura/            Tablas (TypeORM), lector y recorte de fotos con pdfjs-dist y canvas, almacén de fotos en disco
-      presentacion/http/          ImportacionesController, FotosImportacionController (público) y DTOs
-      importacion.module.ts
+    catalogos/
+      dominio/                    Catalogo (VIGENTE/ARCHIVADO), firma %PDF-, límite de 60 MB y errores
+      aplicacion/                 Casos de uso Publicar, Listar, ObtenerArchivo y Eliminar; puertos
+      infraestructura/            Tabla catalogos (TypeORM), almacén de PDF en disco y adaptador de MarcasServicio
+      presentacion/http/          CatalogosController y DTO
+      catalogos.module.ts
       index.ts
     salud/
       dominio/                    EstadoSalud
