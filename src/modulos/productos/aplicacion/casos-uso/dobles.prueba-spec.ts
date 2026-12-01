@@ -16,7 +16,6 @@ import type {
   ServicioAuditoria,
 } from '../../../auditoria/index.js';
 import type { MarcaPublica } from '../../../marcas/index.js';
-import { claveDeEmparejamiento } from '../../dominio/busqueda.js';
 import { CodigoDuplicadoError } from '../../dominio/errores-producto.js';
 import type { Producto } from '../../dominio/producto.js';
 import type { DirectorioMarcas } from '../puertos/directorio-marcas.puerto.js';
@@ -165,92 +164,6 @@ export class ProductoRepositorioEnMemoria implements ProductoRepositorio {
     }
     this.productos[indice] = producto;
     return Promise.resolve(true);
-  }
-
-  private vivosDeMarca(idVendedor: string, marcaId: string): Producto[] {
-    return this.productos.filter(
-      (p) =>
-        p.idVendedor === idVendedor &&
-        p.marcaId === marcaId &&
-        !this.eliminados.has(p.id),
-    );
-  }
-
-  buscarPorCodigos(
-    idVendedor: string,
-    marcaId: string,
-    codigos: readonly string[],
-  ): Promise<Producto[]> {
-    return Promise.resolve(
-      this.vivosDeMarca(idVendedor, marcaId).filter(
-        (p) => p.codigo !== null && codigos.includes(p.codigo),
-      ),
-    );
-  }
-
-  async codigosExistentes(
-    idVendedor: string,
-    marcaId: string,
-    codigos: readonly string[],
-  ): Promise<Set<string>> {
-    const encontrados = await this.buscarPorCodigos(
-      idVendedor,
-      marcaId,
-      codigos,
-    );
-    return new Set(encontrados.flatMap((p) => (p.codigo === null ? [] : [p.codigo])));
-  }
-
-  buscarSinCodigoPorClaves(
-    idVendedor: string,
-    marcaId: string,
-    claves: readonly string[],
-  ): Promise<Producto[]> {
-    return Promise.resolve(
-      this.vivosDeMarca(idVendedor, marcaId).filter(
-        (p) => p.codigo === null && claves.includes(claveDeEmparejamiento(p.nombre)),
-      ),
-    );
-  }
-
-  bloquearSinCodigoPorClave(
-    idVendedor: string,
-    marcaId: string,
-    clave: string,
-  ): Promise<Producto[]> {
-    return this.buscarSinCodigoPorClaves(idVendedor, marcaId, [clave]);
-  }
-
-  async bloquearPorCodigo(
-    idVendedor: string,
-    marcaId: string,
-    codigo: string,
-  ): Promise<Producto | null> {
-    return (
-      (await this.buscarPorCodigos(idVendedor, marcaId, [codigo]))[0] ?? null
-    );
-  }
-
-  listarAusentes(
-    idVendedor: string,
-    marcaId: string,
-    codigosPresentes: readonly string[],
-    paginacion: Paginacion,
-  ): Promise<Pagina<Producto>> {
-    const ausentes = this.vivosDeMarca(idVendedor, marcaId)
-      .filter((p) => p.codigo !== null && !codigosPresentes.includes(p.codigo))
-      .toSorted(
-        (a, b) =>
-          a.nombreBusqueda.localeCompare(b.nombreBusqueda) ||
-          a.id.localeCompare(b.id),
-      );
-    const inicio = desplazamiento(paginacion);
-    return Promise.resolve({
-      elementos: ausentes.slice(inicio, inicio + paginacion.tamanio),
-      pagina: paginacion.pagina,
-      tamanio: paginacion.tamanio,
-      total: ausentes.length,
-    });
   }
 
   marcarEliminado(id: string, idVendedor: string): Promise<boolean> {

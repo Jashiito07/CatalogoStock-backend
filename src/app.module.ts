@@ -7,7 +7,7 @@ import { validarVariablesEntorno } from './configuracion/variables-entorno.js';
 // La consulta HTTP de la bitácora no se exporta en `auditoria/index.ts` para
 // evitar un ciclo de importaciones con `usuarios` (ver ese archivo).
 import { ConsultaBitacoraModule } from './modulos/auditoria/consulta-bitacora.module.js';
-import { ImportacionModule } from './modulos/importacion/index.js';
+import { CatalogosModule } from './modulos/catalogos/index.js';
 import { MarcasModule } from './modulos/marcas/index.js';
 import { PoliticasModule } from './modulos/politicas/index.js';
 import { ProductosModule } from './modulos/productos/index.js';
@@ -32,11 +32,9 @@ import { UsuariosModule } from './modulos/usuarios/index.js';
     PoliticasModule,
     ConsultaBitacoraModule,
     MarcasModule,
-    // D-57: ImportacionModule va ANTES que ProductosModule. Express resuelve las
-    // rutas en el orden de registro, y `GET /productos/importaciones` (lista)
-    // debe ganarle a `GET /productos/:id` de ProductosController.
-    ImportacionModule,
     ProductosModule,
+    // D-65: catálogos en PDF por campaña (RF-CAT-01); el PDF no se analiza.
+    CatalogosModule,
   ],
 })
 export class AppModule {}

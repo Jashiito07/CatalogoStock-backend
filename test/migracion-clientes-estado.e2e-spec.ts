@@ -40,7 +40,7 @@ describe('Migración de acciones de clientes (e2e): enumerado, reversión y reap
     // Con acciones nuevas en la bitácora la reversión se niega (nunca borra
     // la bitácora): la base de pruebas se vacía antes.
     await contexto.limpiar();
-    // Primero las tres migraciones posteriores (importación del catálogo y catálogos mensuales, D-57).
+    // Primero se revierten todas las migraciones posteriores.
     await revertirHasta(
       contexto.fuente,
       'AgregarAccionesClienteEstadoAuditoria1794800000001',

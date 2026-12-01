@@ -15,14 +15,19 @@ export interface DatosListarProductos {
   marcaId?: string;
   /** Clave de búsqueda ya normalizada (sin tildes ni mayúsculas). */
   clave?: string;
+  /** Filtro del Vendedor; al Cliente se le ignora (D-65). */
   disponibilidad?: Disponibilidad;
   paginacion: Paginacion;
 }
 
 /**
  * Lista productos paginados (RF-PRO-01, RF-CAT-03, RF-INV-03), por nombre.
- * Incluye los agotados. Los eliminados no aparecen (PA-07). Al Cliente solo se
- * le devuelven productos de marcas activas; el Vendedor ve todos.
+ * Los eliminados no aparecen (PA-07).
+ *
+ * - Vendedor: ve todos sus productos, también los agotados y pendientes de
+ *   reposición, y puede filtrar por disponibilidad.
+ * - Cliente (D-65, modifica RF-INV-03): solo los productos `DISPONIBLE` de
+ *   marcas activas; el filtro `disponibilidad` se ignora.
  */
 export class ListarProductosCasoUso {
   constructor(
@@ -36,7 +41,9 @@ export class ListarProductosCasoUso {
   ): Promise<Pagina<VistaProducto>> {
     const filtro: FiltroProductos = {
       clave: datos.clave,
-      disponibilidad: datos.disponibilidad,
+      // D-65: el Cliente solo ve los Disponibles, pida lo que pida.
+      disponibilidad:
+        actor.rol === 'CLIENTE' ? 'DISPONIBLE' : datos.disponibilidad,
     };
     const marcaId = datos.marcaId?.toLowerCase();
 

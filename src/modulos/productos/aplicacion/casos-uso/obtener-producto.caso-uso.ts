@@ -5,9 +5,10 @@ import type { ProductoRepositorio } from '../puertos/producto.repositorio.js';
 import type { VistaProducto } from '../vista-producto.js';
 
 /**
- * Detalle de un producto (RF-PRO-01). 404 si no existe, está eliminado (PA-07),
- * es de otro Vendedor (D-60) o su marca está inactiva y quien consulta es un
- * Cliente.
+ * Detalle de un producto (RF-PRO-01). 404 si no existe, está eliminado (PA-07)
+ * o es de otro Vendedor (D-60). Al Cliente también responde 404 si la marca
+ * está inactiva o si el producto no está `DISPONIBLE` (D-65, modifica
+ * RF-INV-03).
  */
 export class ObtenerProductoCasoUso {
   constructor(
@@ -23,7 +24,9 @@ export class ObtenerProductoCasoUso {
     // D-60: el Vendedor solo consulta sus productos; los de otro responden 404.
     if (
       producto === null ||
-      (actor.rol === 'VENDEDOR' && !producto.perteneceA(actor.id))
+      (actor.rol === 'VENDEDOR' && !producto.perteneceA(actor.id)) ||
+      // D-65: el Cliente no ve los agotados ni los pendientes de reposición.
+      (actor.rol === 'CLIENTE' && producto.disponibilidad !== 'DISPONIBLE')
     ) {
       throw new ProductoNoEncontradoError();
     }

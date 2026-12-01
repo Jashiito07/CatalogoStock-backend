@@ -9,7 +9,6 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { configurarAplicacionHttp } from '../../src/configuracion/aplicacion-http.js';
 import { ConexionBaseDatosServicio } from '../../src/configuracion/conexion-base-datos.servicio.js';
-import { ProcesadorFotosImportacion } from '../../src/modulos/importacion/index.js';
 import { ENVIADOR_CORREO } from '../../src/modulos/usuarios/index.js';
 import { CorreoFalso } from './correo-falso.js';
 import { asegurarBasePruebas } from './entorno-pruebas.js';
@@ -40,13 +39,8 @@ export interface AppPruebas {
   fuente: DataSource;
   /** Transporte de correo falso: la API nunca envía un correo real en las pruebas (D-50). */
   correo: CorreoFalso;
-  /**
-   * Espera a que terminen los recortes de fotos en segundo plano (D-64), vacía
-   * todas las tablas (salvo `migraciones`) y reinicia el límite de intentos.
-   */
+  /** Vacía todas las tablas (salvo `migraciones`) y reinicia el límite de intentos. */
   limpiar(): Promise<void>;
-  /** Espera a que terminen los recortes de fotos en segundo plano (D-64). */
-  esperarFotos(): Promise<void>;
   cerrar(): Promise<void>;
 }
 
@@ -98,17 +92,13 @@ export async function crearAppPruebas(
     'SELECT current_database() AS base',
   );
   asegurarBasePruebas(base);
-  const fotos = app.get(ProcesadorFotosImportacion);
 
   return {
     app,
     fuente,
     correo,
-    esperarFotos: () => fotos.esperarInactivo(),
     async limpiar() {
       asegurarBasePruebas(base);
-      // Un recorte en curso no debe escribir sobre las tablas recién vaciadas.
-      await fotos.esperarInactivo();
       const tablas = await fuente.query<{ tabla: string }[]>(
         `SELECT tablename AS tabla FROM pg_tables
          WHERE schemaname = 'public' AND tablename <> 'migraciones'`,

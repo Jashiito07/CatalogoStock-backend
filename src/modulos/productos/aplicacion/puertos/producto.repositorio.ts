@@ -46,67 +46,6 @@ export interface ProductoRepositorio {
   guardar(producto: Producto): Promise<boolean>;
 
   /**
-   * Los productos no eliminados **del Vendedor** en la marca cuyo código está
-   * entre `codigos` (D-57, D-60).
-   */
-  buscarPorCodigos(
-    idVendedor: string,
-    marcaId: string,
-    codigos: readonly string[],
-  ): Promise<Producto[]>;
-
-  /** Solo los códigos que ya tienen un producto no eliminado del Vendedor en la marca (consulta ligera). */
-  codigosExistentes(
-    idVendedor: string,
-    marcaId: string,
-    codigos: readonly string[],
-  ): Promise<Set<string>>;
-
-  /**
-   * El producto no eliminado del Vendedor en la marca con ese código,
-   * bloqueado hasta el fin de la transacción en curso (`FOR UPDATE`): serializa
-   * las aprobaciones del mismo código (D-57, D-60).
-   */
-  bloquearPorCodigo(
-    idVendedor: string,
-    marcaId: string,
-    codigo: string,
-  ): Promise<Producto | null>;
-
-  /**
-   * Productos no eliminados del Vendedor en la marca **sin código** cuya clave
-   * de emparejamiento (`claveDeEmparejamiento` del nombre) está entre `claves`
-   * (D-57, emparejado por nombre).
-   */
-  buscarSinCodigoPorClaves(
-    idVendedor: string,
-    marcaId: string,
-    claves: readonly string[],
-  ): Promise<Producto[]>;
-
-  /**
-   * Como `buscarSinCodigoPorClaves` para una sola clave, **bloqueando** los
-   * productos encontrados y serializando (bloqueo asesor por marca y clave) a
-   * quienes aprueban el mismo nombre a la vez, aunque aún no exista ninguno.
-   */
-  bloquearSinCodigoPorClave(
-    idVendedor: string,
-    marcaId: string,
-    clave: string,
-  ): Promise<Producto[]>;
-
-  /**
-   * Productos del Vendedor en la marca con código, no eliminados, cuyo código
-   * **no** está en `codigosPresentes` (D-57, «ausentes»). Ordenados por nombre y id.
-   */
-  listarAusentes(
-    idVendedor: string,
-    marcaId: string,
-    codigosPresentes: readonly string[],
-    paginacion: Paginacion,
-  ): Promise<Pagina<Producto>>;
-
-  /**
    * Marca el producto **del Vendedor** como eliminado; `false` si no existe,
    * es de otro Vendedor o ya estaba eliminado (D-60).
    */

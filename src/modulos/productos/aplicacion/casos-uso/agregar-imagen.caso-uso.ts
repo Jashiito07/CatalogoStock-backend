@@ -39,10 +39,6 @@ export interface DatosAgregarImagen {
  * El producto se bloquea durante la transacción para que dos subidas
  * simultáneas no superen el cupo. Si algo falla después de escribir algún
  * archivo, se borran todos los escritos.
- *
- * `ejecutarSiNoTiene` (D-64, fotos propuestas de la importación) hace lo mismo
- * solo si el producto **no tiene ninguna imagen**, comprobado con el producto
- * bloqueado: dos aprobaciones simultáneas no le agregan dos fotos.
  */
 export class AgregarImagenCasoUso {
   constructor(
@@ -57,18 +53,6 @@ export class AgregarImagenCasoUso {
   ) {}
 
   async ejecutar(datos: DatosAgregarImagen): Promise<ImagenPublica> {
-    return (await this.agregar(datos, false)) as ImagenPublica;
-  }
-
-  /** Como `ejecutar`, pero devuelve `null` sin cambiar nada si el producto ya tiene imágenes (D-64). */
-  ejecutarSiNoTiene(datos: DatosAgregarImagen): Promise<ImagenPublica | null> {
-    return this.agregar(datos, true);
-  }
-
-  private async agregar(
-    datos: DatosAgregarImagen,
-    soloSiNoTiene: boolean,
-  ): Promise<ImagenPublica | null> {
     const archivosEscritos: string[] = [];
     try {
       return await this.unidadTrabajo.ejecutar(async () => {
@@ -80,9 +64,6 @@ export class AgregarImagenCasoUso {
         const tipo = validarArchivoImagen(datos.contenido);
         exigirDimensionesAdmitidas(datos.contenido, tipo);
         const actuales = await this.imagenes.listarPorProducto(producto.id);
-        if (soloSiNoTiene && actuales.length > 0) {
-          return null;
-        }
         exigirCupoDeImagenes(actuales.length);
 
         const { detalle, miniatura } = await this.procesador.procesar(

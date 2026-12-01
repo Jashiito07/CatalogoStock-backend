@@ -2,10 +2,6 @@ import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getStorageToken } from '@nestjs/throttler';
 import request from 'supertest';
-import {
-  type LineaSintetica,
-  crearPdfSintetico,
-} from '../src/modulos/importacion/infraestructura/pdf/pdf-sintetico.prueba-spec.js';
 import { CrearVendedorCasoUso } from '../src/modulos/usuarios/index.js';
 import {
   type AlmacenLimiteReiniciable,
@@ -65,16 +61,6 @@ function conToken<T extends { set(c: string, v: string): T }>(
 
 const nombres = (r: { body: unknown }) =>
   (r.body as { elementos: Array<{ nombre: string }> }).elementos.map((p) => p.nombre);
-
-function catalogo(): Buffer {
-  const lineas: LineaSintetica[] = [
-    { texto: 'Crema Hidratante Mani', x: 50, y: 100 },
-    { texto: 'OFERTA US$ 35.00', x: 50, y: 112 },
-    { texto: 'CÓD. 43873', x: 50, y: 124 },
-    { texto: 'Pág. 3', x: 50, y: 134 },
-  ];
-  return crearPdfSintetico([lineas]);
-}
 
 describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
   let contexto: AppPruebas;
@@ -691,7 +677,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
     });
   });
 
-  describe('D-60: dueño del producto y de la importación (id_vendedor)', () => {
+  describe('D-60: dueño del producto (id_vendedor)', () => {
     let primero: CuerpoSesion;
     let segundo: CuerpoSesion;
     let marcaId: string;
@@ -701,11 +687,6 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
 
     const crearConCodigo = (s: CuerpoSesion, nombre: string) =>
       como(s, http().post('/api/v1/productos')).send({ nombre, codigo: '43873', marcaId, precio: '1.00' });
-
-    const importar = (s: CuerpoSesion, contenido: Buffer = catalogo()) =>
-      como(s, http().post('/api/v1/productos/importaciones'))
-        .field('marcaId', marcaId)
-        .attach('archivo', contenido, { filename: 'catalogo.pdf', contentType: 'application/pdf' });
 
     beforeEach(async () => {
       await insertarSegundoVendedor();
@@ -725,7 +706,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
       await crearVendedor();
     });
 
-    it('el producto y la importación nuevos llevan el id del Vendedor autenticado (nunca del cliente) y la respuesta no lo expone', async () => {
+    it('el producto nuevo lleva el id del Vendedor autenticado (nunca del cliente) y la respuesta no lo expone', async () => {
       const producto = await como(segundo, http().post('/api/v1/productos'))
         .send({ nombre: 'Del segundo', marcaId, precio: '5.00' })
         .expect(201);
@@ -735,17 +716,10 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         .send({ nombre: 'X', marcaId, precio: '5.00', idVendedor: segundo.usuario.id })
         .expect(400);
 
-      const importacion = await importar(primero).expect(201);
-      expect(JSON.stringify(importacion.body)).not.toMatch(/idVendedor|id_vendedor/);
-
       const productos = await contexto.fuente.query<{ id_vendedor: string }[]>(
         `SELECT id_vendedor FROM productos`,
       );
       expect(productos).toEqual([{ id_vendedor: segundo.usuario.id }]);
-      const importaciones = await contexto.fuente.query<{ id_vendedor: string }[]>(
-        `SELECT id_vendedor FROM importaciones_producto`,
-      );
-      expect(importaciones).toEqual([{ id_vendedor: primero.usuario.id }]);
     });
 
     it('un segundo Vendedor recibe 404 al consultar, PATCH, DELETE o tocar las imágenes del producto del primero, y nada cambia', async () => {
@@ -801,84 +775,9 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
       expect((await crearConCodigo(primero, 'Carla').expect(409)).body.codigo).toBe('CODIGO_DUPLICADO');
     });
 
-    it('un segundo Vendedor recibe 404 al consultar, listar borradores, ver ausentes o eliminar la importación del primero, y no la ve en su lista', async () => {
-      const importacion = (await importar(primero).expect(201)).body as { id: string };
-      const ruta = `/api/v1/productos/importaciones/${importacion.id}`;
-
-      await como(segundo, http().get(ruta)).expect(404);
-      await como(segundo, http().get(`${ruta}/borradores`)).expect(404);
-      await como(segundo, http().get(`${ruta}/ausentes`)).expect(404);
-      await como(segundo, http().delete(ruta)).expect(404);
-      const lista = await como(segundo, http().get('/api/v1/productos/importaciones')).expect(200);
-      expect((lista.body as { total: number }).total).toBe(0);
-      expect(
-        ((await como(primero, http().get('/api/v1/productos/importaciones')).expect(200)).body as { total: number })
-          .total,
-      ).toBe(1);
-
-      const [{ total }] = await contexto.fuente.query<{ total: string }[]>(
-        `SELECT count(*) AS total FROM importaciones_producto`,
-      );
-      expect(Number(total)).toBe(1);
-      await como(primero, http().get(ruta)).expect(200);
-    });
-
-    it('un segundo Vendedor no puede editar, aprobar ni descartar los borradores del primero (404 / NO_ENCONTRADO) y no se crea ningún producto', async () => {
-      const importacion = (await importar(primero).expect(201)).body as { id: string };
-      const borradores = (
-        await como(primero, http().get(`/api/v1/productos/importaciones/${importacion.id}/borradores`)).expect(200)
-      ).body.elementos as Array<{ id: string }>;
-      const idBorrador = borradores[0].id;
-
-      await como(segundo, http().patch(`/api/v1/productos/importaciones/borradores/${idBorrador}`))
-        .send({ precio: '1.00' })
-        .expect(404);
-      const aprobar = await como(segundo, http().post('/api/v1/productos/importaciones/borradores/aprobar'))
-        .send({ ids: [idBorrador] })
-        .expect(200);
-      // D-64: la respuesta de aprobar suma `fotosAsignadas`.
-      expect(aprobar.body).toEqual({
-        resultados: [{ id: idBorrador, error: 'NO_ENCONTRADO' }],
-        fotosAsignadas: 0,
-      });
-      const descartar = await como(segundo, http().post('/api/v1/productos/importaciones/borradores/descartar'))
-        .send({ ids: [idBorrador] })
-        .expect(200);
-      expect(descartar.body).toEqual({ resultados: [{ id: idBorrador, error: 'NO_ENCONTRADO' }] });
-
-      const [{ productos }] = await contexto.fuente.query<{ productos: string }[]>(
-        `SELECT count(*) AS productos FROM productos`,
-      );
-      expect(Number(productos)).toBe(0);
-      const [{ estado }] = await contexto.fuente.query<{ estado: string }[]>(
-        `SELECT estado FROM borradores_producto WHERE id = $1`,
-        [idBorrador],
-      );
-      expect(estado).toBe('PENDIENTE');
-      // El dueño sí aprueba y el producto queda suyo.
-      const propio = await como(primero, http().post('/api/v1/productos/importaciones/borradores/aprobar'))
-        .send({ ids: [idBorrador] })
-        .expect(200);
-      expect(propio.body.resultados[0]).toMatchObject({ estado: 'APROBADO', accion: 'CREADO' });
-      const [producto] = await contexto.fuente.query<{ id_vendedor: string }[]>(`SELECT id_vendedor FROM productos`);
-      expect(producto.id_vendedor).toBe(primero.usuario.id);
-    });
-
-    it('el mismo PDF de dos Vendedores no choca y cada uno conserva su importación vigente; el mismo Vendedor sí recibe 409 sin ver la de otro', async () => {
-      const a = await importar(primero).expect(201);
-      const b = await importar(segundo).expect(201);
-      expect((b.body as { id: string }).id).not.toBe((a.body as { id: string }).id);
-      expect((b.body as { estado: string }).estado).toBe('VIGENTE');
-      expect(((await importar(primero).expect(409)).body as { codigo: string }).codigo).toBe(
-        'IMPORTACION_DUPLICADA',
-      );
-      const primeraEstado = await como(primero, http().get(`/api/v1/productos/importaciones/${(a.body as { id: string }).id}`)).expect(200);
-      expect((primeraEstado.body as { estado: string }).estado).toBe('VIGENTE');
-    });
-
     it('un Cliente sigue recibiendo 403 en las rutas de gestión (CA-02)', async () => {
       const { sesion: cliente } = await clienteVerificado();
-      await conToken(http().get('/api/v1/productos/importaciones'), cliente.tokenAcceso).expect(403);
+      await conToken(http().delete('/api/v1/catalogos/00000000-0000-4000-8000-000000000999'), cliente.tokenAcceso).expect(403);
       await conToken(http().post('/api/v1/productos'), cliente.tokenAcceso)
         .send({ nombre: 'X', marcaId, precio: '1.00' })
         .expect(403);

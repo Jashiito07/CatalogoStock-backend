@@ -1,0 +1,264 @@
+import {
+  AlmacenEnMemoria,
+  AuditoriaFalsa,
+  CatalogoRepositorioEnMemoria,
+  CLIENTE,
+  DirectorioMarcasEnMemoria,
+  generadorIdSecuencial,
+  ID_AVON,
+  ID_INACTIVA,
+  ID_MARCA_INEXISTENTE,
+  ID_OTRO_VENDEDOR,
+  ID_VENDEDOR,
+  ID_YANBAL,
+  OTRO_VENDEDOR,
+  pdf,
+  RelojFalso,
+  UnidadDeTrabajoFalsa,
+  VENDEDOR,
+} from './dobles.prueba-spec.js';
+import { EliminarCatalogoCasoUso } from './eliminar-catalogo.caso-uso.js';
+import { ListarCatalogosCasoUso } from './listar-catalogos.caso-uso.js';
+import { ObtenerArchivoCatalogoCasoUso } from './obtener-archivo-catalogo.caso-uso.js';
+import { PublicarCatalogoCasoUso } from './publicar-catalogo.caso-uso.js';
+
+describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
+  let catalogos: CatalogoRepositorioEnMemoria;
+  let marcas: DirectorioMarcasEnMemoria;
+  let almacen: AlmacenEnMemoria;
+  let unidad: UnidadDeTrabajoFalsa;
+  let auditoria: AuditoriaFalsa;
+  let publicar: PublicarCatalogoCasoUso;
+  let listar: ListarCatalogosCasoUso;
+  let obtener: ObtenerArchivoCatalogoCasoUso;
+  let eliminar: EliminarCatalogoCasoUso;
+
+  beforeEach(() => {
+    catalogos = new CatalogoRepositorioEnMemoria();
+    marcas = new DirectorioMarcasEnMemoria();
+    almacen = new AlmacenEnMemoria();
+    unidad = new UnidadDeTrabajoFalsa();
+    auditoria = new AuditoriaFalsa(unidad);
+    publicar = new PublicarCatalogoCasoUso(
+      catalogos,
+      marcas,
+      almacen,
+      generadorIdSecuencial(),
+      new RelojFalso(),
+      unidad,
+      auditoria,
+    );
+    listar = new ListarCatalogosCasoUso(catalogos, marcas);
+    obtener = new ObtenerArchivoCatalogoCasoUso(catalogos, marcas, almacen);
+    eliminar = new EliminarCatalogoCasoUso(catalogos, almacen, unidad, auditoria);
+  });
+
+  const nuevo = (
+    marcaId: string,
+    nombre: string,
+    idVendedor: string = ID_VENDEDOR,
+  ) =>
+    publicar.ejecutar({ idVendedor, marcaId, nombre, contenido: pdf(nombre) });
+
+  describe('publicar', () => {
+    it('guarda la ficha VIGENTE y el archivo <uuid>.pdf, y registra CATALOGO_PUBLICADO en la transacción', async () => {
+      const contenido = pdf('Campaña 12');
+      const { catalogo, marca } = await publicar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        marcaId: ID_YANBAL,
+        nombre: 'Campaña 12 · 2026',
+        contenido,
+      });
+      expect(catalogo).toMatchObject({
+        nombre: 'Campaña 12 · 2026',
+        marcaId: ID_YANBAL,
+        estado: 'VIGENTE',
+        tamanioBytes: contenido.length,
+        archivadoEn: null,
+      });
+      expect(marca.nombre).toBe('Yanbal');
+      expect([...almacen.archivos.keys()]).toEqual([`${catalogo.id}.pdf`]);
+      expect(catalogos.bloqueos).toEqual([`${ID_VENDEDOR}:${ID_YANBAL}`]);
+      expect(auditoria.registradas).toEqual([
+        {
+          actividad: {
+            accion: 'CATALOGO_PUBLICADO',
+            idUsuario: ID_VENDEDOR,
+            entidad: 'CATALOGO',
+            idEntidad: catalogo.id,
+            detalle: { marcaId: ID_YANBAL, tamanioBytes: contenido.length },
+          },
+          enTransaccion: true,
+        },
+      ]);
+    });
+
+    it('archiva el VIGENTE anterior de la misma marca (con archivadoEn); otra marca y otro Vendedor no se tocan', async () => {
+      const primero = await nuevo(ID_YANBAL, 'Campaña 11');
+      const deAvon = await nuevo(ID_AVON, 'Avon 11');
+      const delOtro = await nuevo(ID_YANBAL, 'Del otro', ID_OTRO_VENDEDOR);
+      const segundo = await nuevo(ID_YANBAL, 'Campaña 12');
+
+      const porId = new Map(catalogos.catalogos.map((c) => [c.id, c]));
+      const archivado = porId.get(primero.catalogo.id);
+      expect(archivado?.estado).toBe('ARCHIVADO');
+      expect(archivado?.archivadoEn).toBeInstanceOf(Date);
+      expect(porId.get(segundo.catalogo.id)?.estado).toBe('VIGENTE');
+      expect(porId.get(deAvon.catalogo.id)?.estado).toBe('VIGENTE');
+      expect(porId.get(delOtro.catalogo.id)?.estado).toBe('VIGENTE');
+      // El archivo del anterior se conserva (sigue disponible para el Vendedor).
+      expect(almacen.archivos.size).toBe(4);
+    });
+
+    it('firma PDF inválida → 415 TIPO_NO_ADMITIDO sin tocar la base ni el disco', async () => {
+      await expect(
+        publicar.ejecutar({
+          idVendedor: ID_VENDEDOR,
+          marcaId: ID_YANBAL,
+          nombre: 'Falso',
+          contenido: new TextEncoder().encode('<html>'),
+        }),
+      ).rejects.toMatchObject({
+        codigo: 'TIPO_NO_ADMITIDO',
+        categoria: 'CONTENIDO_NO_ADMITIDO',
+      });
+      expect(catalogos.catalogos).toEqual([]);
+      expect(almacen.archivos.size).toBe(0);
+      expect(auditoria.registradas).toEqual([]);
+    });
+
+    it('marca inexistente → 404 MARCA_NO_ENCONTRADA; nombre inválido → 400', async () => {
+      await expect(nuevo(ID_MARCA_INEXISTENTE, 'Campaña')).rejects.toMatchObject(
+        { codigo: 'MARCA_NO_ENCONTRADA', categoria: 'NO_ENCONTRADO' },
+      );
+      await expect(nuevo(ID_YANBAL, 'A')).rejects.toMatchObject({
+        codigo: 'DATOS_INVALIDOS',
+      });
+      expect(catalogos.catalogos).toEqual([]);
+    });
+
+    it('si falla el guardado del archivo, propaga el error y no deja el archivo', async () => {
+      almacen.falloAlGuardar = new Error('disco lleno');
+      await expect(nuevo(ID_YANBAL, 'Campaña')).rejects.toThrow('disco lleno');
+      expect(almacen.archivos.size).toBe(0);
+    });
+  });
+
+  describe('listar', () => {
+    it('el Cliente no ve archivados ni catálogos de marcas inactivas', async () => {
+      await nuevo(ID_YANBAL, 'Yanbal 11');
+      const yanbal = await nuevo(ID_YANBAL, 'Yanbal 12');
+      const avon = await nuevo(ID_AVON, 'Avon 12');
+      await nuevo(ID_INACTIVA, 'Cyzone 12');
+
+      const delCliente = await listar.ejecutar(CLIENTE);
+      // Orden: marca (orden 0 y nombre: Avon, Yanbal).
+      expect(delCliente.map((v) => v.catalogo.id)).toEqual([
+        avon.catalogo.id,
+        yanbal.catalogo.id,
+      ]);
+      expect(delCliente.every((v) => v.catalogo.estado === 'VIGENTE')).toBe(
+        true,
+      );
+    });
+
+    it('el Vendedor ve todos los suyos (VIGENTE y ARCHIVADO, el más reciente primero) y nunca los de otro', async () => {
+      const viejo = await nuevo(ID_YANBAL, 'Yanbal 11');
+      const reciente = await nuevo(ID_YANBAL, 'Yanbal 12');
+      await nuevo(ID_YANBAL, 'Del otro', ID_OTRO_VENDEDOR);
+      const inactiva = await nuevo(ID_INACTIVA, 'Cyzone 12');
+
+      expect((await listar.ejecutar(VENDEDOR)).map((v) => v.catalogo.id)).toEqual(
+        [inactiva.catalogo.id, reciente.catalogo.id, viejo.catalogo.id],
+      );
+      expect(
+        (await listar.ejecutar(OTRO_VENDEDOR)).map((v) => v.catalogo.nombre),
+      ).toEqual(['Del otro']);
+    });
+  });
+
+  describe('descargar el archivo', () => {
+    it('el Cliente descarga un VIGENTE de marca activa', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      const archivo = await obtener.ejecutar(CLIENTE, catalogo.id);
+      expect(archivo.id).toBe(catalogo.id);
+      expect(archivo.tamanioBytes).toBe(catalogo.tamanioBytes);
+    });
+
+    it('el Cliente recibe 404 CATALOGO_NO_ENCONTRADO en un archivado o de marca inactiva; el Vendedor dueño sí lo descarga', async () => {
+      const archivado = await nuevo(ID_YANBAL, 'Campaña 11');
+      await nuevo(ID_YANBAL, 'Campaña 12');
+      const inactiva = await nuevo(ID_INACTIVA, 'Cyzone');
+
+      for (const { catalogo } of [archivado, inactiva]) {
+        await expect(
+          obtener.ejecutar(CLIENTE, catalogo.id),
+        ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+        await expect(
+          obtener.ejecutar(VENDEDOR, catalogo.id),
+        ).resolves.toMatchObject({ id: catalogo.id });
+      }
+    });
+
+    it('otro Vendedor, un catálogo inexistente o un archivo que falta → 404', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      await expect(
+        obtener.ejecutar(OTRO_VENDEDOR, catalogo.id),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+      await expect(
+        obtener.ejecutar(VENDEDOR, ID_MARCA_INEXISTENTE),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+      almacen.archivos.clear();
+      await expect(
+        obtener.ejecutar(VENDEDOR, catalogo.id),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+    });
+  });
+
+  describe('eliminar', () => {
+    it('borra la fila y el archivo, registra CATALOGO_ELIMINADO y no reactiva el archivado', async () => {
+      const archivado = await nuevo(ID_YANBAL, 'Campaña 11');
+      const vigente = await nuevo(ID_YANBAL, 'Campaña 12');
+
+      await eliminar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: vigente.catalogo.id,
+      });
+
+      expect(catalogos.catalogos.map((c) => [c.id, c.estado])).toEqual([
+        [archivado.catalogo.id, 'ARCHIVADO'],
+      ]);
+      expect([...almacen.archivos.keys()]).toEqual([
+        `${archivado.catalogo.id}.pdf`,
+      ]);
+      expect(auditoria.registradas.at(-1)).toEqual({
+        actividad: {
+          accion: 'CATALOGO_ELIMINADO',
+          idUsuario: ID_VENDEDOR,
+          entidad: 'CATALOGO',
+          idEntidad: vigente.catalogo.id,
+          detalle: {},
+        },
+        enTransaccion: true,
+      });
+    });
+
+    it('el de otro Vendedor o uno inexistente → 404 y nada cambia', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      await expect(
+        eliminar.ejecutar({
+          idVendedor: ID_OTRO_VENDEDOR,
+          idCatalogo: catalogo.id,
+        }),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+      await expect(
+        eliminar.ejecutar({
+          idVendedor: ID_VENDEDOR,
+          idCatalogo: ID_MARCA_INEXISTENTE,
+        }),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+      expect(catalogos.catalogos).toHaveLength(1);
+      expect(almacen.archivos.size).toBe(1);
+    });
+  });
+});

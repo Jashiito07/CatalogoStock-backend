@@ -63,9 +63,9 @@ import { ProductosController } from './presentacion/http/productos.controller.js
 
 /**
  * Módulo de productos (RF-PRO-01 a RF-PRO-05, RF-INV-03, RF-CAT-03, PA-07;
- * subfase 2.3). Usa `MarcasServicio` (nunca la tabla `marcas`) y exporta
- * `ProductosServicio` para las imágenes (2.4), la importación del catálogo
- * (también sus fotos propuestas, D-64) y los módulos posteriores.
+ * subfase 2.3; D-65). Usa `MarcasServicio` (nunca la tabla `marcas`) y
+ * exporta `ProductosServicio` para los módulos posteriores (carrito, pedidos
+ * e inventario).
  */
 @Module({
   imports: [
@@ -259,24 +259,11 @@ import { ProductosController } from './presentacion/http/productos.controller.js
     },
     {
       provide: ProductosServicio,
-      inject: [
-        PRODUCTO_REPOSITORIO,
-        CrearProductoCasoUso,
-        ActualizarProductoCasoUso,
-        AgregarImagenCasoUso,
-      ],
+      inject: [PRODUCTO_REPOSITORIO, CrearProductoCasoUso],
       useFactory: (
         productos: ProductoRepositorio,
         crearProducto: CrearProductoCasoUso,
-        actualizarProducto: ActualizarProductoCasoUso,
-        agregarImagen: AgregarImagenCasoUso,
-      ) =>
-        new ProductosServicio(
-          productos,
-          crearProducto,
-          actualizarProducto,
-          agregarImagen,
-        ),
+      ) => new ProductosServicio(productos, crearProducto),
     },
   ],
   exports: [ProductosServicio],

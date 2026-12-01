@@ -71,19 +71,17 @@ describe('Migraciones de cuenta, perfil y dueño del producto (e2e)', () => {
       expect.arrayContaining(['id_usuario', 'nombre_comercial', 'ciudad', 'provincia', 'whatsapp', 'actualizado_en']),
     );
     expect(await columnas('productos')).toContain('id_vendedor');
-    expect(await columnas('importaciones_producto')).toContain('id_vendedor');
     expect(await valores('proposito_codigo')).toContain('ELIMINACION_CUENTA');
     expect(await valores('accion_auditoria')).toEqual(
       expect.arrayContaining(['CUENTA_ELIMINADA', 'PERFIL_VENDEDOR_ACTUALIZADO']),
     );
     const indices = await contexto.fuente.query<{ indexname: string; indexdef: string }[]>(
-      `SELECT indexname, indexdef FROM pg_indexes
-       WHERE indexname IN ('uq_productos_marca_codigo', 'uq_importaciones_producto_vigente_marca', 'uq_importaciones_producto_huella')`,
+      `SELECT indexname, indexdef FROM pg_indexes WHERE indexname = 'uq_productos_marca_codigo'`,
     );
     const por = Object.fromEntries(indices.map((i) => [i.indexname, i.indexdef]));
     expect(por.uq_productos_marca_codigo).toContain('(id_vendedor, id_marca, codigo)');
-    expect(por.uq_importaciones_producto_vigente_marca).toContain('(id_vendedor, id_marca)');
-    expect(por.uq_importaciones_producto_huella).toContain('(id_vendedor, huella)');
+    // Las importaciones (también con id_vendedor) se retiraron con D-65.
+    expect(await columnas('importaciones_producto')).toEqual([]);
   });
 
   it('el teléfono anonimizado solo se admite en una cuenta eliminada, y esta siempre inactiva', async () => {

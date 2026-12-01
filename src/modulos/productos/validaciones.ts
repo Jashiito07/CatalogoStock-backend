@@ -1,5 +1,5 @@
 // Validaciones puras de un producto, parte de la API pública del módulo
-// `productos`: otros módulos (importación del catálogo, 2.8) las reutilizan
+// `productos`: otros módulos las reutilizan
 // para aplicar exactamente las mismas reglas que `POST /productos` sin copiar
 // código. Solo TypeScript puro: no importan NestJS ni TypeORM.
 export {
@@ -22,7 +22,6 @@ export {
 } from './dominio/disponibilidad.js';
 export {
   claveDeBusqueda,
-  claveDeEmparejamiento,
   MENSAJE_BUSQUEDA_INVALIDA,
   validarBusqueda,
 } from './dominio/busqueda.js';
