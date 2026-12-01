@@ -283,7 +283,10 @@ export const FIGURAS_YANBAL_CON_FOTOS: readonly FiguraSintetica[] = [
  *
  * `variante` cambia un texto invisible para el lector (otra huella, mismo contenido).
  */
-export function crearPdfYanbalConFotosSintetico(variante = 0): Buffer {
+export function crearPdfYanbalConFotosSintetico(
+  variante = 0,
+  figuras: readonly FiguraSintetica[] = FIGURAS_YANBAL_CON_FOTOS,
+): Buffer {
   const lineas: LineaSintetica[] = [
     { texto: 'Crema Hidratante Mani', x: 40, y: 300 },
     { texto: 'OFERTA US$ 35.00', x: 40, y: 312 },
@@ -300,6 +303,6 @@ export function crearPdfYanbalConFotosSintetico(variante = 0): Buffer {
     lineas.push({ texto: `Pág. ${variante}`, x: 470, y: 700, tamanio: 6 });
   }
   return crearPdfSinteticoConFondos([
-    { lineas, fondo: crearFondoSintetico(FIGURAS_YANBAL_CON_FOTOS) },
+    { lineas, fondo: crearFondoSintetico(figuras) },
   ]);
 }

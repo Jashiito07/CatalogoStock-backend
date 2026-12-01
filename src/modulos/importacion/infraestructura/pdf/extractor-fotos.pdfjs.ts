@@ -14,8 +14,11 @@ import {
   cajaDeRecorte,
   dilatar,
   ESCALA_REDUCCION,
+  formaDeFotoAceptable,
   saliencia,
   tamanioDeSalida,
+  VARIACION_MINIMA_FOTO,
+  variacionGruesa,
 } from './saliencia.js';
 
 /** Tiempo máximo de todo el recorte de un PDF: evita trabajos colgados (D-64). */
@@ -65,6 +68,13 @@ class TiempoAgotadoError extends Error {
   }
 }
 
+/** El recorte varía lo suficiente a escala gruesa para no ser solo fondo. */
+function tieneVariacion(recorte: Canvas): boolean {
+  const { width: ancho, height: alto } = recorte;
+  const pixeles = recorte.getContext('2d').getImageData(0, 0, ancho, alto).data;
+  return variacionGruesa(pixeles, ancho, alto) >= VARIACION_MINIMA_FOTO;
+}
+
 /** Deja correr otras tareas del servidor entre página y página. */
 function cederTurno(): Promise<void> {
   return new Promise((resolver) => {
@@ -84,6 +94,9 @@ function cederTurno(): Promise<void> {
  * 3. Por cada plan que no hereda: zona y texto de la ficha pasados de puntos
  *    del PDF a celdas, objeto elegido, caja con margen y JPEG de 800 px como
  *    máximo por lado (calidad 82).
+ * 4. Calidad (P-032): se descarta el recorte con un lado < 120 px, más
+ *    alargado que 4:1 o sin variación a escala gruesa (solo fondo); ese
+ *    borrador queda sin foto propuesta.
  *
  * Seguridad: las mismas opciones que el lector de texto (sin evaluar código
  * del PDF, sin XFA, sin fuentes del sistema ni recursos remotos) y sin
@@ -198,6 +211,9 @@ export class ExtractorFotosPdfjs implements ExtractorFotosPdf {
         continue;
       }
       const salida = tamanioDeSalida(anchoCaja, altoCaja, LADO_MAXIMO_FOTO);
+      if (!formaDeFotoAceptable(salida.ancho, salida.alto)) {
+        continue; // tira fina o columna cortada: mejor sin foto (P-032)
+      }
       const recorte = createCanvas(salida.ancho, salida.alto);
       const contexto = recorte.getContext('2d');
       contexto.imageSmoothingEnabled = true;
@@ -213,6 +229,9 @@ export class ExtractorFotosPdfjs implements ExtractorFotosPdf {
         salida.ancho,
         salida.alto,
       );
+      if (!tieneVariacion(recorte)) {
+        continue; // solo fondo o escarcha (P-032)
+      }
       const jpeg = await recorte.encode('jpeg', CALIDAD_FOTO);
       resultado.set(plan.idBorrador, new Uint8Array(jpeg));
     }

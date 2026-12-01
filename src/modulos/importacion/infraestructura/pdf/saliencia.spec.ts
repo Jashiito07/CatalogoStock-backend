@@ -4,9 +4,14 @@ import {
   cajaDeRecorte,
   dilatar,
   distanciaEntre,
+  formaDeFotoAceptable,
+  LADO_MINIMO_FOTO,
   objetosEnZona,
+  PROPORCION_MAXIMA_FOTO,
   saliencia,
   tamanioDeSalida,
+  VARIACION_MINIMA_FOTO,
+  variacionGruesa,
 } from './saliencia.js';
 
 /** Imagen RGBA blanca de `w × h`. */
@@ -139,5 +144,54 @@ describe('D-64: detección del objeto de la foto (saliencia, imágenes sintétic
     expect([...(aRgba([7, 8], 2, 1) ?? [])]).toEqual([7, 7, 7, 255, 8, 8, 8, 255]);
     expect(aRgba([1, 2, 3, 4, 5], 2, 1)).toBeNull();
     expect(aRgba([], 0, 0)).toBeNull();
+  });
+});
+
+/** Imagen RGBA `ancho × alto` con el color que devuelve `color(x, y)`. */
+function imagen(
+  ancho: number,
+  alto: number,
+  color: (x: number, y: number) => [number, number, number],
+): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(ancho * alto * 4);
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      const [r, g, b] = color(x, y);
+      rgba.set([r, g, b, 255], (y * ancho + x) * 4);
+    }
+  }
+  return rgba;
+}
+
+describe('P-032: calidad del recorte (mejor sin foto que una foto equivocada)', () => {
+  it('formaDeFotoAceptable rechaza las tiras finas y las columnas muy alargadas', () => {
+    expect(formaDeFotoAceptable(300, 400)).toBe(true);
+    expect(formaDeFotoAceptable(LADO_MINIMO_FOTO, LADO_MINIMO_FOTO)).toBe(true);
+    expect(formaDeFotoAceptable(200, 200 * PROPORCION_MAXIMA_FOTO)).toBe(true);
+    // Bordes del diseño del C12: 13 × 441 px.
+    expect(formaDeFotoAceptable(13, 441)).toBe(false);
+    expect(formaDeFotoAceptable(LADO_MINIMO_FOTO - 1, 300)).toBe(false);
+    expect(formaDeFotoAceptable(800, 148)).toBe(false);
+    expect(formaDeFotoAceptable(166, 800)).toBe(false);
+  });
+
+  it('variacionGruesa: un color liso no varía y un producto sobre fondo claro sí', () => {
+    expect(variacionGruesa(imagen(64, 64, () => [200, 190, 170]), 64, 64)).toBe(0);
+    // Mitad fondo claro, mitad producto oscuro: muy por encima del mínimo.
+    const producto = imagen(64, 64, (x) => (x < 32 ? [230, 225, 215] : [120, 30, 40]));
+    expect(variacionGruesa(producto, 64, 64)).toBeGreaterThan(VARIACION_MINIMA_FOTO * 5);
+  });
+
+  it('variacionGruesa: la escarcha (puntos brillantes sueltos sobre un fondo liso) queda bajo el mínimo', () => {
+    // Un punto blanco cada 7 píxeles: varía mucho píxel a píxel, casi nada por bloques.
+    const escarcha = imagen(160, 160, (x, y) =>
+      (x * 3 + y * 5) % 7 === 0 ? [255, 255, 250] : [200, 190, 170],
+    );
+    expect(variacionGruesa(escarcha, 160, 160)).toBeLessThan(VARIACION_MINIMA_FOTO);
+  });
+
+  it('variacionGruesa sin píxeles suficientes devuelve 0', () => {
+    expect(variacionGruesa(new Uint8ClampedArray(0), 0, 0)).toBe(0);
+    expect(variacionGruesa(new Uint8ClampedArray(4), 2, 2)).toBe(0);
   });
 });

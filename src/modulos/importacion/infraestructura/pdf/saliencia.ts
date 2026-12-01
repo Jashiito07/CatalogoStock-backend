@@ -38,6 +38,22 @@ export const DISTANCIA_UNION = 10;
 /** Margen alrededor del objeto al recortar (fracción de su tamaño). */
 export const MARGEN_RECORTE = 0.06;
 
+// ── Calidad del recorte (P-032): mejor sin foto que una foto equivocada ──────
+
+/** Un recorte con un lado menor que esto (píxeles de salida) se descarta. */
+export const LADO_MINIMO_FOTO = 120;
+/** Un recorte más alargado que esto (lado mayor / lado menor) se descarta. */
+export const PROPORCION_MAXIMA_FOTO = 4;
+/** Lado de la muestra reducida (bloques) con la que se mide la variación gruesa. */
+export const LADO_MUESTRA_VARIACION = 16;
+/**
+ * Variación gruesa mínima (desviación típica media de los 3 canales en la
+ * muestra de 16 × 16). Por debajo, el recorte es solo fondo o escarcha. Con
+ * el C12 real, este umbral descarta las 5 texturas y no descarta ninguna foto
+ * de producto (la más baja que se conserva es un collar sobre fondo liso).
+ */
+export const VARIACION_MINIMA_FOTO = 7;
+
 /**
  * Máscara de saliencia de una imagen RGBA (`w × h`): 1 si la suma de las
  * diferencias de cada canal con el promedio de su vecindario (caja de radio
@@ -243,6 +259,68 @@ export function cajaDeRecorte(
     x1: Math.min(anchoImagen, (objeto.x1 + mx) * escala),
     y1: Math.min(altoImagen, (objeto.y1 + my) * escala),
   };
+}
+
+/**
+ * `true` si un recorte de `ancho × alto` (píxeles de salida) tiene forma de
+ * foto: ningún lado menor que `LADO_MINIMO_FOTO` y no más alargado que
+ * `PROPORCION_MAXIMA_FOTO`. Las tiras finas son bordes del diseño o columnas
+ * cortadas, que en la app se verían como una raya.
+ */
+export function formaDeFotoAceptable(ancho: number, alto: number): boolean {
+  const menor = Math.min(ancho, alto);
+  const mayor = Math.max(ancho, alto);
+  return menor >= LADO_MINIMO_FOTO && mayor / menor <= PROPORCION_MAXIMA_FOTO;
+}
+
+/**
+ * Variación gruesa de un recorte RGBA (`ancho × alto`): se reduce a una
+ * muestra de `LADO_MUESTRA_VARIACION` × `LADO_MUESTRA_VARIACION` promediando
+ * bloques (filtro de caja) y se devuelve la media de la desviación típica de
+ * cada canal. Una textura del fondo (escarcha, papel) varía mucho de píxel a
+ * píxel pero casi nada a esta escala.
+ */
+export function variacionGruesa(
+  rgba: ArrayLike<number>,
+  ancho: number,
+  alto: number,
+): number {
+  const lado = LADO_MUESTRA_VARIACION;
+  if (ancho < 1 || alto < 1 || rgba.length < ancho * alto * 4) {
+    return 0;
+  }
+  const sumas = new Float64Array(lado * lado * 3);
+  const cuentas = new Float64Array(lado * lado);
+  for (let y = 0; y < alto; y++) {
+    const by = Math.min(lado - 1, Math.floor((y * lado) / alto));
+    for (let x = 0; x < ancho; x++) {
+      const bx = Math.min(lado - 1, Math.floor((x * lado) / ancho));
+      const b = by * lado + bx;
+      const k = (y * ancho + x) * 4;
+      sumas[b * 3] += rgba[k];
+      sumas[b * 3 + 1] += rgba[k + 1];
+      sumas[b * 3 + 2] += rgba[k + 2];
+      cuentas[b]++;
+    }
+  }
+  let total = 0;
+  for (let c = 0; c < 3; c++) {
+    let suma = 0;
+    let cuadrados = 0;
+    let bloques = 0;
+    for (let b = 0; b < lado * lado; b++) {
+      if (cuentas[b] === 0) {
+        continue;
+      }
+      const v = sumas[b * 3 + c] / cuentas[b];
+      suma += v;
+      cuadrados += v * v;
+      bloques++;
+    }
+    const media = suma / bloques;
+    total += Math.sqrt(Math.max(0, cuadrados / bloques - media * media));
+  }
+  return total / 3;
 }
 
 /** Tamaño de salida con el lado mayor ≤ `ladoMaximo` (nunca se agranda). */

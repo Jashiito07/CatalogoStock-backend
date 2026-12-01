@@ -10,6 +10,7 @@ import {
   crearPdfDanadoSintetico,
   crearPdfYanbalConFotosSintetico,
   crearPdfYanbalSintetico,
+  FIGURAS_YANBAL_CON_FOTOS,
 } from './pdf-sintetico.prueba-spec.js';
 
 /** Lee el PDF como lo hace la importación y arma los planes de sus borradores. */
@@ -78,6 +79,21 @@ describe('D-64: recorte de las fotos con pdfjs y canvas (PDF sintético real)', 
     // El rectángulo rojo mide 300 × 260 px en la imagen: el recorte lo contiene con poco margen.
     expect(crema.ancho).toBeGreaterThanOrEqual(300);
     expect(crema.ancho).toBeLessThan(500);
+  });
+
+  it('P-032: si el objeto de una ficha es una tira fina (un borde del diseño), ese borrador queda sin foto', async () => {
+    // La «foto» de la crema es una franja de 4 × 130 puntos (en la app sería una raya);
+    // el perfume conserva su círculo y los esmaltes no tienen figura.
+    const [, perfume] = FIGURAS_YANBAL_CON_FOTOS;
+    const figuras = [
+      { forma: 'rectangulo' as const, x0: 40, y0: 150, x1: 44, y1: 280, color: '#DC2626' },
+      perfume,
+    ];
+    const pdf = crearPdfYanbalConFotosSintetico(0, figuras);
+
+    const fotos = await new ExtractorFotosPdfjs().recortar(pdf, await planesDe(pdf));
+
+    expect([...fotos.keys()]).toEqual(['cod-11111']);
   });
 
   it('una página sin imagen no da fotos; sin planes que recortar ni siquiera abre el PDF', async () => {
