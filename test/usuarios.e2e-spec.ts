@@ -9,7 +9,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * privacidad y límite de intentos. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -20,6 +20,7 @@ const REGISTRO_VALIDO = {
   telefono: '0991234567',
   clave: CLAVE,
   aceptaPrivacidad: true,
+  fechaNacimiento: '1990-05-10',
   versionPrivacidad: VERSION_AVISO,
 };
 
@@ -127,7 +128,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         contenido: expect.stringMatching(
           /^PROVISIONAL – revisar antes de publicar/,
         ) as unknown,
-        vigenteDesde: '2026-12-01T05:00:00.000Z',
+        vigenteDesde: '2026-12-02T05:00:00.000Z',
       });
     });
   });
@@ -141,11 +142,13 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         'correo',
         'correoVerificadoEn',
         'creadoEn',
+        'fechaNacimiento',
         'id',
         'nombre',
         'privacidadAceptadaEn',
         'rol',
         'telefono',
+        'verificarCorreoAntesDe',
         'versionPrivacidad',
       ]);
       expect(respuesta.body).toMatchObject({
@@ -153,6 +156,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         correo: 'maria.zambrano@ejemplo.test',
         telefono: '+593991234567',
         rol: 'CLIENTE',
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       });
       expect(JSON.stringify(respuesta.body)).not.toContain(CLAVE);

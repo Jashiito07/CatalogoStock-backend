@@ -23,7 +23,7 @@ import {
  * la instantánea compara las demás tablas y la bitácora se comprueba aparte.
  */
 
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -34,6 +34,7 @@ const REGISTRO_MARIA = {
   telefono: '0991234567',
   clave: CLAVE,
   aceptaPrivacidad: true,
+  fechaNacimiento: '1990-05-10',
   versionPrivacidad: VERSION_AVISO,
 };
 
@@ -42,11 +43,13 @@ const CAMPOS_USUARIO_PUBLICO = [
   'correo',
   'correoVerificadoEn',
   'creadoEn',
+  'fechaNacimiento',
   'id',
   'nombre',
   'privacidadAceptadaEn',
   'rol',
   'telefono',
+  'verificarCorreoAntesDe',
   'versionPrivacidad',
 ];
 
@@ -385,6 +388,7 @@ describe('Subfase 1.4 (e2e): protección de rutas por rol (RF-USU-03, CA-02)', (
         correo: REGISTRO_MARIA.correo,
         telefono: '+593991234567',
         rol: 'CLIENTE',
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       });
       const texto = JSON.stringify(respuesta.body);

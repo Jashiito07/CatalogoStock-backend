@@ -19,6 +19,10 @@ export interface RespuestaUsuario {
   versionPrivacidad: string | null;
   /** Cuándo se verificó el correo; `null` si falta (la app avisa «Verifica tu correo»). */
   correoVerificadoEn: string | null;
+  /** D-72: `AAAA-MM-DD`; `null` en cuentas anteriores y en el Vendedor. */
+  fechaNacimiento: string | null;
+  /** D-73: hasta cuándo puede verificar el correo; `null` si ya lo hizo o no aplica. */
+  verificarCorreoAntesDe: string | null;
   creadoEn: string;
 }
 
@@ -107,6 +111,9 @@ export function aRespuestaUsuario(usuario: UsuarioPublico): RespuestaUsuario {
     privacidadAceptadaEn: usuario.privacidadAceptadaEn?.toISOString() ?? null,
     versionPrivacidad: usuario.versionPrivacidad,
     correoVerificadoEn: usuario.correoVerificadoEn?.toISOString() ?? null,
+    fechaNacimiento: usuario.fechaNacimiento,
+    verificarCorreoAntesDe:
+      usuario.verificarCorreoAntesDe?.toISOString() ?? null,
     creadoEn: usuario.creadoEn.toISOString(),
   };
 }

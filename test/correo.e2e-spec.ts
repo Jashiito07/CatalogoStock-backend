@@ -14,7 +14,7 @@ import {
  * real se envía**. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_NUEVA = 'NuevaClave2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
@@ -103,6 +103,7 @@ describe('Correo (e2e): verificación del correo y recuperación por correo', ()
         telefono,
         clave: CLAVE,
         aceptaPrivacidad: true,
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);

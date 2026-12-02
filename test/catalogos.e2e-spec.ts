@@ -12,7 +12,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/catalogos';
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.catalogos@ejemplo.test';
@@ -186,6 +186,7 @@ describe('Catálogos en PDF (e2e): RF-CAT-01, D-65', () => {
         telefono: '0991234567',
         clave: CLAVE,
         aceptaPrivacidad: true,
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);

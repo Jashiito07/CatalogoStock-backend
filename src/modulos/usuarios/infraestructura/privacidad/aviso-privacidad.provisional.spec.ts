@@ -4,10 +4,10 @@ import { FuenteAvisoPrivacidadEstatica } from './fuente-aviso-privacidad.estatic
 describe('RNF-16 / D-15: aviso de privacidad provisional', () => {
   const aviso = new FuenteAvisoPrivacidadEstatica().obtenerVigente();
 
-  it('es el aviso vigente con versión 2026-12-1 (D-67, D-68)', () => {
+  it('es el aviso vigente con versión 2026-12-2 (D-72, D-73)', () => {
     expect(aviso).toBe(AVISO_PRIVACIDAD_VIGENTE);
-    expect(aviso.version).toBe('2026-12-1');
-    expect(aviso.vigenteDesde.toISOString()).toBe('2026-12-01T05:00:00.000Z');
+    expect(aviso.version).toBe('2026-12-2');
+    expect(aviso.vigenteDesde.toISOString()).toBe('2026-12-02T05:00:00.000Z');
   });
 
   it('D-15: empieza con «PROVISIONAL – revisar antes de publicar»', () => {
@@ -21,6 +21,8 @@ describe('RNF-16 / D-15: aviso de privacidad provisional', () => {
     ['los datos recogidos', /nombre, correo electrónico, número de celular/],
     ['los pedidos y comprobantes', /comprobantes/],
     ['con quién se comparten (solo PayPhone)', /salvo con PayPhone/],
+    ['D-72: la fecha de nacimiento y su uso', /mayor de 18 años/],
+    ['D-73: la eliminación sin verificar a los 30 días', /30 días desde el registro/],
     ['D-68: los plazos de retención', /sesiones cerradas o vencidas, 30 días después/],
     [
       'D-67: la anonimización del correo en el registro',

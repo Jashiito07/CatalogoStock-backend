@@ -12,11 +12,11 @@
  */
 
 /** Versión vigente de la política de privacidad (la misma del aviso que se acepta al registrarse). */
-export const VERSION_PRIVACIDAD = '2026-12-1';
+export const VERSION_PRIVACIDAD = '2026-12-2';
 /** Versión vigente de los términos de uso. */
 export const VERSION_TERMINOS = '2026-11-1';
 /** Fecha de la última actualización de los textos. */
-export const FECHA_ACTUALIZACION = '1 de diciembre de 2026';
+export const FECHA_ACTUALIZACION = '2 de diciembre de 2026';
 
 export const RUTA_PRIVACIDAD = '/politicas/privacidad';
 export const RUTA_TERMINOS = '/politicas/terminos';
@@ -145,7 +145,7 @@ export function paginaPrivacidad(): string {
 <p>CatálogoStock es una aplicación para consultar un catálogo de productos por marcas, armar un carrito, hacer pedidos y coordinar el pago con el vendedor de la tienda.</p>
 <h2>Qué datos recogemos</h2>
 <ul>
-<li><strong>Datos de la cuenta:</strong> nombre, correo electrónico y teléfono celular.</li>
+<li><strong>Datos de la cuenta:</strong> nombre, correo electrónico, teléfono celular y fecha de nacimiento (solo para comprobar que eres mayor de 18 años).</li>
 <li><strong>Datos de uso:</strong> los pedidos que haces y su estado.</li>
 <li><strong>Comprobantes de pago:</strong> las imágenes o PDF de transferencias que decides subir. Se guardan en un almacenamiento privado y solo las ven el vendedor y tú.</li>
 <li><strong>Registro de seguridad:</strong> cuando alguien intenta ingresar o pide un código con un correo, guardamos ese correo, la fecha y el resultado, para detectar abusos. Nunca guardamos claves.</li>
@@ -166,6 +166,7 @@ export function paginaPrivacidad(): string {
 <p>Mientras tu cuenta esté activa. Si la eliminas, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de seguridad. Los pedidos y pagos ya realizados se conservan sin datos que te identifiquen, para la contabilidad del vendedor.</p>
 <p>Además, cada día borramos automáticamente:</p>
 <ul>
+<li>las cuentas que no verificaron su correo en los 30 días siguientes al registro;</li>
 <li>las sesiones cerradas o vencidas, 30 días después;</li>
 <li>los códigos de seguridad, 24 horas después de vencer o de usarse;</li>
 <li>los registros de seguridad que guardan un correo, a los 90 días.</li>

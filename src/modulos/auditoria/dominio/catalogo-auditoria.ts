@@ -52,6 +52,9 @@ export const ACCIONES_AUDITORIA = [
   // Migración AgregarEliminacionCuentaYPerfilVendedor.
   'CUENTA_ELIMINADA',
   'PERFIL_VENDEDOR_ACTUALIZADO',
+  // Datos personales del Cliente (contrato perfil-cliente, D-71): `{ campos }`
+  // sin valores. Migración AgregarFechaNacimientoYVencimientoVerificacion.
+  'USUARIO_ACTUALIZADO',
   // Catálogos en PDF (contrato catalogos, D-65, RF-CAT-01): publicar y
   // eliminar el PDF de una campaña. Migración RetirarImportacionYCrearCatalogos.
   'CATALOGO_PUBLICADO',
@@ -114,6 +117,7 @@ export const ENTIDAD_DE_LA_ACCION: Readonly<
   IMPORTACION_ELIMINADA: 'IMPORTACION',
   CUENTA_ELIMINADA: 'USUARIO',
   PERFIL_VENDEDOR_ACTUALIZADO: 'USUARIO',
+  USUARIO_ACTUALIZADO: 'USUARIO',
   CATALOGO_PUBLICADO: 'CATALOGO',
   CATALOGO_ELIMINADO: 'CATALOGO',
   PAGO_VERIFICADO: 'PAGO',

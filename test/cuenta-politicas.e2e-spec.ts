@@ -16,7 +16,7 @@ import { PNG_PRUEBA } from './preparacion/imagenes-prueba.js';
  * correo es un doble en memoria (ningún correo real). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.cuenta@ejemplo.test';
@@ -99,6 +99,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         telefono,
         clave: CLAVE,
         aceptaPrivacidad: true,
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);

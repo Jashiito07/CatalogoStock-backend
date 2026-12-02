@@ -15,7 +15,7 @@ import {
  * mínimas») contra `catalogostock_pruebas` (D-23). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_NUEVA = 'NuevaClave2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
@@ -134,6 +134,7 @@ describe('RF-USU-05 (e2e): recuperación asistida y cambio de clave', () => {
         telefono,
         clave: CLAVE,
         aceptaPrivacidad: true,
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);

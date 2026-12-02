@@ -9,7 +9,12 @@ describe('D-68: PurgaDiaria', () => {
   it('purga al minuto de arrancar y luego cada 24 horas; se detiene al cerrar', async () => {
     vi.useFakeTimers();
     const ejecutar = vi.fn<PurgarDatosVencidosCasoUso['ejecutar']>(() =>
-      Promise.resolve({ sesiones: 1, codigos: 2, correosIntentados: 3 }),
+      Promise.resolve({
+        cuentasSinVerificar: 0,
+        sesiones: 1,
+        codigos: 2,
+        correosIntentados: 3,
+      }),
     );
     const purga = new PurgaDiaria({
       ejecutar,

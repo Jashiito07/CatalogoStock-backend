@@ -41,7 +41,7 @@ export class PurgaDiaria implements OnApplicationBootstrap, OnApplicationShutdow
     try {
       const r = await this.purgar.ejecutar();
       this.logger.log(
-        `Purga de retención: ${r.sesiones} sesiones, ${r.codigos} códigos y ${r.correosIntentados} registros con correo intentado.`,
+        `Purga de retención: ${r.cuentasSinVerificar} cuentas sin verificar eliminadas, ${r.sesiones} sesiones, ${r.codigos} códigos y ${r.correosIntentados} registros con correo intentado.`,
       );
     } catch (error) {
       const clase = error instanceof Error ? error.name : typeof error;

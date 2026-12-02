@@ -148,6 +148,42 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
     return Promise.resolve();
   }
 
+  actualizarDatosPersonales(
+    idUsuario: string,
+    nombre: NombreUsuario,
+    telefono: Telefono,
+    ahora: Date,
+  ): Promise<void> {
+    const indice = this.usuarios.findIndex((u) => u.id === idUsuario);
+    if (indice >= 0) {
+      const u = this.usuarios[indice];
+      this.usuarios[indice] = Usuario.reconstituir({
+        id: u.id,
+        nombre,
+        correo: u.correo,
+        telefono,
+        hashClave: u.hashClave,
+        rol: u.rol,
+        activo: u.activo,
+        privacidadAceptadaEn: u.privacidadAceptadaEn,
+        versionPrivacidad: u.versionPrivacidad,
+        correoVerificadoEn: u.correoVerificadoEn,
+        eliminadoEn: u.eliminadoEn,
+        fechaNacimiento: u.fechaNacimiento,
+        limiteVerificacionCorreo: u.limiteVerificacionCorreo,
+        creadoEn: u.creadoEn,
+        actualizadoEn: ahora,
+      });
+    }
+    return Promise.resolve();
+  }
+
+  buscarConVerificacionVencida(ahora: Date): Promise<Usuario[]> {
+    return Promise.resolve(
+      this.usuarios.filter((u) => u.verificacionVencidaEn(ahora)),
+    );
+  }
+
   marcarCorreoVerificado(idUsuario: string, ahora: Date): Promise<void> {
     const indice = this.usuarios.findIndex((u) => u.id === idUsuario);
     if (indice >= 0) {

@@ -197,6 +197,9 @@ describe('Migración de los catálogos en PDF (e2e): retiro de la importación, 
     expect(await tablas()).toContain('catalogos');
     expect(await valores('accion_auditoria')).toContain('CATALOGO_PUBLICADO');
     await contexto.limpiar();
+    // revertirHasta ya deshizo las migraciones posteriores antes de fallar en
+    // esta: se vuelven a aplicar para dejar el esquema completo.
+    await contexto.fuente.runMigrations({ transaction: 'each' });
     expect(await diferenciasDeEsquema()).toEqual([]);
   });
 });

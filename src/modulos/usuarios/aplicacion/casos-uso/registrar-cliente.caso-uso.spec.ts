@@ -24,6 +24,7 @@ const DATOS: DatosRegistrarCliente = {
   correo: 'Maria.Zambrano@Correo.com',
   telefono: '099-123 4567',
   clave: 'Catalogo2026',
+  fechaNacimiento: '1990-05-10',
   aceptaPrivacidad: true,
   versionPrivacidad: AVISO_VIGENTE.version,
 };
@@ -111,6 +112,9 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
       privacidadAceptadaEn: INICIO,
       versionPrivacidad: '2026-11-1',
       correoVerificadoEn: null,
+      fechaNacimiento: '1990-05-10',
+      // D-73: 30 días para verificar el correo.
+      verificarCorreoAntesDe: new Date(INICIO.getTime() + 30 * 24 * 60 * 60 * 1000),
       creadoEn: INICIO,
     });
     expect(usuarios.usuarios).toHaveLength(1);
@@ -154,6 +158,7 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
       correo: 'sin-arroba',
       telefono: '052123456',
       clave: 'sinnumeros',
+      fechaNacimiento: '10/05/1990',
     });
 
     await expect(ejecucion).rejects.toBeInstanceOf(DatosInvalidosError);
@@ -166,6 +171,7 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
           { campo: 'correo' },
           { campo: 'telefono' },
           { campo: 'clave' },
+          { campo: 'fechaNacimiento' },
         ],
       },
     });
@@ -173,6 +179,25 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
     expect(JSON.stringify(error)).not.toContain('sinnumeros');
     expect(usuarios.usuarios).toHaveLength(0);
     expect(hash.generadas).toHaveLength(0);
+  });
+
+  it('D-72: un menor de 18 años → DATOS_INVALIDOS en fechaNacimiento y no crea nada', async () => {
+    const { usuarios, casoUso } = preparar();
+
+    await expect(
+      casoUso.ejecutar({ ...DATOS, fechaNacimiento: '2010-01-01' }),
+    ).rejects.toMatchObject({
+      codigo: 'DATOS_INVALIDOS',
+      detalles: {
+        errores: [
+          {
+            campo: 'fechaNacimiento',
+            errores: ['Debes ser mayor de 18 años para crear una cuenta.'],
+          },
+        ],
+      },
+    });
+    expect(usuarios.usuarios).toHaveLength(0);
   });
 
   it('D-14: un teléfono fijo o extranjero → DATOS_INVALIDOS', async () => {
