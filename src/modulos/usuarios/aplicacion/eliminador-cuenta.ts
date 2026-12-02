@@ -1,6 +1,9 @@
 import type { Reloj } from '../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../compartido/aplicacion/unidad-trabajo.puerto.js';
-import type { ServicioAuditoria } from '../../auditoria/index.js';
+import type {
+  MantenimientoBitacora,
+  ServicioAuditoria,
+} from '../../auditoria/index.js';
 import {
   datosAnonimosDe,
   type ViaEliminacion,
@@ -20,6 +23,8 @@ import type { UsuarioRepositorio } from './puertos/usuario.repositorio.js';
  * 1. Anonimiza nombre, correo y teléfono y reemplaza el hash de la clave por
  *    uno aleatorio; `activo = false` y `eliminado_en`.
  * 2. Revoca todas las sesiones y borra los códigos pendientes.
+ * 2b. Reemplaza su correo en el detalle de la bitácora (ingresos fallidos,
+ *     solicitudes de código) por el correo anónimo (D-67).
  * 3. Conserva las filas que referencian al usuario (pedidos, pagos, bitácora).
  * 4. Registra `CUENTA_ELIMINADA` `{ idUsuario, via }` sin nombre, correo ni
  *    teléfono (D-20).
@@ -36,6 +41,7 @@ export class EliminadorCuenta {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly bitacora: MantenimientoBitacora,
   ) {}
 
   /** Devuelve `false` si otra solicitud ya la había eliminado (no registra nada). */
@@ -45,10 +51,11 @@ export class EliminadorCuenta {
     const hashAleatorio = await this.generadorHash.generar(
       this.generadorToken.generar(),
     );
+    const anonimos = datosAnonimosDe(usuario.id);
     return this.unidadTrabajo.ejecutar(async () => {
       const eliminada = await this.usuarios.anonimizarCuenta(
         usuario.id,
-        datosAnonimosDe(usuario.id),
+        anonimos,
         hashAleatorio,
         ahora,
       );
@@ -57,6 +64,10 @@ export class EliminadorCuenta {
       }
       await this.sesiones.revocarDeUsuario(usuario.id, ahora);
       await this.codigos.eliminarDeUsuario(usuario.id);
+      await this.bitacora.anonimizarCorreo(
+        usuario.correo.valor,
+        anonimos.correo,
+      );
       await this.auditoria.registrar({
         accion: 'CUENTA_ELIMINADA',
         idUsuario: usuario.id,

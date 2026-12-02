@@ -72,6 +72,16 @@ export class TokenAccesoAusenteError extends NoAutenticadoError {
   }
 }
 
+/**
+ * 401 `NO_AUTENTICADO` (D-66): el token es válido, pero su sesión se cerró o
+ * se revocó, o la cuenta se desactivó o se eliminó. Hay que ingresar de nuevo.
+ */
+export class SesionTerminadaError extends NoAutenticadoError {
+  constructor() {
+    super('NO_AUTENTICADO', 'Tu sesión terminó. Inicia sesión de nuevo.');
+  }
+}
+
 /** 401 `TOKEN_VENCIDO`: el token de acceso venció; la app debe renovar la sesión. */
 export class TokenAccesoVencidoError extends NoAutenticadoError {
   constructor() {

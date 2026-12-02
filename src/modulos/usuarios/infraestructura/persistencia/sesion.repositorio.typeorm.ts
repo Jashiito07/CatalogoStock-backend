@@ -89,4 +89,16 @@ export class SesionRepositorioTypeorm implements SesionRepositorio {
     );
     return resultado.affected ?? 0;
   }
+
+  async eliminarAntiguas(antesDe: Date): Promise<number> {
+    const resultado = await this.repositorio
+      .createQueryBuilder()
+      .delete()
+      .from(SesionOrmEntity)
+      .where('fecha_revocacion < :antesDe OR fecha_vencimiento < :antesDe', {
+        antesDe,
+      })
+      .execute();
+    return resultado.affected ?? 0;
+  }
 }

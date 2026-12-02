@@ -9,7 +9,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * privacidad y límite de intentos. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-11-1';
+const VERSION_AVISO = '2026-12-1';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -127,7 +127,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         contenido: expect.stringMatching(
           /^PROVISIONAL – revisar antes de publicar/,
         ) as unknown,
-        vigenteDesde: '2026-11-05T05:00:00.000Z',
+        vigenteDesde: '2026-12-01T05:00:00.000Z',
       });
     });
   });
@@ -456,11 +456,25 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
       expect(renovacion.body.codigo).toBe('TOKEN_INVALIDO');
     });
 
-    it('es idempotente: repetir la salida responde 204', async () => {
+    it('es idempotente: repetir la salida de un token ya revocado responde 204 (con otra sesión vigente)', async () => {
+      const sesion = await registrarEIngresar();
+      const otra = (
+        await ingresar('cliente', REGISTRO_VALIDO.correo, CLAVE).expect(200)
+      ).body as CuerpoSesion;
+      await salir(sesion.tokenAcceso, sesion.tokenRenovacion).expect(204);
+
+      await salir(otra.tokenAcceso, sesion.tokenRenovacion).expect(204);
+    });
+
+    it('D-66: después de salir, el token de acceso de esa sesión ya no sirve (401 NO_AUTENTICADO)', async () => {
       const sesion = await registrarEIngresar();
       await salir(sesion.tokenAcceso, sesion.tokenRenovacion).expect(204);
 
-      await salir(sesion.tokenAcceso, sesion.tokenRenovacion).expect(204);
+      const respuesta = await salir(
+        sesion.tokenAcceso,
+        sesion.tokenRenovacion,
+      ).expect(401);
+      expect(respuesta.body.codigo).toBe('NO_AUTENTICADO');
     });
 
     it('sin token de acceso → 401 NO_AUTENTICADO y no revoca nada', async () => {

@@ -121,7 +121,7 @@ export class IniciarSesionCasoUso {
     });
 
     const acceso = await this.emisorAcceso.emitir(
-      { idUsuario: usuario.id, rol: usuario.rol },
+      { idUsuario: usuario.id, rol: usuario.rol, familia: sesion.familia },
       ahora,
     );
     return componerSesionEmitida(acceso, tokenRenovacion, sesion, usuario);

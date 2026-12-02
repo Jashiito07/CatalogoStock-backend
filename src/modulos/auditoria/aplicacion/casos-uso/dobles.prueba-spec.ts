@@ -7,8 +7,9 @@ import {
   desplazamiento,
   type Paginacion,
 } from '../../../../compartido/dominio/paginacion.js';
+import type { AccionAuditoria } from '../../dominio/catalogo-auditoria.js';
 import type { FiltrosBitacora } from '../../dominio/filtros-bitacora.js';
-import type { RegistroActividad } from '../../dominio/registro-actividad.js';
+import { RegistroActividad } from '../../dominio/registro-actividad.js';
 import type {
   DirectorioUsuarios,
   ResumenUsuarioBitacora,
@@ -41,6 +42,38 @@ export class RegistroActividadRepositorioEnMemoria implements RegistroActividadR
     this.fueraDeTransaccion.push(registro);
     this.registros.push(registro);
     return Promise.resolve();
+  }
+
+  reemplazarCorreo(correo: string, reemplazo: string): Promise<number> {
+    let cambiados = 0;
+    this.registros.forEach((registro, indice) => {
+      if (registro.detalle.correo === correo) {
+        this.registros[indice] = RegistroActividad.reconstituir({
+          id: registro.id,
+          fecha: registro.fecha,
+          accion: registro.accion,
+          idUsuario: registro.idUsuario,
+          entidad: registro.entidad,
+          idEntidad: registro.idEntidad,
+          detalle: { ...registro.detalle, correo: reemplazo },
+        });
+        cambiados += 1;
+      }
+    });
+    return Promise.resolve(cambiados);
+  }
+
+  eliminarAnteriores(
+    acciones: readonly AccionAuditoria[],
+    antesDe: Date,
+  ): Promise<number> {
+    const antes = this.registros.length;
+    const quedan = this.registros.filter(
+      (r) =>
+        !(acciones.includes(r.accion) && r.fecha.getTime() < antesDe.getTime()),
+    );
+    this.registros.splice(0, this.registros.length, ...quedan);
+    return Promise.resolve(antes - quedan.length);
   }
 
   consultar(

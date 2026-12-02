@@ -28,6 +28,11 @@ export interface SesionRepositorio {
     ahora: Date,
     familiaConservada?: string,
   ): Promise<number>;
+  /**
+   * D-68: borra las sesiones revocadas o vencidas antes de `antesDe` (las
+   * vigentes nunca). Fuera de transacción. Devuelve cuántas borró.
+   */
+  eliminarAntiguas(antesDe: Date): Promise<number>;
 }
 
 export const SESION_REPOSITORIO = Symbol('SESION_REPOSITORIO');

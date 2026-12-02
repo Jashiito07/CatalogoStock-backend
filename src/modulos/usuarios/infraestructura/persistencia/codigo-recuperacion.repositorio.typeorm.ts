@@ -131,6 +131,19 @@ export class CodigoRecuperacionRepositorioTypeorm implements CodigoRecuperacionR
     return resultado.affected ?? 0;
   }
 
+  async eliminarAntiguos(antesDe: Date): Promise<number> {
+    const resultado = await this.repositorio
+      .createQueryBuilder()
+      .delete()
+      .from(CodigoRecuperacionOrmEntity)
+      .where(
+        'fecha_vencimiento < :antesDe OR fecha_uso < :antesDe OR fecha_invalidacion < :antesDe',
+        { antesDe },
+      )
+      .execute();
+    return resultado.affected ?? 0;
+  }
+
   async vencimientosVigentes(
     idsUsuarios: readonly string[],
     ahora: Date,

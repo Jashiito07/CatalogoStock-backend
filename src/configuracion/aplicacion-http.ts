@@ -1,10 +1,15 @@
 import { type INestApplication, RequestMethod } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { RUTAS_PAGINAS_POLITICAS } from '../modulos/politicas/dominio/documentos-politicas.js';
 import { FiltroErrores } from '../compartido/presentacion/filtro-errores.js';
 import { crearValidationPipe } from '../compartido/presentacion/validacion.js';
 
 export const PREFIJO_API = 'api/v1';
+
+/** S-16: la API no usa cámara, micrófono, ubicación ni pagos del navegador. */
+export const POLITICA_PERMISOS =
+  'camera=(), microphone=(), geolocation=(), payment=()';
 
 export interface OpcionesAplicacionHttp {
   /** Proxies de confianza delante de la API (`PROXY_SALTOS_CONFIABLES`). */
@@ -38,6 +43,20 @@ export function configurarAplicacionHttp(
     })),
   });
   app.use(helmet());
+  // S-16: ninguna respuesta de la API se guarda en cachés (incluye los tokens
+  // del ingreso). Las rutas de archivos (imágenes, catálogos) fijan su propia
+  // caché después y la reemplazan. Permissions-Policy apaga funciones del
+  // navegador que la API no usa.
+  const prefijoApi = `/${PREFIJO_API}/`;
+  app.use(
+    (solicitud: Request, respuesta: Response, siguiente: NextFunction) => {
+      respuesta.setHeader('Permissions-Policy', POLITICA_PERMISOS);
+      if (solicitud.path.startsWith(prefijoApi)) {
+        respuesta.setHeader('Cache-Control', 'no-store');
+      }
+      siguiente();
+    },
+  );
   app.enableCors({
     origin: origenesCors,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],

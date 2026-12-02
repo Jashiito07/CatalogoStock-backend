@@ -15,7 +15,7 @@ import {
  * mínimas») contra `catalogostock_pruebas` (D-23). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-11-1';
+const VERSION_AVISO = '2026-12-1';
 const CLAVE = 'Catalogo2026';
 const CLAVE_NUEVA = 'NuevaClave2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';

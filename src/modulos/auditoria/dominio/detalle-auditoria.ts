@@ -194,16 +194,20 @@ export function normalizarCorreoIntentado(correo: string): string {
  * `SESION_FALLIDA` y, con RF-USU-05, `RECUPERACION_FALLIDA` (contrato de
  * auditoría).
  */
-const ACCIONES_CON_CORREO_INTENTADO: ReadonlySet<AccionAuditoria> = new Set([
+export const ACCIONES_CON_CORREO_INTENTADO: readonly AccionAuditoria[] = [
   'SESION_FALLIDA',
   'RECUPERACION_FALLIDA',
   // Contrato de correo: la solicitud pública de código lleva el correo intentado.
   'SOLICITUD_RECUPERACION_IGNORADA',
   'CODIGO_CORREO_ENVIADO',
-]);
+];
+
+const CONJUNTO_CORREO_INTENTADO: ReadonlySet<AccionAuditoria> = new Set(
+  ACCIONES_CON_CORREO_INTENTADO,
+);
 
 function esCorreoIntentado(accion: AccionAuditoria, nombre: string): boolean {
-  return ACCIONES_CON_CORREO_INTENTADO.has(accion) && nombre === 'correo';
+  return CONJUNTO_CORREO_INTENTADO.has(accion) && nombre === 'correo';
 }
 
 /** Nombre que se puede mostrar en el log técnico (nunca un valor). */

@@ -12,8 +12,10 @@ import {
   ErrorDominio,
 } from '../dominio/errores.js';
 import {
+  CODIGO_CUERPO_DEMASIADO_GRANDE,
   CODIGO_SOLICITUD_RECHAZADA,
   CODIGOS_HTTP,
+  MENSAJE_CUERPO_DEMASIADO_GRANDE,
   MENSAJE_SOLICITUD_RECHAZADA,
   MENSAJES_HTTP,
   type RespuestaError,
@@ -39,6 +41,13 @@ interface Resultado {
 
 function esObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
+}
+
+/** Error `entity.too.large` de body-parser, directo o envuelto por NestJS. */
+function esCuerpoDemasiadoGrande(excepcion: unknown): boolean {
+  const original =
+    excepcion instanceof HttpException ? excepcion.cause : excepcion;
+  return esObjeto(original) && original.type === 'entity.too.large';
 }
 
 function errorInterno(): Resultado {
@@ -107,6 +116,19 @@ export class FiltroErrores implements ExceptionFilter {
           codigo: excepcion.codigo,
           mensaje: excepcion.message,
           detalles: excepcion.detalles ?? {},
+        },
+      };
+    }
+
+    // S-24: body-parser corta un JSON demasiado grande (NestJS lo envuelve en
+    // un HttpException con el error original como `cause`). No es un archivo.
+    if (esCuerpoDemasiadoGrande(excepcion)) {
+      return {
+        estado: HttpStatus.PAYLOAD_TOO_LARGE,
+        cuerpo: {
+          codigo: CODIGO_CUERPO_DEMASIADO_GRANDE,
+          mensaje: MENSAJE_CUERPO_DEMASIADO_GRANDE,
+          detalles: {},
         },
       };
     }

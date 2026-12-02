@@ -35,3 +35,8 @@ export const MENSAJES_HTTP: Readonly<Record<number, string>> = {
 
 export const CODIGO_SOLICITUD_RECHAZADA = 'SOLICITUD_RECHAZADA';
 export const MENSAJE_SOLICITUD_RECHAZADA = 'La solicitud no pudo procesarse.';
+
+/** S-24: el cuerpo JSON supera el límite de body-parser (no es un archivo). */
+export const CODIGO_CUERPO_DEMASIADO_GRANDE = 'CUERPO_DEMASIADO_GRANDE';
+export const MENSAJE_CUERPO_DEMASIADO_GRANDE =
+  'El cuerpo de la solicitud supera el tamaño permitido.';

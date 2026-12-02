@@ -7,10 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { esRutaPublica } from '../../../../compartido/presentacion/publico.js';
-import {
-  EMISOR_TOKEN_ACCESO,
-  type EmisorTokenAcceso,
-} from '../../aplicacion/puertos/emisor-token-acceso.puerto.js';
+import { ComprobarAccesoCasoUso } from '../../aplicacion/casos-uso/comprobar-acceso.caso-uso.js';
 import { TokenAccesoAusenteError } from '../../dominio/errores-autenticacion.js';
 import type { ActorAutenticado } from '../../dominio/propiedad.js';
 
@@ -30,16 +27,18 @@ const CABECERA_BEARER =
  * `@Publico()`. Sin token, mal formado, con firma inválida u otro algoritmo →
  * 401 `NO_AUTENTICADO`; vencido → 401 `TOKEN_VENCIDO` (contrato de usuarios).
  *
- * Solo comprueba la identidad (firma y vencimiento del JWT). Los permisos los
- * decide `GuardRoles` y la propiedad, el caso de uso. Se registra como
+ * Comprueba la identidad con `ComprobarAccesoCasoUso`: firma y vencimiento del
+ * JWT y, en cada solicitud, que la sesión siga vigente y la cuenta activa, con
+ * el rol leído de la base (D-66). Los permisos los decide `GuardRoles` y la
+ * propiedad, el caso de uso. Se registra como
  * `APP_GUARD` en `ProteccionRutasModule`, **después** del límite de intentos
  * (D-17) y **antes** del guard de roles.
  */
 @Injectable()
 export class GuardTokenAcceso implements CanActivate {
   constructor(
-    @Inject(EMISOR_TOKEN_ACCESO)
-    private readonly emisor: EmisorTokenAcceso,
+    @Inject(ComprobarAccesoCasoUso)
+    private readonly comprobarAcceso: ComprobarAccesoCasoUso,
     @Inject(Reflector)
     private readonly reflector: Reflector,
   ) {}
@@ -57,8 +56,9 @@ export class GuardTokenAcceso implements CanActivate {
     if (!coincidencia) {
       throw new TokenAccesoAusenteError();
     }
-    const identidad = await this.emisor.verificar(coincidencia[1]);
-    solicitud.usuarioActual = { id: identidad.idUsuario, rol: identidad.rol };
+    solicitud.usuarioActual = await this.comprobarAcceso.ejecutar(
+      coincidencia[1],
+    );
     return true;
   }
 }

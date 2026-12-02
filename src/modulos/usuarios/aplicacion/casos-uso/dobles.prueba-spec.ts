@@ -7,6 +7,7 @@ import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id
 import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import type {
+  MantenimientoBitacora,
   RegistrarActividad,
   ServicioAuditoria,
 } from '../../../auditoria/index.js';
@@ -38,6 +39,7 @@ import type { ConfiguracionSesion } from '../puertos/configuracion-sesion.js';
 import type {
   EmisorTokenAcceso,
   IdentidadTokenAcceso,
+  IdentidadVerificada,
   TokenAccesoEmitido,
 } from '../puertos/emisor-token-acceso.puerto.js';
 import type { FuenteAvisoPrivacidad } from '../puertos/fuente-aviso-privacidad.puerto.js';
@@ -357,7 +359,18 @@ export class SesionRepositorioEnMemoria implements SesionRepositorio {
     return Promise.resolve(revocadas);
   }
 
-  vigentes(ahora: Date): Sesion[] {
+  eliminarAntiguas(antesDe: Date): Promise<number> {
+    const antes = (fecha: Date | null) =>
+      fecha !== null && fecha.getTime() < antesDe.getTime();
+    const quedan = this.sesiones.filter(
+      (s) => !(antes(s.revocadaEn) || antes(s.venceEn)),
+    );
+    const borradas = this.sesiones.length - quedan.length;
+    this.sesiones.splice(0, this.sesiones.length, ...quedan);
+    return Promise.resolve(borradas);
+  }
+
+    vigentes(ahora: Date): Sesion[] {
     return this.sesiones.filter((s) => s.estadoEn(ahora) === 'VIGENTE');
   }
 }
@@ -394,7 +407,7 @@ export class EmisorTokenAccesoFalso implements EmisorTokenAcceso {
     });
   }
 
-  verificar(): Promise<IdentidadTokenAcceso> {
+  verificar(): Promise<IdentidadVerificada> {
     return Promise.reject(new Error('no se usa en estas pruebas'));
   }
 }
@@ -440,6 +453,32 @@ export interface ActividadRegistrada {
   enTransaccion: boolean;
   /** `true` si se usó `registrarSinInterrumpir`. */
   sinInterrumpir: boolean;
+}
+
+/** D-67 y D-68: anota las llamadas y si ocurrieron dentro de la transacción. */
+export class MantenimientoBitacoraFalso implements MantenimientoBitacora {
+  readonly anonimizaciones: {
+    correo: string;
+    reemplazo: string;
+    enTransaccion: boolean;
+  }[] = [];
+  readonly purgas: Date[] = [];
+
+  constructor(private readonly unidad?: UnidadDeTrabajoFalsa) {}
+
+  anonimizarCorreo(correo: string, reemplazo: string): Promise<number> {
+    this.anonimizaciones.push({
+      correo,
+      reemplazo,
+      enTransaccion: this.unidad?.activa ?? false,
+    });
+    return Promise.resolve(1);
+  }
+
+  purgarCorreosIntentados(antesDe: Date): Promise<number> {
+    this.purgas.push(antesDe);
+    return Promise.resolve(2);
+  }
 }
 
 /** Bitácora en memoria; con `fallo` definido, `registrar` falla y `registrarSinInterrumpir` lo ignora. */
@@ -573,6 +612,17 @@ export class CodigoRecuperacionRepositorioEnMemoria implements CodigoRecuperacio
       }
     }
     return Promise.resolve(resultado);
+  }
+
+  eliminarAntiguos(antesDe: Date): Promise<number> {
+    const antes = (fecha: Date | null) =>
+      fecha !== null && fecha.getTime() < antesDe.getTime();
+    const quedan = this.codigos.filter(
+      (c) => !(antes(c.venceEn) || antes(c.usadoEn) || antes(c.invalidadoEn)),
+    );
+    const borrados = this.codigos.length - quedan.length;
+    this.codigos.splice(0, this.codigos.length, ...quedan);
+    return Promise.resolve(borrados);
   }
 }
 

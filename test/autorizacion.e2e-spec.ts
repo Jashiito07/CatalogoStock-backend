@@ -23,7 +23,7 @@ import {
  * la instantánea compara las demás tablas y la bitácora se comprueba aparte.
  */
 
-const VERSION_AVISO = '2026-11-1';
+const VERSION_AVISO = '2026-12-1';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -446,7 +446,11 @@ describe('Subfase 1.4 (e2e): protección de rutas por rol (RF-USU-03, CA-02)', (
 
     it('token válido de una cuenta que ya no existe → 401 NO_AUTENTICADO', async () => {
       const token = await jwt().signAsync(
-        { sub: '00000000-0000-4000-8000-000000000999', rol: 'CLIENTE' },
+        {
+          sub: '00000000-0000-4000-8000-000000000999',
+          rol: 'CLIENTE',
+          sid: '00000000-0000-4000-8000-000000000998',
+        },
         { expiresIn: 900 },
       );
 

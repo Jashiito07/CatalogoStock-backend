@@ -67,6 +67,12 @@ export interface CodigoRecuperacionRepositorio {
     idsUsuarios: readonly string[],
     ahora: Date,
   ): Promise<ReadonlyMap<string, Date>>;
+
+  /**
+   * D-68: borra los códigos vencidos, usados o invalidados antes de `antesDe`.
+   * Fuera de transacción. Devuelve cuántos borró.
+   */
+  eliminarAntiguos(antesDe: Date): Promise<number>;
 }
 
 export const CODIGO_RECUPERACION_REPOSITORIO = Symbol(
