@@ -17,6 +17,8 @@ import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-
 import type { VariablesEntorno } from '../../configuracion/variables-entorno.js';
 import {
   AuditoriaModule,
+  MANTENIMIENTO_BITACORA,
+  type MantenimientoBitacora,
   SERVICIO_AUDITORIA,
   type ServicioAuditoria,
 } from '../auditoria/index.js';
@@ -98,6 +100,14 @@ import { PrivacidadController } from './presentacion/http/privacidad.controller.
 import { UsuariosController } from './presentacion/http/usuarios.controller.js';
 import { TiendaController } from './presentacion/http/tienda.controller.js';
 import { EliminadorCuenta } from './aplicacion/eliminador-cuenta.js';
+import { PurgarDatosVencidosCasoUso } from './aplicacion/casos-uso/purgar-datos-vencidos.caso-uso.js';
+import { PurgaDiaria } from './presentacion/programacion/purga-diaria.js';
+import { ComprobarAccesoCasoUso } from './aplicacion/casos-uso/comprobar-acceso.caso-uso.js';
+import {
+  CONSULTA_ACCESO_VIGENTE,
+  type ConsultaAccesoVigente,
+} from './aplicacion/puertos/consulta-acceso-vigente.puerto.js';
+import { ConsultaAccesoVigenteTypeorm } from './infraestructura/persistencia/consulta-acceso-vigente.typeorm.js';
 import { EliminarCuentaCasoUso } from './aplicacion/casos-uso/eliminar-cuenta.caso-uso.js';
 import { EliminarCuentaPorCodigoCasoUso } from './aplicacion/casos-uso/eliminar-cuenta-por-codigo.caso-uso.js';
 import { SolicitarEliminacionCuentaCasoUso } from './aplicacion/casos-uso/solicitar-eliminacion-cuenta.caso-uso.js';
@@ -164,6 +174,37 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
   providers: [
     { provide: USUARIO_REPOSITORIO, useClass: UsuarioRepositorioTypeorm },
     { provide: SESION_REPOSITORIO, useClass: SesionRepositorioTypeorm },
+    {
+      provide: CONSULTA_ACCESO_VIGENTE,
+      useClass: ConsultaAccesoVigenteTypeorm,
+    },
+    // D-68: purga diaria de sesiones, códigos y correos intentados.
+    {
+      provide: PurgarDatosVencidosCasoUso,
+      inject: [
+        SESION_REPOSITORIO,
+        CODIGO_RECUPERACION_REPOSITORIO,
+        MANTENIMIENTO_BITACORA,
+        RELOJ,
+      ],
+      useFactory: (
+        sesiones: SesionRepositorio,
+        codigos: CodigoRecuperacionRepositorio,
+        bitacora: MantenimientoBitacora,
+        reloj: Reloj,
+      ) => new PurgarDatosVencidosCasoUso(sesiones, codigos, bitacora, reloj),
+    },
+    PurgaDiaria,
+    // D-66: lo usa el guard global de autenticación en cada solicitud.
+    {
+      provide: ComprobarAccesoCasoUso,
+      inject: [EMISOR_TOKEN_ACCESO, CONSULTA_ACCESO_VIGENTE, RELOJ],
+      useFactory: (
+        emisor: EmisorTokenAcceso,
+        consulta: ConsultaAccesoVigente,
+        reloj: Reloj,
+      ) => new ComprobarAccesoCasoUso(emisor, consulta, reloj),
+    },
     {
       provide: GENERADOR_HASH,
       inject: [ConfigService],
@@ -616,6 +657,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        MANTENIMIENTO_BITACORA,
       ],
       useFactory: (
         usuarios: UsuarioRepositorio,
@@ -626,6 +668,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        bitacora: MantenimientoBitacora,
       ) =>
         new EliminadorCuenta(
           usuarios,
@@ -636,6 +679,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
           reloj,
           unidadTrabajo,
           auditoria,
+          bitacora,
         ),
     },
     {
@@ -815,8 +859,8 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         ),
     },
   ],
-  // EMISOR_TOKEN_ACCESO se exporta para el guard global de autenticación,
-  // que se registra en `ProteccionRutasModule` (subfase 1.4).
+  // ComprobarAccesoCasoUso se exporta para el guard global de autenticación,
+  // que se registra en `ProteccionRutasModule` (subfase 1.4, D-66).
   // ConsultarResumenesUsuariosCasoUso es el servicio público con el que la
   // bitácora muestra `{ id, nombre, rol }` (subfase 1.5).
   // RestablecerClaveVendedorCasoUso: para `npm run restablecer-clave-vendedor`.
@@ -824,6 +868,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
     CrearVendedorCasoUso,
     RestablecerClaveVendedorCasoUso,
     EMISOR_TOKEN_ACCESO,
+    ComprobarAccesoCasoUso,
     ConsultarResumenesUsuariosCasoUso,
   ],
 })

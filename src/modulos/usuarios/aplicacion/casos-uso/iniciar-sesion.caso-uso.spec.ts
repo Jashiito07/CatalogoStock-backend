@@ -102,13 +102,13 @@ describe('RF-USU-01 / CA-01 / D-19: IniciarSesionCasoUso', () => {
     expect(resultado.venceRenovacionEn).toEqual(
       new Date(INICIO.getTime() + 7 * UN_DIA_MS),
     );
-    expect(emisor.emitidos).toEqual([
-      { idUsuario: 'id-cliente', rol: 'CLIENTE' },
-    ]);
-
     // D-09 / D-19: se guarda solo el hash del token y el canal.
     expect(sesiones.sesiones).toHaveLength(1);
     const [sesion] = sesiones.sesiones;
+    // D-66: el token de acceso lleva la familia de la sesión (`sid`).
+    expect(emisor.emitidos).toEqual([
+      { idUsuario: 'id-cliente', rol: 'CLIENTE', familia: sesion.familia },
+    ]);
     expect(sesion.hashToken).toBe('h(token-1)');
     expect(sesion.hashToken).not.toBe(resultado.tokenRenovacion);
     expect(sesion.canal).toBe('APP');

@@ -4,6 +4,7 @@ import {
   HttpException,
   InternalServerErrorException,
   NotFoundException,
+  PayloadTooLargeException,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -119,6 +120,39 @@ describe('FiltroErrores: formato { codigo, mensaje, detalles } del contrato', ()
       const resultado = filtro.resolver(errorExpress);
       expect(resultado.estado).toBe(400);
       expect(resultado.cuerpo.codigo).toBe('DATOS_INVALIDOS');
+    });
+
+    it('S-24: un JSON demasiado grande responde 413 CUERPO_DEMASIADO_GRANDE (no es un archivo)', () => {
+      const errorExpress = Object.assign(new Error('request entity too large'), {
+        status: 413,
+        expose: true,
+        type: 'entity.too.large',
+      });
+      const resultado = filtro.resolver(errorExpress);
+      expect(resultado.estado).toBe(413);
+      expect(resultado.cuerpo).toEqual({
+        codigo: 'CUERPO_DEMASIADO_GRANDE',
+        mensaje: 'El cuerpo de la solicitud supera el tamaño permitido.',
+        detalles: {},
+      });
+    });
+
+    it('S-24: también cuando NestJS lo envuelve en un HttpException; un archivo sigue siendo ARCHIVO_DEMASIADO_GRANDE', () => {
+      const original = Object.assign(new Error('request entity too large'), {
+        status: 413,
+        expose: true,
+        type: 'entity.too.large',
+      });
+      const envuelto = new HttpException('request entity too large', 413, {
+        cause: original,
+      });
+      expect(filtro.resolver(envuelto).cuerpo.codigo).toBe(
+        'CUERPO_DEMASIADO_GRANDE',
+      );
+      expect(
+        filtro.resolver(new PayloadTooLargeException('File too large')).cuerpo
+          .codigo,
+      ).toBe('ARCHIVO_DEMASIADO_GRANDE');
     });
   });
 

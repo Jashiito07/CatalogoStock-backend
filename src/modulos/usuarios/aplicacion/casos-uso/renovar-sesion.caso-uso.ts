@@ -82,7 +82,7 @@ export class RenovarSesionCasoUso {
     }
 
     const acceso = await this.emisorAcceso.emitir(
-      { idUsuario: usuario.id, rol: usuario.rol },
+      { idUsuario: usuario.id, rol: usuario.rol, familia: siguiente.familia },
       ahora,
     );
     return componerSesionEmitida(acceso, nuevoToken, siguiente, usuario);

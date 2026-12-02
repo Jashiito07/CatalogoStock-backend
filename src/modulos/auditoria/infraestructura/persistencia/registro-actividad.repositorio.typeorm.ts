@@ -3,6 +3,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   Between,
   type FindOptionsWhere,
+  In,
+  LessThan,
   LessThanOrEqual,
   MoreThanOrEqual,
   type Repository,
@@ -16,6 +18,7 @@ import type {
   RegistroActividadRepositorio,
   ResultadoConsultaBitacora,
 } from '../../aplicacion/puertos/registro-actividad.repositorio.js';
+import type { AccionAuditoria } from '../../dominio/catalogo-auditoria.js';
 import type { FiltrosBitacora } from '../../dominio/filtros-bitacora.js';
 import type { RegistroActividad } from '../../dominio/registro-actividad.js';
 import { RegistroActividadMapeador } from './registro-actividad.mapeador.js';
@@ -60,6 +63,35 @@ export class RegistroActividadRepositorioTypeorm implements RegistroActividadRep
     await this.repositorio.insert(
       RegistroActividadMapeador.aPersistencia(registro),
     );
+  }
+
+  /** D-67: dentro de la transacción en curso (la eliminación de la cuenta). */
+  async reemplazarCorreo(correo: string, reemplazo: string): Promise<number> {
+    const resultado = await repositorioEnCurso(this.repositorio)
+      .createQueryBuilder()
+      .update(RegistroActividadOrmEntity)
+      .set({
+        detalle: () => `jsonb_set(detalle, '{correo}', to_jsonb(:reemplazo::text))`,
+      })
+      .where(`detalle->>'correo' = :correo`, { correo })
+      .setParameter('reemplazo', reemplazo)
+      .execute();
+    return resultado.affected ?? 0;
+  }
+
+  /** D-68: purga diaria, fuera de cualquier transacción. */
+  async eliminarAnteriores(
+    acciones: readonly AccionAuditoria[],
+    antesDe: Date,
+  ): Promise<number> {
+    if (acciones.length === 0) {
+      return 0;
+    }
+    const resultado = await this.repositorio.delete({
+      accion: In([...acciones]),
+      fecha: LessThan(antesDe),
+    });
+    return resultado.affected ?? 0;
   }
 
   async consultar(

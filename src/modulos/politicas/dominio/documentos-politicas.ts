@@ -12,11 +12,11 @@
  */
 
 /** Versión vigente de la política de privacidad (la misma del aviso que se acepta al registrarse). */
-export const VERSION_PRIVACIDAD = '2026-11-1';
+export const VERSION_PRIVACIDAD = '2026-12-1';
 /** Versión vigente de los términos de uso. */
 export const VERSION_TERMINOS = '2026-11-1';
 /** Fecha de la última actualización de los textos. */
-export const FECHA_ACTUALIZACION = '18 de noviembre de 2026';
+export const FECHA_ACTUALIZACION = '1 de diciembre de 2026';
 
 export const RUTA_PRIVACIDAD = '/politicas/privacidad';
 export const RUTA_TERMINOS = '/politicas/terminos';
@@ -148,6 +148,7 @@ export function paginaPrivacidad(): string {
 <li><strong>Datos de la cuenta:</strong> nombre, correo electrónico y teléfono celular.</li>
 <li><strong>Datos de uso:</strong> los pedidos que haces y su estado.</li>
 <li><strong>Comprobantes de pago:</strong> las imágenes o PDF de transferencias que decides subir. Se guardan en un almacenamiento privado y solo las ven el vendedor y tú.</li>
+<li><strong>Registro de seguridad:</strong> cuando alguien intenta ingresar o pide un código con un correo, guardamos ese correo, la fecha y el resultado, para detectar abusos. Nunca guardamos claves.</li>
 </ul>
 <p>No guardamos números de tarjeta, códigos de seguridad ni credenciales bancarias.</p>
 <h2>Para qué los usamos</h2>
@@ -162,7 +163,13 @@ export function paginaPrivacidad(): string {
 </ul>
 <p>No vendemos tus datos ni los usamos para publicidad.</p>
 <h2>Cuánto tiempo los conservamos</h2>
-<p>Mientras tu cuenta esté activa. Si la eliminas, tus datos personales se anonimizan de forma irreversible. Los pedidos y pagos ya realizados se conservan sin datos que te identifiquen, para la contabilidad del vendedor.</p>
+<p>Mientras tu cuenta esté activa. Si la eliminas, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de seguridad. Los pedidos y pagos ya realizados se conservan sin datos que te identifiquen, para la contabilidad del vendedor.</p>
+<p>Además, cada día borramos automáticamente:</p>
+<ul>
+<li>las sesiones cerradas o vencidas, 30 días después;</li>
+<li>los códigos de seguridad, 24 horas después de vencer o de usarse;</li>
+<li>los registros de seguridad que guardan un correo, a los 90 días.</li>
+</ul>
 <h2>Tus derechos</h2>
 <p>Tienes derecho de acceso, rectificación, eliminación, oposición y portabilidad de tus datos. Puedes consultar y corregir tus datos desde la aplicación, y <a href="/politicas/eliminar-cuenta">eliminar tu cuenta</a> desde la app o desde esta web. Para cualquier otra solicitud, escribe al vendedor desde el botón «Contactar por WhatsApp» de la aplicación.</p>
 <h2>Seguridad</h2>
@@ -230,7 +237,7 @@ export function paginaEliminarCuenta(): string {
 <h2>Qué se elimina y qué se conserva</h2>
 <ul>
 <li><strong>Se elimina:</strong> tu nombre, correo y teléfono (quedan anonimizados de forma irreversible), tu clave y tus sesiones abiertas. Tu correo y teléfono podrán usarse para registrar una cuenta nueva.</li>
-<li><strong>Se conserva:</strong> los pedidos y pagos ya realizados y el registro de actividad, apuntando a una cuenta anónima, sin datos que te identifiquen. Se guardan para la contabilidad del vendedor.</li>
+<li><strong>Se conserva:</strong> los pedidos y pagos ya realizados y el registro de actividad, apuntando a una cuenta anónima, sin datos que te identifiquen: tu correo también se reemplaza en ese registro. Se guardan para la contabilidad del vendedor.</li>
 </ul>
 `,
     RUTA_SCRIPT_ELIMINAR_CUENTA,

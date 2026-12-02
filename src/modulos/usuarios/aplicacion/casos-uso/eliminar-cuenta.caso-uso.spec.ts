@@ -3,6 +3,7 @@ import { LimiteEliminacionCuentaMemoria } from '../../infraestructura/seguridad/
 import { EliminadorCuenta } from '../eliminador-cuenta.js';
 import {
   AuditoriaFalsa,
+  MantenimientoBitacoraFalso,
   CLAVE_VALIDA,
   CodigoRecuperacionRepositorioEnMemoria,
   conCorreoVerificado,
@@ -34,6 +35,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
   let codigos: CodigoRecuperacionRepositorioEnMemoria;
   let hash: GeneradorHashFalso;
   let auditoria: AuditoriaFalsa;
+  let bitacora: MantenimientoBitacoraFalso;
   let unidad: UnidadDeTrabajoFalsa;
   let reloj: RelojFalso;
   let protector: ProtectorCodigoFalso;
@@ -50,6 +52,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
     hash = new GeneradorHashFalso();
     unidad = new UnidadDeTrabajoFalsa();
     auditoria = new AuditoriaFalsa(unidad);
+    bitacora = new MantenimientoBitacoraFalso(unidad);
     reloj = new RelojFalso();
     protector = new ProtectorCodigoFalso();
     correo = new EnviadorCorreoFalso();
@@ -63,6 +66,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
       reloj,
       unidad,
       auditoria,
+      bitacora,
     );
     eliminarApp = new EliminarCuentaCasoUso(usuarios, hash, limite, eliminador, reloj);
     solicitar = new SolicitarEliminacionCuentaCasoUso(
@@ -112,6 +116,18 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
       });
       expect(JSON.stringify(auditoria.registradas)).not.toContain(CORREO);
       expect(JSON.stringify(auditoria.registradas)).not.toContain('Cliente de Prueba');
+    });
+
+    it('D-67 / S-11: anonimiza su correo en la bitácora dentro de la misma transacción', async () => {
+      await eliminarApp.ejecutar({ idUsuario: ID_CLIENTE, clave: CLAVE_VALIDA });
+
+      expect(bitacora.anonimizaciones).toEqual([
+        {
+          correo: CORREO,
+          reemplazo: `eliminada-${ID_CLIENTE}@eliminada.invalid`,
+          enTransaccion: true,
+        },
+      ]);
     });
 
     it('revoca las sesiones y borra los códigos pendientes', async () => {

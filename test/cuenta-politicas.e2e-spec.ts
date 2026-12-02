@@ -16,7 +16,7 @@ import { PNG_PRUEBA } from './preparacion/imagenes-prueba.js';
  * correo es un doble en memoria (ningún correo real). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-11-1';
+const VERSION_AVISO = '2026-12-1';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.cuenta@ejemplo.test';

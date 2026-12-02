@@ -1,9 +1,10 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Publico } from '../../../../compartido/presentacion/publico.js';
+import { ComprobarAccesoCasoUso } from '../../aplicacion/casos-uso/comprobar-acceso.caso-uso.js';
 import type {
   EmisorTokenAcceso,
-  IdentidadTokenAcceso,
+  IdentidadVerificada,
 } from '../../aplicacion/puertos/emisor-token-acceso.puerto.js';
 import {
   TokenAccesoAusenteError,
@@ -49,19 +50,32 @@ class EmisorFalso implements EmisorTokenAcceso {
     throw new Error('no se usa');
   }
 
-  verificar(token: string): Promise<IdentidadTokenAcceso> {
+  verificar(token: string): Promise<IdentidadVerificada> {
     this.recibido = token;
     if (this.error) {
       return Promise.reject(this.error);
     }
-    return Promise.resolve({ idUsuario: 'id-1', rol: 'CLIENTE' });
+    return Promise.resolve({
+      idUsuario: 'id-1',
+      rol: 'CLIENTE',
+      familia: 'fam-1',
+    });
   }
 }
+
+/** D-66: la sesión sigue vigente y el usuario activo, con el rol de la base. */
+const consultaVigente = {
+  rolVigente: () => Promise.resolve('CLIENTE' as const),
+};
+const reloj = { ahora: () => new Date('2026-12-01T12:00:00.000Z') };
 
 describe('RF-USU-03 / CA-02: GuardTokenAcceso global (Authorization: Bearer)', () => {
   const reflector = new Reflector();
   const crearGuard = (emisor: EmisorTokenAcceso) =>
-    new GuardTokenAcceso(emisor, reflector);
+    new GuardTokenAcceso(
+      new ComprobarAccesoCasoUso(emisor, consultaVigente, reloj),
+      reflector,
+    );
 
   it('con un token válido deja pasar y guarda { id, rol } en la solicitud', async () => {
     const emisor = new EmisorFalso();

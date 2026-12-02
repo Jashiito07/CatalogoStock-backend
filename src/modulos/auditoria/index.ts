@@ -8,6 +8,10 @@
 // importaciones con `usuarios`, que sí depende de esta API.
 export { AuditoriaModule } from './auditoria.module.js';
 export {
+  MANTENIMIENTO_BITACORA,
+  type MantenimientoBitacora,
+} from './aplicacion/mantenimiento-bitacora.js';
+export {
   type RegistrarActividad,
   SERVICIO_AUDITORIA,
   type ServicioAuditoria,

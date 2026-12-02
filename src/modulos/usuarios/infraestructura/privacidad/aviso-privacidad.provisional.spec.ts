@@ -4,10 +4,10 @@ import { FuenteAvisoPrivacidadEstatica } from './fuente-aviso-privacidad.estatic
 describe('RNF-16 / D-15: aviso de privacidad provisional', () => {
   const aviso = new FuenteAvisoPrivacidadEstatica().obtenerVigente();
 
-  it('es el aviso vigente con versión 2026-11-1', () => {
+  it('es el aviso vigente con versión 2026-12-1 (D-67, D-68)', () => {
     expect(aviso).toBe(AVISO_PRIVACIDAD_VIGENTE);
-    expect(aviso.version).toBe('2026-11-1');
-    expect(aviso.vigenteDesde.toISOString()).toBe('2026-11-05T05:00:00.000Z');
+    expect(aviso.version).toBe('2026-12-1');
+    expect(aviso.vigenteDesde.toISOString()).toBe('2026-12-01T05:00:00.000Z');
   });
 
   it('D-15: empieza con «PROVISIONAL – revisar antes de publicar»', () => {
@@ -21,7 +21,11 @@ describe('RNF-16 / D-15: aviso de privacidad provisional', () => {
     ['los datos recogidos', /nombre, correo electrónico, número de celular/],
     ['los pedidos y comprobantes', /comprobantes/],
     ['con quién se comparten (solo PayPhone)', /salvo con PayPhone/],
-    ['la conservación pendiente (PA-12)', /pendiente de definir/],
+    ['D-68: los plazos de retención', /sesiones cerradas o vencidas, 30 días después/],
+    [
+      'D-67: la anonimización del correo en el registro',
+      /también tu correo en el registro de actividad/,
+    ],
     ['la LOPDP del Ecuador', /Ley Orgánica de Protección de Datos Personales/],
     [
       'D-20: el correo intentado en ingresos fallidos',

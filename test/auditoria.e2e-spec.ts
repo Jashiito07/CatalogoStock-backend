@@ -23,7 +23,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/auditoria';
-const VERSION_AVISO = '2026-11-1';
+const VERSION_AVISO = '2026-12-1';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -275,13 +275,14 @@ describe('Subfase 1.5 (e2e): bitácora de actividades (RF-USU-04)', () => {
       )
         .send({ tokenRenovacion: cliente.tokenRenovacion })
         .expect(204);
-      // Repetir la salida es idempotente y no deja otro registro.
+      // D-66: el token de acceso de la sesión cerrada ya no sirve; repetir la
+      // salida con él responde 401 y no deja otro registro.
       await conToken(
         http().post('/api/v1/autenticacion/salida'),
         cliente.tokenAcceso,
       )
         .send({ tokenRenovacion: cliente.tokenRenovacion })
-        .expect(204);
+        .expect(401);
 
       expect(await filas('SESION_CERRADA')).toEqual([
         expect.objectContaining({

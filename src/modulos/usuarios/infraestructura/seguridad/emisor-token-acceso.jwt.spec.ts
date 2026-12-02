@@ -18,11 +18,11 @@ function crearJwt(secreto = SECRETO): JwtService {
 describe('D-09: EmisorTokenAccesoJwt (JWT de acceso de 15 minutos)', () => {
   const emisor = new EmisorTokenAccesoJwt(crearJwt(), 900);
 
-  it('emite un JWT con sub, rol, iat y exp = iat + 900 y lo verifica', async () => {
+  it('emite un JWT con sub, rol, sid, iat y exp = iat + 900 y lo verifica (D-66)', async () => {
     const ahora = new Date();
 
     const { token, venceEn } = await emisor.emitir(
-      { idUsuario: 'id-1', rol: 'CLIENTE' },
+      { idUsuario: 'id-1', rol: 'CLIENTE', familia: 'fam-1' },
       ahora,
     );
 
@@ -31,6 +31,7 @@ describe('D-09: EmisorTokenAccesoJwt (JWT de acceso de 15 minutos)', () => {
     expect(contenido).toEqual({
       sub: 'id-1',
       rol: 'CLIENTE',
+      sid: 'fam-1',
       iat,
       exp: iat + 900,
     });
@@ -38,13 +39,39 @@ describe('D-09: EmisorTokenAccesoJwt (JWT de acceso de 15 minutos)', () => {
     await expect(emisor.verificar(token)).resolves.toEqual({
       idUsuario: 'id-1',
       rol: 'CLIENTE',
+      familia: 'fam-1',
     });
   });
+
+  it('D-66: un token anterior, sin sid, se verifica con familia null', async () => {
+    const token = await crearJwt().signAsync(
+      { sub: 'id-1', rol: 'CLIENTE' },
+      { expiresIn: 900 },
+    );
+    await expect(emisor.verificar(token)).resolves.toEqual({
+      idUsuario: 'id-1',
+      rol: 'CLIENTE',
+      familia: null,
+    });
+  });
+
+  it.each([123, ''])(
+    'D-66: un sid que no es texto o está vacío (%j) → NO_AUTENTICADO',
+    async (sid) => {
+      const token = await crearJwt().signAsync(
+        { sub: 'id-1', rol: 'CLIENTE', sid },
+        { expiresIn: 900 },
+      );
+      await expect(emisor.verificar(token)).rejects.toBeInstanceOf(
+        TokenAccesoAusenteError,
+      );
+    },
+  );
 
   it('un token vencido → TOKEN_VENCIDO', async () => {
     const haceUnaHora = new Date(Date.now() - 3600_000);
     const { token } = await emisor.emitir(
-      { idUsuario: 'id-1', rol: 'CLIENTE' },
+      { idUsuario: 'id-1', rol: 'CLIENTE', familia: 'fam-1' },
       haceUnaHora,
     );
 
@@ -62,7 +89,7 @@ describe('D-09: EmisorTokenAccesoJwt (JWT de acceso de 15 minutos)', () => {
       900,
     );
     const { token } = await otro.emitir(
-      { idUsuario: 'id-1', rol: 'VENDEDOR' },
+      { idUsuario: 'id-1', rol: 'VENDEDOR', familia: 'fam-1' },
       new Date(),
     );
 
@@ -73,7 +100,7 @@ describe('D-09: EmisorTokenAccesoJwt (JWT de acceso de 15 minutos)', () => {
 
   it('un token alterado (rol cambiado sin firmar) → NO_AUTENTICADO', async () => {
     const { token } = await emisor.emitir(
-      { idUsuario: 'id-1', rol: 'CLIENTE' },
+      { idUsuario: 'id-1', rol: 'CLIENTE', familia: 'fam-1' },
       new Date(),
     );
     const [cabecera, , firma] = token.split('.');

@@ -8,9 +8,9 @@ import type { AvisoPrivacidad } from '../../dominio/aviso-privacidad.js';
  * los registros nuevos deben aceptar la versión vigente.
  */
 export const AVISO_PRIVACIDAD_VIGENTE: AvisoPrivacidad = Object.freeze({
-  version: '2026-11-1',
+  version: '2026-12-1',
   titulo: 'Aviso de privacidad de CatálogoStock',
-  vigenteDesde: new Date('2026-11-05T00:00:00-05:00'),
+  vigenteDesde: new Date('2026-12-01T00:00:00-05:00'),
   contenido: `PROVISIONAL – revisar antes de publicar
 
 # Aviso de privacidad de CatálogoStock
@@ -26,7 +26,7 @@ El responsable de tus datos es la persona vendedora que administra esta tienda e
 - **Datos de tu cuenta:** nombre, correo electrónico, número de celular y clave. La clave se guarda cifrada con un método que no permite recuperarla; nadie puede verla.
 - **Tus pedidos:** productos, cantidades, precios, estados y fechas.
 - **Tus pagos:** los comprobantes de transferencia que subas y, si pagas con PayPhone, solo el identificador, la referencia y el estado de la transacción. Nunca guardamos números de tarjeta, códigos de seguridad ni claves bancarias.
-- **Registro de actividad:** guardamos las acciones importantes de la cuenta (registro, inicio y cierre de sesión). Si alguien intenta iniciar sesión sin éxito, guardamos el correo que escribió, aunque no exista una cuenta con ese correo, para detectar intentos de acceso indebidos. Nunca guardamos la clave intentada.
+- **Registro de actividad:** guardamos las acciones importantes de la cuenta (registro, inicio y cierre de sesión). Si alguien intenta iniciar sesión sin éxito o pide un código de seguridad, guardamos el correo que escribió, aunque no exista una cuenta con ese correo, para detectar intentos de acceso indebidos. Nunca guardamos la clave intentada.
 
 ## 3. Para qué usamos tus datos
 
@@ -43,7 +43,15 @@ Con nadie, salvo con PayPhone cuando eliges pagar con esa plataforma, y solo con
 
 ## 5. Cuánto tiempo conservamos tus datos
 
-El plazo de conservación de los datos y de los comprobantes está pendiente de definir y se indicará aquí antes de publicar la app.
+Tus datos se conservan mientras tu cuenta esté activa. Si eliminas tu cuenta, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de actividad.
+
+Además, cada día borramos automáticamente:
+
+- las sesiones cerradas o vencidas, 30 días después;
+- los códigos de seguridad, 24 horas después de vencer o de usarse;
+- los registros de actividad que guardan un correo intentado, a los 90 días.
+
+El plazo de conservación de los comprobantes de pago se indicará aquí cuando la app permita subirlos.
 
 ## 6. Tus derechos
 

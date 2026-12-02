@@ -2,6 +2,7 @@ import { JwtService, TokenExpiredError } from '@nestjs/jwt';
 import type {
   EmisorTokenAcceso,
   IdentidadTokenAcceso,
+  IdentidadVerificada,
   TokenAccesoEmitido,
 } from '../../aplicacion/puertos/emisor-token-acceso.puerto.js';
 import {
@@ -13,10 +14,11 @@ import { esRol } from '../../dominio/rol.js';
 /** Único algoritmo aceptado: evita tokens `alg: none` o con otro algoritmo. */
 export const ALGORITMO_JWT = 'HS256';
 
-/** Contenido del JWT de acceso (contrato de usuarios): `sub`, `rol`, `iat`, `exp`. */
+/** Contenido del JWT de acceso (contrato de usuarios): `sub`, `rol`, `sid`, `iat`, `exp`. */
 interface ContenidoJwt {
   sub?: unknown;
   rol?: unknown;
+  sid?: unknown;
 }
 
 /**
@@ -37,13 +39,18 @@ export class EmisorTokenAccesoJwt implements EmisorTokenAcceso {
     // `venceAccesoEn`, y ambos coinciden siempre.
     const iat = Math.floor(ahora.getTime() / 1000);
     const token = await this.jwt.signAsync(
-      { sub: identidad.idUsuario, rol: identidad.rol, iat },
+      {
+        sub: identidad.idUsuario,
+        rol: identidad.rol,
+        sid: identidad.familia,
+        iat,
+      },
       { expiresIn: this.vidaSegundos, algorithm: ALGORITMO_JWT },
     );
     return { token, venceEn: new Date((iat + this.vidaSegundos) * 1000) };
   }
 
-  async verificar(token: string): Promise<IdentidadTokenAcceso> {
+  async verificar(token: string): Promise<IdentidadVerificada> {
     let contenido: ContenidoJwt;
     try {
       contenido = await this.jwt.verifyAsync<ContenidoJwt>(token, {
@@ -58,10 +65,16 @@ export class EmisorTokenAccesoJwt implements EmisorTokenAcceso {
     if (
       typeof contenido.sub !== 'string' ||
       contenido.sub.length === 0 ||
-      !esRol(contenido.rol)
+      !esRol(contenido.rol) ||
+      (contenido.sid !== undefined &&
+        (typeof contenido.sid !== 'string' || contenido.sid.length === 0))
     ) {
       throw new TokenAccesoAusenteError();
     }
-    return { idUsuario: contenido.sub, rol: contenido.rol };
+    return {
+      idUsuario: contenido.sub,
+      rol: contenido.rol,
+      familia: typeof contenido.sid === 'string' ? contenido.sid : null,
+    };
   }
 }

@@ -7,6 +7,8 @@ import {
 import { RELOJ, type Reloj } from '../../compartido/aplicacion/reloj.puerto.js';
 import { GeneradorIdUuid } from '../../compartido/infraestructura/generador-id-uuid.js';
 import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js';
+import { MantenerBitacoraCasoUso } from './aplicacion/casos-uso/mantener-bitacora.caso-uso.js';
+import { MANTENIMIENTO_BITACORA } from './aplicacion/mantenimiento-bitacora.js';
 import { RegistrarActividadCasoUso } from './aplicacion/casos-uso/registrar-actividad.caso-uso.js';
 import {
   REGISTRO_ACTIVIDAD_REPOSITORIO,
@@ -60,9 +62,19 @@ import { RegistroTecnicoNest } from './infraestructura/registro-tecnico.nest.js'
           registroTecnico,
         ),
     },
+    {
+      provide: MANTENIMIENTO_BITACORA,
+      inject: [REGISTRO_ACTIVIDAD_REPOSITORIO],
+      useFactory: (registros: RegistroActividadRepositorio) =>
+        new MantenerBitacoraCasoUso(registros),
+    },
   ],
   // El repositorio se exporta solo para `ConsultaBitacoraModule` (mismo módulo
   // de negocio); `index.ts` no lo publica.
-  exports: [SERVICIO_AUDITORIA, REGISTRO_ACTIVIDAD_REPOSITORIO],
+  exports: [
+    SERVICIO_AUDITORIA,
+    MANTENIMIENTO_BITACORA,
+    REGISTRO_ACTIVIDAD_REPOSITORIO,
+  ],
 })
 export class AuditoriaModule {}
