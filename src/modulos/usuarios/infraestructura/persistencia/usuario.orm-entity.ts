@@ -22,6 +22,11 @@ import { ROLES, type Rol } from '../../dominio/rol.js';
   `telefono ~ '^\\+5939[0-9]{8}$' OR (eliminado_en IS NOT NULL AND telefono ~ '^\\+000[0-9]{9}$')`,
 )
 @Check('ck_usuarios_eliminado_inactivo', 'eliminado_en IS NULL OR activo = false')
+// D-72: la fecha de nacimiento nunca es futura.
+@Check(
+  'ck_usuarios_fecha_nacimiento_pasada',
+  'fecha_nacimiento IS NULL OR fecha_nacimiento <= CURRENT_DATE',
+)
 @Check(
   'ck_usuarios_privacidad_cliente',
   `rol = 'VENDEDOR' OR (fecha_aceptacion_privacidad IS NOT NULL AND version_privacidad IS NOT NULL)`,
@@ -85,6 +90,18 @@ export class UsuarioOrmEntity {
    */
   @Column({ name: 'eliminado_en', type: 'timestamptz', nullable: true })
   eliminadoEn: Date | null;
+
+  /** D-72: `AAAA-MM-DD`; `null` en cuentas anteriores, en el Vendedor y al eliminar la cuenta. */
+  @Column({ name: 'fecha_nacimiento', type: 'date', nullable: true })
+  fechaNacimiento: string | null;
+
+  /** D-73: límite para verificar el correo; `null` si ya se verificó o no aplica. */
+  @Column({
+    name: 'limite_verificacion_correo',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  limiteVerificacionCorreo: Date | null;
 
   @Column({
     name: 'fecha_creacion',

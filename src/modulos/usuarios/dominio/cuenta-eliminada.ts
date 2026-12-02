@@ -7,8 +7,11 @@
  * conservan apuntando a una cuenta que ya no identifica a nadie.
  */
 
-/** Por dónde se eliminó la cuenta: la app (con la clave) o la web (con un código al correo). */
-export const VIAS_ELIMINACION = ['APP', 'WEB'] as const;
+/**
+ * Por dónde se eliminó la cuenta: la app (con la clave), la web (con un código
+ * al correo) o el vencimiento del plazo para verificar el correo (D-73).
+ */
+export const VIAS_ELIMINACION = ['APP', 'WEB', 'VENCIMIENTO'] as const;
 
 export type ViaEliminacion = (typeof VIAS_ELIMINACION)[number];
 

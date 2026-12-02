@@ -8,9 +8,9 @@ import type { AvisoPrivacidad } from '../../dominio/aviso-privacidad.js';
  * los registros nuevos deben aceptar la versión vigente.
  */
 export const AVISO_PRIVACIDAD_VIGENTE: AvisoPrivacidad = Object.freeze({
-  version: '2026-12-1',
+  version: '2026-12-2',
   titulo: 'Aviso de privacidad de CatálogoStock',
-  vigenteDesde: new Date('2026-12-01T00:00:00-05:00'),
+  vigenteDesde: new Date('2026-12-02T00:00:00-05:00'),
   contenido: `PROVISIONAL – revisar antes de publicar
 
 # Aviso de privacidad de CatálogoStock
@@ -23,7 +23,7 @@ El responsable de tus datos es la persona vendedora que administra esta tienda e
 
 ## 2. Datos que recogemos
 
-- **Datos de tu cuenta:** nombre, correo electrónico, número de celular y clave. La clave se guarda cifrada con un método que no permite recuperarla; nadie puede verla.
+- **Datos de tu cuenta:** nombre, correo electrónico, número de celular, fecha de nacimiento y clave. La fecha de nacimiento solo se usa para comprobar que eres mayor de 18 años. La clave se guarda cifrada con un método que no permite recuperarla; nadie puede verla.
 - **Tus pedidos:** productos, cantidades, precios, estados y fechas.
 - **Tus pagos:** los comprobantes de transferencia que subas y, si pagas con PayPhone, solo el identificador, la referencia y el estado de la transacción. Nunca guardamos números de tarjeta, códigos de seguridad ni claves bancarias.
 - **Registro de actividad:** guardamos las acciones importantes de la cuenta (registro, inicio y cierre de sesión). Si alguien intenta iniciar sesión sin éxito o pide un código de seguridad, guardamos el correo que escribió, aunque no exista una cuenta con ese correo, para detectar intentos de acceso indebidos. Nunca guardamos la clave intentada.
@@ -43,7 +43,7 @@ Con nadie, salvo con PayPhone cuando eliges pagar con esa plataforma, y solo con
 
 ## 5. Cuánto tiempo conservamos tus datos
 
-Tus datos se conservan mientras tu cuenta esté activa. Si eliminas tu cuenta, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de actividad.
+Tus datos se conservan mientras tu cuenta esté activa. Tienes 30 días desde el registro para verificar tu correo; si no lo verificas, la cuenta se elimina automáticamente. Si eliminas tu cuenta, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de actividad.
 
 Además, cada día borramos automáticamente:
 

@@ -21,7 +21,9 @@ import {
   CorreoYaRegistradoError,
   VendedorYaExisteError,
 } from '../../dominio/errores-usuario.js';
+import type { NombreUsuario } from '../../dominio/nombre-usuario.js';
 import type { Rol } from '../../dominio/rol.js';
+import type { Telefono } from '../../dominio/telefono.js';
 import type { Usuario } from '../../dominio/usuario.js';
 import { UsuarioMapeador } from './usuario.mapeador.js';
 import { UsuarioOrmEntity } from './usuario.orm-entity.js';
@@ -125,10 +127,43 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
   }
 
   async marcarCorreoVerificado(idUsuario: string, ahora: Date): Promise<void> {
+    // D-73: al verificar, ya no hay plazo que vencer.
     await this.filas.update(
       { id: idUsuario },
-      { correoVerificadoEn: ahora, fechaActualizacion: ahora },
+      {
+        correoVerificadoEn: ahora,
+        limiteVerificacionCorreo: null,
+        fechaActualizacion: ahora,
+      },
     );
+  }
+
+  async actualizarDatosPersonales(
+    idUsuario: string,
+    nombre: NombreUsuario,
+    telefono: Telefono,
+    ahora: Date,
+  ): Promise<void> {
+    await this.filas.update(
+      { id: idUsuario },
+      {
+        nombre: nombre.valor,
+        telefono: telefono.valor,
+        fechaActualizacion: ahora,
+      },
+    );
+  }
+
+  async buscarConVerificacionVencida(ahora: Date): Promise<Usuario[]> {
+    const filas = await this.filas
+      .createQueryBuilder('u')
+      .where('u.rol = :rol', { rol: 'CLIENTE' })
+      .andWhere('u.eliminadoEn IS NULL')
+      .andWhere('u.correoVerificadoEn IS NULL')
+      .andWhere('u.limiteVerificacionCorreo <= :ahora', { ahora })
+      .orderBy('u.limiteVerificacionCorreo', 'ASC')
+      .getMany();
+    return filas.map((fila) => UsuarioMapeador.aDominio(fila));
   }
 
   async actualizarActivo(
@@ -161,6 +196,8 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
         hashClave,
         activo: false,
         correoVerificadoEn: null,
+        fechaNacimiento: null,
+        limiteVerificacionCorreo: null,
         eliminadoEn: ahora,
         fechaActualizacion: ahora,
       })

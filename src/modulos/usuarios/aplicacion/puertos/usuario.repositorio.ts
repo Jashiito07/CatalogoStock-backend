@@ -2,7 +2,9 @@ import type { Paginacion } from '../../../../compartido/dominio/paginacion.js';
 import type { BusquedaClientes } from '../../dominio/busqueda-clientes.js';
 import type { Correo } from '../../dominio/correo.js';
 import type { DatosAnonimos } from '../../dominio/cuenta-eliminada.js';
+import type { NombreUsuario } from '../../dominio/nombre-usuario.js';
 import type { Rol } from '../../dominio/rol.js';
+import type { Telefono } from '../../dominio/telefono.js';
 import type { Usuario } from '../../dominio/usuario.js';
 
 export interface PaginaUsuarios {
@@ -42,6 +44,21 @@ export interface UsuarioRepositorio {
    * de la transacción en curso si la hay.
    */
   marcarCorreoVerificado(idUsuario: string, ahora: Date): Promise<void>;
+  /**
+   * D-71: cambia el nombre y el teléfono del usuario, dentro de la transacción
+   * en curso si la hay.
+   */
+  actualizarDatosPersonales(
+    idUsuario: string,
+    nombre: NombreUsuario,
+    telefono: Telefono,
+    ahora: Date,
+  ): Promise<void>;
+  /**
+   * D-73: Clientes vigentes, sin correo verificado y con el límite de
+   * verificación ya pasado en `ahora`.
+   */
+  buscarConVerificacionVencida(ahora: Date): Promise<Usuario[]>;
   /**
    * Cambia `activo` (D-53) solo si el valor es distinto, de forma atómica
    * (`UPDATE . WHERE activo <> :activo`), dentro de la transacción en curso

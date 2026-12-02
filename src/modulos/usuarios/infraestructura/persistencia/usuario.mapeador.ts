@@ -1,4 +1,5 @@
 import { Correo } from '../../dominio/correo.js';
+import { FechaNacimiento } from '../../dominio/fecha-nacimiento.js';
 import { NombreUsuario } from '../../dominio/nombre-usuario.js';
 import { crearRol } from '../../dominio/rol.js';
 import { Telefono } from '../../dominio/telefono.js';
@@ -24,6 +25,11 @@ export const UsuarioMapeador = {
       versionPrivacidad: fila.versionPrivacidad,
       correoVerificadoEn: fila.correoVerificadoEn,
       eliminadoEn: fila.eliminadoEn,
+      fechaNacimiento:
+        fila.fechaNacimiento === null
+          ? null
+          : FechaNacimiento.deGuardada(fila.fechaNacimiento),
+      limiteVerificacionCorreo: fila.limiteVerificacionCorreo,
       creadoEn: fila.fechaCreacion,
       actualizadoEn: fila.fechaActualizacion,
     });
@@ -42,6 +48,8 @@ export const UsuarioMapeador = {
     fila.versionPrivacidad = usuario.versionPrivacidad;
     fila.correoVerificadoEn = usuario.correoVerificadoEn;
     fila.eliminadoEn = usuario.eliminadoEn;
+    fila.fechaNacimiento = usuario.fechaNacimiento?.valor ?? null;
+    fila.limiteVerificacionCorreo = usuario.limiteVerificacionCorreo;
     fila.fechaCreacion = usuario.creadoEn;
     fila.fechaActualizacion = usuario.actualizadoEn;
     return fila;

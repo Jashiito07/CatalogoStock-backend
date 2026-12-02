@@ -19,7 +19,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 const RUTA = '/api/v1/productos';
 const RUTA_IMAGENES = '/api/v1/imagenes';
-const VERSION_AVISO = '2026-12-1';
+const VERSION_AVISO = '2026-12-2';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -254,6 +254,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
         telefono: '0991234567',
         clave: CLAVE,
         aceptaPrivacidad: true,
+        fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);

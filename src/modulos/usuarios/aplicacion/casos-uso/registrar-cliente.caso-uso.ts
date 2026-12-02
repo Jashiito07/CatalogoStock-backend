@@ -7,6 +7,7 @@ import { verificarAceptacionPrivacidad } from '../../dominio/aviso-privacidad.js
 import { validarFortalezaClave } from '../../dominio/clave.js';
 import { Correo } from '../../dominio/correo.js';
 import { CorreoYaRegistradoError } from '../../dominio/errores-usuario.js';
+import { FechaNacimiento } from '../../dominio/fecha-nacimiento.js';
 import { NombreUsuario } from '../../dominio/nombre-usuario.js';
 import { Telefono } from '../../dominio/telefono.js';
 import { Usuario, type UsuarioPublico } from '../../dominio/usuario.js';
@@ -23,6 +24,8 @@ export interface DatosRegistrarCliente {
   correo: string;
   telefono: string;
   clave: string;
+  /** D-72: `AAAA-MM-DD`; mayor de 18 años. */
+  fechaNacimiento: string;
   aceptaPrivacidad: boolean;
   versionPrivacidad: string;
 }
@@ -72,8 +75,9 @@ function validarCampos<T extends Record<string, () => unknown>>(
 /**
  * Registro público del Cliente (RF-USU-01, RF-USU-02, RNF-02, RNF-16, D-07, D-11).
  *
- * 1. Valida nombre, correo, celular de Ecuador (D-14) y la fortaleza de la
- *    clave (D-22); todos los errores juntos → 400 `DATOS_INVALIDOS`.
+ * 1. Valida nombre, correo, celular de Ecuador (D-14), la fortaleza de la
+ *    clave (D-22) y la fecha de nacimiento de un mayor de 18 años (D-72);
+ *    todos los errores juntos → 400 `DATOS_INVALIDOS`.
  * 2. Exige aceptar el aviso de privacidad **vigente** → 422
  *    `PRIVACIDAD_NO_ACEPTADA` o `PRIVACIDAD_DESACTUALIZADA`.
  * 3. Correo ya registrado (sin importar mayúsculas) → 409 `CORREO_YA_REGISTRADO`.
@@ -99,6 +103,8 @@ export class RegistrarClienteCasoUso {
       correo: () => Correo.crear(datos.correo),
       telefono: () => Telefono.crear(datos.telefono),
       clave: () => validarFortalezaClave(datos.clave),
+      fechaNacimiento: () =>
+        FechaNacimiento.crear(datos.fechaNacimiento, this.reloj.ahora()),
     });
 
     const vigente = this.avisoPrivacidad.obtenerVigente();
@@ -120,6 +126,7 @@ export class RegistrarClienteCasoUso {
       telefono: campos.telefono,
       hashClave: await this.generadorHash.generar(campos.clave),
       versionPrivacidad: vigente.version,
+      fechaNacimiento: campos.fechaNacimiento,
       ahora: this.reloj.ahora(),
     });
 

@@ -1,3 +1,5 @@
+import { ActualizarMisDatosCasoUso } from '../../aplicacion/casos-uso/actualizar-mis-datos.caso-uso.js';
+import { MisDatosDto } from './dto/mis-datos.dto.js';
 import {
   BadRequestException,
   Body,
@@ -82,6 +84,8 @@ export class UsuariosController {
     private readonly cambiarEstadoUsuario: CambiarEstadoUsuarioCasoUso,
     @Inject(EliminarCuentaCasoUso)
     private readonly eliminarCuenta: EliminarCuentaCasoUso,
+    @Inject(ActualizarMisDatosCasoUso)
+    private readonly actualizarMisDatos: ActualizarMisDatosCasoUso,
   ) {}
 
   /**
@@ -100,6 +104,7 @@ export class UsuariosController {
       correo: cuerpo.correo,
       telefono: cuerpo.telefono,
       clave: cuerpo.clave,
+      fechaNacimiento: cuerpo.fechaNacimiento,
       aceptaPrivacidad: cuerpo.aceptaPrivacidad,
       versionPrivacidad: cuerpo.versionPrivacidad,
     });
@@ -137,6 +142,26 @@ export class UsuariosController {
   ): Promise<RespuestaUsuario> {
     return aRespuestaUsuario(
       await this.consultarUsuarioActual.ejecutar(actor.id),
+    );
+  }
+
+  /**
+   * PATCH /api/v1/usuarios/yo — solo el Cliente (D-71, contrato
+   * perfil-cliente). Propiedad: edita solo al usuario del token; nombre y
+   * celular, nunca el correo ni la fecha de nacimiento.
+   */
+  @Patch('yo')
+  @Roles('CLIENTE')
+  async actualizarYo(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Body() cuerpo: MisDatosDto,
+  ): Promise<RespuestaUsuario> {
+    return aRespuestaUsuario(
+      await this.actualizarMisDatos.ejecutar({
+        idUsuario: actor.id,
+        nombre: cuerpo.nombre,
+        telefono: cuerpo.telefono,
+      }),
     );
   }
 

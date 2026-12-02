@@ -100,6 +100,7 @@ import { PrivacidadController } from './presentacion/http/privacidad.controller.
 import { UsuariosController } from './presentacion/http/usuarios.controller.js';
 import { TiendaController } from './presentacion/http/tienda.controller.js';
 import { EliminadorCuenta } from './aplicacion/eliminador-cuenta.js';
+import { ActualizarMisDatosCasoUso } from './aplicacion/casos-uso/actualizar-mis-datos.caso-uso.js';
 import { PurgarDatosVencidosCasoUso } from './aplicacion/casos-uso/purgar-datos-vencidos.caso-uso.js';
 import { PurgaDiaria } from './presentacion/programacion/purga-diaria.js';
 import { ComprobarAccesoCasoUso } from './aplicacion/casos-uso/comprobar-acceso.caso-uso.js';
@@ -186,13 +187,25 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         CODIGO_RECUPERACION_REPOSITORIO,
         MANTENIMIENTO_BITACORA,
         RELOJ,
+        USUARIO_REPOSITORIO,
+        EliminadorCuenta,
       ],
       useFactory: (
         sesiones: SesionRepositorio,
         codigos: CodigoRecuperacionRepositorio,
         bitacora: MantenimientoBitacora,
         reloj: Reloj,
-      ) => new PurgarDatosVencidosCasoUso(sesiones, codigos, bitacora, reloj),
+        usuarios: UsuarioRepositorio,
+        eliminador: EliminadorCuenta,
+      ) =>
+        new PurgarDatosVencidosCasoUso(
+          sesiones,
+          codigos,
+          bitacora,
+          reloj,
+          usuarios,
+          eliminador,
+        ),
     },
     PurgaDiaria,
     // D-66: lo usa el guard global de autenticación en cada solicitud.
@@ -681,6 +694,18 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
           auditoria,
           bitacora,
         ),
+    },
+    // D-71: el Cliente edita su nombre y su celular.
+    {
+      provide: ActualizarMisDatosCasoUso,
+      inject: [USUARIO_REPOSITORIO, RELOJ, UNIDAD_DE_TRABAJO, SERVICIO_AUDITORIA],
+      useFactory: (
+        usuarios: UsuarioRepositorio,
+        reloj: Reloj,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) =>
+        new ActualizarMisDatosCasoUso(usuarios, reloj, unidadTrabajo, auditoria),
     },
     {
       provide: EliminarCuentaCasoUso,

@@ -1,5 +1,6 @@
 import { ReglaNegocioError } from '../../../compartido/dominio/errores.js';
 import type { Correo } from './correo.js';
+import type { FechaNacimiento } from './fecha-nacimiento.js';
 import type { NombreUsuario } from './nombre-usuario.js';
 import type { Rol } from './rol.js';
 import type { Telefono } from './telefono.js';
@@ -24,9 +25,20 @@ export interface PropiedadesUsuario {
    * Una cuenta eliminada está anonimizada y siempre inactiva.
    */
   eliminadoEn: Date | null;
+  /** D-72: obligatoria en el registro; `null` en cuentas anteriores y en el Vendedor. */
+  fechaNacimiento: FechaNacimiento | null;
+  /**
+   * D-73: límite para verificar el correo; pasado este momento la cuenta se
+   * elimina. `null` si ya está verificado o si es el Vendedor.
+   */
+  limiteVerificacionCorreo: Date | null;
   creadoEn: Date;
   actualizadoEn: Date;
 }
+
+/** D-73: días que tiene un Cliente para verificar su correo. */
+export const DIAS_PARA_VERIFICAR_CORREO = 30;
+const MILISEGUNDOS_POR_DIA = 24 * 60 * 60 * 1000;
 
 /**
  * Propiedades para reconstituir un usuario guardado. `eliminadoEn` es
@@ -34,8 +46,12 @@ export interface PropiedadesUsuario {
  */
 export type PropiedadesReconstituirUsuario = Omit<
   PropiedadesUsuario,
-  'eliminadoEn'
-> & { eliminadoEn?: Date | null };
+  'eliminadoEn' | 'fechaNacimiento' | 'limiteVerificacionCorreo'
+> & {
+  eliminadoEn?: Date | null;
+  fechaNacimiento?: FechaNacimiento | null;
+  limiteVerificacionCorreo?: Date | null;
+};
 
 interface DatosNuevoUsuario {
   id: string;
@@ -48,6 +64,8 @@ interface DatosNuevoUsuario {
 
 export interface DatosNuevoCliente extends DatosNuevoUsuario {
   versionPrivacidad: string;
+  /** D-72: el registro la exige; opcional aquí para los datos de prueba. */
+  fechaNacimiento?: FechaNacimiento | null;
 }
 
 export type DatosNuevoVendedor = DatosNuevoUsuario;
@@ -64,6 +82,10 @@ export interface UsuarioPublico {
   privacidadAceptadaEn: Date | null;
   versionPrivacidad: string | null;
   correoVerificadoEn: Date | null;
+  /** D-72: `AAAA-MM-DD` o `null`. */
+  fechaNacimiento: string | null;
+  /** D-73: hasta cuándo puede verificar el correo; `null` si no aplica. */
+  verificarCorreoAntesDe: Date | null;
   creadoEn: Date;
 }
 
@@ -113,6 +135,11 @@ export class Usuario {
       versionPrivacidad: datos.versionPrivacidad,
       correoVerificadoEn: null,
       eliminadoEn: null,
+      fechaNacimiento: datos.fechaNacimiento ?? null,
+      limiteVerificacionCorreo: new Date(
+        datos.ahora.getTime() +
+          DIAS_PARA_VERIFICAR_CORREO * MILISEGUNDOS_POR_DIA,
+      ),
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
@@ -135,6 +162,8 @@ export class Usuario {
       versionPrivacidad: null,
       correoVerificadoEn: null,
       eliminadoEn: null,
+      fechaNacimiento: null,
+      limiteVerificacionCorreo: null,
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
@@ -145,6 +174,8 @@ export class Usuario {
     return new Usuario({
       ...propiedades,
       eliminadoEn: propiedades.eliminadoEn ?? null,
+      fechaNacimiento: propiedades.fechaNacimiento ?? null,
+      limiteVerificacionCorreo: propiedades.limiteVerificacionCorreo ?? null,
     });
   }
 
@@ -192,6 +223,29 @@ export class Usuario {
     return this.#propiedades.eliminadoEn;
   }
 
+  get fechaNacimiento(): FechaNacimiento | null {
+    return this.#propiedades.fechaNacimiento;
+  }
+
+  get limiteVerificacionCorreo(): Date | null {
+    return this.#propiedades.limiteVerificacionCorreo;
+  }
+
+  /**
+   * D-73: `true` si es un Cliente vigente que no verificó su correo y ya pasó
+   * su límite: la purga diaria lo elimina.
+   */
+  verificacionVencidaEn(ahora: Date): boolean {
+    const limite = this.#propiedades.limiteVerificacionCorreo;
+    return (
+      this.esCliente() &&
+      !this.estaEliminada() &&
+      !this.tieneCorreoVerificado() &&
+      limite !== null &&
+      limite.getTime() <= ahora.getTime()
+    );
+  }
+
   get creadoEn(): Date {
     return this.#propiedades.creadoEn;
   }
@@ -230,6 +284,10 @@ export class Usuario {
       privacidadAceptadaEn: this.privacidadAceptadaEn,
       versionPrivacidad: this.versionPrivacidad,
       correoVerificadoEn: this.correoVerificadoEn,
+      fechaNacimiento: this.fechaNacimiento?.valor ?? null,
+      verificarCorreoAntesDe: this.tieneCorreoVerificado()
+        ? null
+        : this.limiteVerificacionCorreo,
       creadoEn: this.creadoEn,
     };
   }
