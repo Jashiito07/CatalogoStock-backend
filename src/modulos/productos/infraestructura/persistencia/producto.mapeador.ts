@@ -15,6 +15,7 @@ export const ProductoMapeador = {
       precio: Dinero.desdeTexto(fila.precio),
       descripcion: fila.descripcion,
       disponibilidad: fila.disponibilidad,
+      disponibilidadAutomatica: fila.disponibilidadAutomatica,
       creadoEn: fila.fechaCreacion,
       actualizadoEn: fila.fechaActualizacion,
     });
@@ -32,6 +33,7 @@ export const ProductoMapeador = {
     fila.descripcion = producto.descripcion;
     fila.descripcionBusqueda = producto.descripcionBusqueda;
     fila.disponibilidad = producto.disponibilidad;
+    fila.disponibilidadAutomatica = producto.disponibilidadAutomatica;
     fila.eliminadoEn = null;
     fila.fechaCreacion = producto.creadoEn;
     fila.fechaActualizacion = producto.actualizadoEn;

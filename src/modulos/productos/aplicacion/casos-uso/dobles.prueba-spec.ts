@@ -99,6 +99,11 @@ export class ProductoRepositorioEnMemoria implements ProductoRepositorio {
     return this.buscarPorId(id);
   }
 
+  async listarTodos(filtro: FiltroProductos): Promise<Producto[]> {
+    const pagina = await this.listar(filtro, { pagina: 1, tamanio: 100_000 });
+    return [...pagina.elementos];
+  }
+
   listar(
     filtro: FiltroProductos,
     paginacion: Paginacion,

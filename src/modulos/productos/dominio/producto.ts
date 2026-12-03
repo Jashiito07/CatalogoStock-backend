@@ -1,5 +1,6 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
+import { DisponibilidadAutomaticaError } from './errores-producto.js';
 import { claveDeBusqueda } from './busqueda.js';
 import {
   DISPONIBILIDAD_POR_DEFECTO,
@@ -47,6 +48,11 @@ export interface ProductoPublico {
   precio: Dinero;
   descripcion: string;
   disponibilidad: Disponibilidad;
+  /**
+   * `true` desde que el inventario registró su stock (D-74): la disponibilidad
+   * se calcula con el stock y ya no se cambia a mano.
+   */
+  disponibilidadAutomatica: boolean;
   creadoEn: Date;
   actualizadoEn: Date;
 }
@@ -60,6 +66,7 @@ export interface DatosProducto {
   precio: Dinero;
   descripcion: string;
   disponibilidad: Disponibilidad;
+  disponibilidadAutomatica: boolean;
   creadoEn: Date;
   actualizadoEn: Date;
 }
@@ -91,12 +98,7 @@ export interface CambiosProducto {
 }
 
 export type CampoProducto =
-  | 'nombre'
-  | 'codigo'
-  | 'marcaId'
-  | 'precio'
-  | 'descripcion'
-  | 'disponibilidad';
+  'nombre' | 'codigo' | 'marcaId' | 'precio' | 'descripcion' | 'disponibilidad';
 
 /** Código de catálogo: de 1 a 20 letras o dígitos tras recortar espacios (D-57). */
 export function validarCodigo(entrada: unknown): string {
@@ -185,6 +187,8 @@ export class Producto {
         datos.disponibilidad === undefined
           ? DISPONIBILIDAD_POR_DEFECTO
           : validarDisponibilidad(datos.disponibilidad),
+      // Un producto nuevo no tiene stock registrado (D-74).
+      disponibilidadAutomatica: false,
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
@@ -217,6 +221,9 @@ export class Producto {
   }
   get disponibilidad(): Disponibilidad {
     return this.datos.disponibilidad;
+  }
+  get disponibilidadAutomatica(): boolean {
+    return this.datos.disponibilidadAutomatica;
   }
   get creadoEn(): Date {
     return this.datos.creadoEn;
@@ -291,6 +298,11 @@ export class Producto {
     if (cambios.disponibilidad !== undefined) {
       const disponibilidad = validarDisponibilidad(cambios.disponibilidad);
       if (disponibilidad !== this.datos.disponibilidad) {
+        // D-74: con stock registrado la disponibilidad la decide el inventario.
+        // Reenviar la misma (el formulario completo del panel) sí se admite.
+        if (this.datos.disponibilidadAutomatica) {
+          throw new DisponibilidadAutomaticaError();
+        }
         siguiente.disponibilidad = disponibilidad;
         campos.push('disponibilidad');
       }
@@ -301,6 +313,31 @@ export class Producto {
     }
     siguiente.actualizadoEn = ahora;
     return { producto: new Producto(siguiente), campos, precioAnterior };
+  }
+
+  /**
+   * Disponibilidad calculada por el inventario (D-47, D-74): la fija y marca el
+   * producto como automático. `cambio` es `false` si ya estaba así.
+   */
+  conDisponibilidadAutomatica(
+    disponibilidad: Disponibilidad,
+    ahora: Date,
+  ): { producto: Producto; cambio: boolean } {
+    if (
+      this.datos.disponibilidadAutomatica &&
+      this.datos.disponibilidad === disponibilidad
+    ) {
+      return { producto: this, cambio: false };
+    }
+    return {
+      producto: new Producto({
+        ...this.datos,
+        disponibilidad: validarDisponibilidad(disponibilidad),
+        disponibilidadAutomatica: true,
+        actualizadoEn: ahora,
+      }),
+      cambio: true,
+    };
   }
 
   /** `true` si el producto es de ese Vendedor (D-60). */
@@ -318,6 +355,7 @@ export class Producto {
       precio: this.precio,
       descripcion: this.descripcion,
       disponibilidad: this.disponibilidad,
+      disponibilidadAutomatica: this.disponibilidadAutomatica,
       creadoEn: this.creadoEn,
       actualizadoEn: this.actualizadoEn,
     };

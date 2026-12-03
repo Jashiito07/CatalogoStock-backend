@@ -36,6 +36,13 @@ export interface ProductoRepositorio {
     paginacion: Paginacion,
   ): Promise<Pagina<Producto>>;
 
+  /**
+   * Todos los productos que cumplen el filtro, sin paginar, en el mismo orden
+   * que `listar`. Lo usa el inventario (F3), que cruza cada producto con su
+   * existencia; un Vendedor tiene a lo sumo unos cientos de productos.
+   */
+  listarTodos(filtro: FiltroProductos): Promise<Producto[]>;
+
   /** Falla con `CodigoDuplicadoError` si el código ya existe en la marca (D-57). */
   crear(producto: Producto): Promise<void>;
 

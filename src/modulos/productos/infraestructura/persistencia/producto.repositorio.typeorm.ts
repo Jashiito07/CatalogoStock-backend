@@ -81,6 +81,18 @@ export class ProductoRepositorioTypeorm implements ProductoRepositorio {
     };
   }
 
+  async listarTodos(filtro: FiltroProductos): Promise<Producto[]> {
+    const consulta = this.filas
+      .createQueryBuilder('producto')
+      .where('producto.eliminadoEn IS NULL');
+    this.aplicarFiltro(consulta, filtro);
+    const filas = await consulta
+      .orderBy('producto.nombreBusqueda', 'ASC')
+      .addOrderBy('producto.id', 'ASC')
+      .getMany();
+    return filas.map((fila) => ProductoMapeador.aDominio(fila));
+  }
+
   private aplicarFiltro(
     consulta: SelectQueryBuilder<ProductoOrmEntity>,
     filtro: FiltroProductos,
@@ -132,6 +144,7 @@ export class ProductoRepositorioTypeorm implements ProductoRepositorio {
           descripcion: fila.descripcion,
           descripcionBusqueda: fila.descripcionBusqueda,
           disponibilidad: fila.disponibilidad,
+          disponibilidadAutomatica: fila.disponibilidadAutomatica,
           fechaActualizacion: fila.fechaActualizacion,
         },
       );

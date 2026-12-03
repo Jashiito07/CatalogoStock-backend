@@ -47,6 +47,7 @@ function producto(id: string): Producto {
     precio: Dinero.desdeTexto('10.00'),
     descripcion: '',
     disponibilidad: 'DISPONIBLE',
+    disponibilidadAutomatica: false,
     creadoEn: INICIO,
     actualizadoEn: INICIO,
   });

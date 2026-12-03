@@ -196,6 +196,7 @@ describe('Subfase 2.3 (e2e): productos (RF-PRO-01 a RF-PRO-05)', () => {
         precio: '12.50',
         descripcion: 'Crema facial de uso diario.',
         disponibilidad: 'DISPONIBLE',
+        disponibilidadAutomatica: false,
         imagenes: [],
         creadoEn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
         actualizadoEn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
