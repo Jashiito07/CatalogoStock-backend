@@ -74,8 +74,68 @@ describe('RF-PRO-01 / RF-PRO-05: Producto', () => {
       precio: Dinero.desdeTexto('12.50'),
       descripcion: '',
       disponibilidad: 'DISPONIBLE',
+      disponibilidadAutomatica: false,
       creadoEn: AHORA,
       actualizadoEn: AHORA,
+    });
+  });
+
+  describe('D-74: disponibilidad automática', () => {
+    it('el inventario fija la disponibilidad y marca el producto como automático', () => {
+      const { producto, cambio } = crear().conDisponibilidadAutomatica(
+        'AGOTADO',
+        DESPUES,
+      );
+      expect(cambio).toBe(true);
+      expect(producto.disponibilidad).toBe('AGOTADO');
+      expect(producto.disponibilidadAutomatica).toBe(true);
+      expect(producto.actualizadoEn).toEqual(DESPUES);
+    });
+
+    it('sin cambio si ya era automático con la misma disponibilidad', () => {
+      const automatico = crear().conDisponibilidadAutomatica(
+        'DISPONIBLE',
+        DESPUES,
+      ).producto;
+      const { producto, cambio } = automatico.conDisponibilidadAutomatica(
+        'DISPONIBLE',
+        new Date('2026-11-12T00:00:00.000Z'),
+      );
+      expect(cambio).toBe(false);
+      expect(producto).toBe(automatico);
+    });
+
+    it('un producto sin stock registrado se sigue cambiando a mano (F2)', () => {
+      const { campos, producto } = crear().aplicar(
+        { disponibilidad: 'AGOTADO' },
+        DESPUES,
+      );
+      expect(campos).toEqual(['disponibilidad']);
+      expect(producto.disponibilidad).toBe('AGOTADO');
+    });
+
+    it('con stock registrado, cambiar la disponibilidad a mano → 409 DISPONIBILIDAD_AUTOMATICA', () => {
+      const automatico = crear().conDisponibilidadAutomatica(
+        'DISPONIBLE',
+        DESPUES,
+      ).producto;
+      expect(() =>
+        automatico.aplicar({ disponibilidad: 'AGOTADO' }, DESPUES),
+      ).toThrowError(
+        expect.objectContaining({ codigo: 'DISPONIBILIDAD_AUTOMATICA' }),
+      );
+    });
+
+    it('con stock registrado, reenviar la misma disponibilidad junto a otros cambios sí se admite', () => {
+      const automatico = crear().conDisponibilidadAutomatica(
+        'DISPONIBLE',
+        DESPUES,
+      ).producto;
+      const { campos } = automatico.aplicar(
+        { disponibilidad: 'DISPONIBLE', precio: '15.00' },
+        DESPUES,
+      );
+      expect(campos).toEqual(['precio']);
     });
   });
 
@@ -107,7 +167,10 @@ describe('RF-PRO-01 / RF-PRO-05: Producto', () => {
     it('aplicar cambia el código y lo informa en los campos; el mismo código no cuenta', () => {
       const original = crear({ codigo: '43873' });
       expect(original.aplicar({ codigo: '43873' }, DESPUES).campos).toEqual([]);
-      const { producto, campos } = original.aplicar({ codigo: '5054' }, DESPUES);
+      const { producto, campos } = original.aplicar(
+        { codigo: '5054' },
+        DESPUES,
+      );
       expect(campos).toEqual(['codigo']);
       expect(producto.codigo).toBe('5054');
       expect(original.codigo).toBe('43873');

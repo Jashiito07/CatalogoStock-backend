@@ -1,3 +1,4 @@
+import type { Disponibilidad } from '../dominio/disponibilidad.js';
 import type { ProductoPublico } from '../dominio/producto.js';
 import type {
   CrearProductoCasoUso,
@@ -31,5 +32,62 @@ export class ProductosServicio {
   async crear(datos: DatosCrearProducto): Promise<ProductoPublico> {
     const vista = await this.crearProducto.ejecutar(datos);
     return vista.producto;
+  }
+
+  /**
+   * El producto no eliminado **del Vendedor**, con su fila bloqueada hasta el
+   * fin de la transacción en curso; `null` si no existe o es de otro Vendedor
+   * (D-60). El inventario lo usa para serializar los ajustes del mismo
+   * producto (F3). Debe llamarse dentro de una unidad de trabajo.
+   */
+  async bloquearDelVendedor(
+    id: string,
+    idVendedor: string,
+  ): Promise<ProductoPublico | null> {
+    const producto = await this.productos.bloquearPorId(id);
+    return producto === null || !producto.perteneceA(idVendedor)
+      ? null
+      : producto.aPublico();
+  }
+
+  /**
+   * Todos los productos no eliminados del Vendedor, ordenados por nombre (F3).
+   * `clave` es la de `validarBusqueda` (nombre, descripción o código).
+   */
+  async listarDelVendedor(
+    idVendedor: string,
+    filtro: { marcaId?: string; clave?: string } = {},
+  ): Promise<ProductoPublico[]> {
+    const productos = await this.productos.listarTodos({
+      idVendedor,
+      marcaIds: filtro.marcaId === undefined ? undefined : [filtro.marcaId],
+      clave: filtro.clave,
+    });
+    return productos.map((producto) => producto.aPublico());
+  }
+
+  /**
+   * Fija la disponibilidad calculada por el inventario y marca el producto
+   * como automático (D-47, D-74). No registra `PRODUCTO_ACTUALIZADO`: el
+   * inventario registra `INVENTARIO_AJUSTADO` en la misma transacción.
+   * `null` si el producto ya no existe.
+   */
+  async fijarDisponibilidadAutomatica(
+    id: string,
+    disponibilidad: Disponibilidad,
+    ahora: Date,
+  ): Promise<ProductoPublico | null> {
+    const actual = await this.productos.buscarPorId(id);
+    if (actual === null) {
+      return null;
+    }
+    const { producto, cambio } = actual.conDisponibilidadAutomatica(
+      disponibilidad,
+      ahora,
+    );
+    if (cambio && !(await this.productos.guardar(producto))) {
+      return null;
+    }
+    return producto.aPublico();
   }
 }

@@ -28,6 +28,9 @@ import {
  * - `id_vendedor` (D-60, migración AgregarIdVendedorProductosEImportaciones):
  *   Vendedor dueño del producto; clave foránea a `usuarios` por nombre de tabla.
  *   Nunca se expone en la API.
+ * - `disponibilidad_automatica` (D-74, migración CrearTablasInventario): `true`
+ *   desde que el inventario registró el stock; la disponibilidad ya no se
+ *   cambia a mano.
  */
 @Entity('productos')
 @ForeignKey('marcas', ['idMarca'], ['id'], { name: 'fk_productos_marca' })
@@ -43,7 +46,10 @@ import {
   where: '"eliminado_en" IS NULL AND "codigo" IS NOT NULL',
 })
 @Check('ck_productos_precio', 'precio > 0')
-@Check('ck_productos_codigo', `codigo IS NULL OR codigo ~ '^[A-Za-z0-9]{1,20}$'`)
+@Check(
+  'ck_productos_codigo',
+  `codigo IS NULL OR codigo ~ '^[A-Za-z0-9]{1,20}$'`,
+)
 export class ProductoOrmEntity {
   /** El id lo genera la aplicación; la columna conserva el valor por defecto. */
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'pk_productos' })
@@ -85,6 +91,13 @@ export class ProductoOrmEntity {
     default: 'DISPONIBLE',
   })
   disponibilidad: Disponibilidad;
+
+  @Column({
+    name: 'disponibilidad_automatica',
+    type: 'boolean',
+    default: false,
+  })
+  disponibilidadAutomatica: boolean;
 
   @Column({ name: 'eliminado_en', type: 'timestamptz', nullable: true })
   eliminadoEn: Date | null;

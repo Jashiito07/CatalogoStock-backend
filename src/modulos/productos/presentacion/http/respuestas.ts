@@ -50,6 +50,8 @@ export interface RespuestaProducto {
   precio: string;
   descripcion: string;
   disponibilidad: string;
+  /** `true` si la calcula el inventario (D-74): el panel no deja cambiarla. */
+  disponibilidadAutomatica: boolean;
   imagenes: RespuestaImagen[];
   creadoEn: string;
   actualizadoEn: string;
@@ -82,6 +84,7 @@ export function aRespuestaProducto(
     precio: producto.precio.aTexto(),
     descripcion: producto.descripcion,
     disponibilidad: producto.disponibilidad,
+    disponibilidadAutomatica: producto.disponibilidadAutomatica,
     imagenes,
     creadoEn: producto.creadoEn.toISOString(),
     actualizadoEn: producto.actualizadoEn.toISOString(),

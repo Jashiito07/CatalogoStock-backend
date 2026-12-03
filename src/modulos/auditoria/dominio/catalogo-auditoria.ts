@@ -59,6 +59,11 @@ export const ACCIONES_AUDITORIA = [
   // eliminar el PDF de una campaña. Migración RetirarImportacionYCrearCatalogos.
   'CATALOGO_PUBLICADO',
   'CATALOGO_ELIMINADO',
+  // Inventario (contrato de inventario, D-77): ajuste de stock
+  // (`{ cantidadAnterior, cantidadNueva, motivo, disponibilidad }`) o
+  // reposición (`{ pendienteReposicion, fechaReposicion, disponibilidad }`).
+  // Migración CrearTablasInventario.
+  'INVENTARIO_AJUSTADO',
   // F6/F7: su `detalle` se define en esas fases (CA-03).
   'PAGO_VERIFICADO',
   'PEDIDO_ESTADO_CAMBIADO',
@@ -120,6 +125,7 @@ export const ENTIDAD_DE_LA_ACCION: Readonly<
   USUARIO_ACTUALIZADO: 'USUARIO',
   CATALOGO_PUBLICADO: 'CATALOGO',
   CATALOGO_ELIMINADO: 'CATALOGO',
+  INVENTARIO_AJUSTADO: 'PRODUCTO',
   PAGO_VERIFICADO: 'PAGO',
   PEDIDO_ESTADO_CAMBIADO: 'PEDIDO',
 };

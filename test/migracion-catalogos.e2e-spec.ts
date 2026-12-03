@@ -1,3 +1,4 @@
+import { ACCIONES_AUDITORIA } from '../src/modulos/auditoria/index.js';
 import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 import { revertirHasta } from './preparacion/migraciones.js';
 
@@ -70,7 +71,14 @@ describe('Migración de los catálogos en PDF (e2e): retiro de la importación, 
     contexto.fuente.query(
       `INSERT INTO catalogos (id, id_vendedor, marca_id, nombre, ruta_archivo, tamanio_bytes, estado, archivado_en)
        VALUES ($1, $2, $3, 'Campaña', $4, 10, $5, $6)`,
-      [id, VENDEDOR, MARCA, ruta, estado, estado === 'ARCHIVADO' ? new Date() : null],
+      [
+        id,
+        VENDEDOR,
+        MARCA,
+        ruta,
+        estado,
+        estado === 'ARCHIVADO' ? new Date() : null,
+      ],
     );
 
   beforeAll(async () => {
@@ -86,7 +94,11 @@ describe('Migración de los catálogos en PDF (e2e): retiro de la importación, 
     expect(await tablas()).toContain('catalogos');
     expect(await tablas()).not.toContain('importaciones_producto');
     expect(await tablas()).not.toContain('borradores_producto');
-    for (const tipo of ['estado_borrador', 'disponibilidad_borrador', 'estado_importacion']) {
+    for (const tipo of [
+      'estado_borrador',
+      'disponibilidad_borrador',
+      'estado_importacion',
+    ]) {
       expect(await tipos()).not.toContain(tipo);
     }
     expect(await valores('estado_catalogo')).toEqual(['VIGENTE', 'ARCHIVADO']);
@@ -101,10 +113,9 @@ describe('Migración de los catálogos en PDF (e2e): retiro de la importación, 
         'IMPORTACION_ELIMINADA',
       ]),
     );
-    // El orden de los tipos coincide con el catálogo del código.
-    expect(acciones.indexOf('CATALOGO_ELIMINADO')).toBe(
-      acciones.indexOf('PAGO_VERIFICADO') - 1,
-    );
+    // El orden de los tipos coincide con el catálogo del código (las
+    // migraciones posteriores insertan sus acciones en su lugar).
+    expect(acciones).toEqual([...ACCIONES_AUDITORIA]);
     expect(await valores('entidad_auditoria')).toEqual(
       expect.arrayContaining(['IMPORTACION', 'CATALOGO']),
     );
@@ -142,7 +153,9 @@ describe('Migración de los catálogos en PDF (e2e): retiro de la importación, 
 
     expect(await tablas()).not.toContain('catalogos');
     expect(await tipos()).not.toContain('estado_catalogo');
-    expect(await valores('accion_auditoria')).not.toContain('CATALOGO_PUBLICADO');
+    expect(await valores('accion_auditoria')).not.toContain(
+      'CATALOGO_PUBLICADO',
+    );
     expect(await valores('entidad_auditoria')).not.toContain('CATALOGO');
     expect(await valores('entidad_auditoria')).toContain('IMPORTACION');
     expect(await columnas('importaciones_producto')).toEqual([

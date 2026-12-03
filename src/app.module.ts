@@ -8,6 +8,7 @@ import { validarVariablesEntorno } from './configuracion/variables-entorno.js';
 // evitar un ciclo de importaciones con `usuarios` (ver ese archivo).
 import { ConsultaBitacoraModule } from './modulos/auditoria/consulta-bitacora.module.js';
 import { CatalogosModule } from './modulos/catalogos/index.js';
+import { InventarioModule } from './modulos/inventario/index.js';
 import { MarcasModule } from './modulos/marcas/index.js';
 import { PoliticasModule } from './modulos/politicas/index.js';
 import { ProductosModule } from './modulos/productos/index.js';
@@ -35,6 +36,7 @@ import { UsuariosModule } from './modulos/usuarios/index.js';
     ProductosModule,
     // D-65: catálogos en PDF por campaña (RF-CAT-01); el PDF no se analiza.
     CatalogosModule,
+    InventarioModule,
   ],
 })
 export class AppModule {}
