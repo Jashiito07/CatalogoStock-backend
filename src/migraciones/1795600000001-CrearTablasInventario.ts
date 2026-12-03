@@ -37,7 +37,7 @@ export class CrearTablasInventario1795600000001 implements MigrationInterface {
 
     await queryRunner.query(
       `CREATE TABLE "movimientos_inventario" (
-        "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
         "id_producto" uuid NOT NULL,
         "cantidad_anterior" integer,
         "cantidad_nueva" integer NOT NULL,
