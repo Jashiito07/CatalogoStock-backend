@@ -29,14 +29,16 @@ export const CONTENT_TYPE_POR_TIPO: Readonly<Record<TipoImagen, string>> = {
 export const CARPETA_IMAGENES = 'productos';
 
 /**
- * DEC-06: toda imagen subida se vuelve a codificar en JPEG (así se quitan los
- * metadatos EXIF, incluido el GPS del celular) en dos tamaños.
+ * DEC-06 / D-82: toda imagen subida se vuelve a codificar (así se quitan los
+ * metadatos EXIF, incluido el GPS del celular) en dos tamaños, en **WebP**: pesa
+ * menos que JPEG y la app gasta menos datos y espacio sin conexión. Las imágenes
+ * guardadas antes en JPEG conservan su tipo `jpg` y se siguen sirviendo.
  */
-export const TIPO_IMAGEN_GUARDADA: TipoImagen = 'jpg';
-/** Lado mayor (px) y calidad JPEG de la imagen de detalle. */
+export const TIPO_IMAGEN_GUARDADA: TipoImagen = 'webp';
+/** Lado mayor (px) y calidad (0 a 100) de la imagen de detalle. */
 export const LADO_DETALLE = 800;
 export const CALIDAD_DETALLE = 82;
-/** Lado mayor (px) y calidad JPEG de la miniatura de las listas. */
+/** Lado mayor (px) y calidad (0 a 100) de la miniatura de las listas. */
 export const LADO_MINIATURA = 320;
 export const CALIDAD_MINIATURA = 78;
 

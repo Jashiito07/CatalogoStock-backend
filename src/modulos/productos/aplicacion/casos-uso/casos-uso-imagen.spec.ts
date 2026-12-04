@@ -101,15 +101,15 @@ describe('Casos de uso de imágenes de productos (RF-PRO-01, D-46)', () => {
     agregar.ejecutar({ idVendedor: ID_VENDEDOR, idProducto, contenido });
 
   describe('agregar', () => {
-    it('la primera imagen es la principal; las siguientes siguen en orden; todas se guardan en JPEG (DEC-06)', async () => {
+    it('la primera imagen es la principal; las siguientes siguen en orden; todas se guardan en WebP (DEC-06, D-82)', async () => {
       const a = await subir(JPG());
       const b = await subir(PNG());
 
       expect(a).toMatchObject({ orden: 0, principal: true });
-      expect(a.nombreArchivo.endsWith('.jpg')).toBe(true);
+      expect(a.nombreArchivo.endsWith('.webp')).toBe(true);
       expect(b).toMatchObject({ orden: 1, principal: false });
-      expect(b.nombreArchivo.endsWith('.jpg')).toBe(true);
-      expect(b.nombreMiniatura).toBe(b.nombreArchivo.replace('.jpg', '-m.jpg'));
+      expect(b.nombreArchivo.endsWith('.webp')).toBe(true);
+      expect(b.nombreMiniatura).toBe(b.nombreArchivo.replace('.webp', '-m.webp'));
     });
 
     it('guarda el detalle y la miniatura procesados (nunca el original) y registra IMAGEN_AGREGADA en la misma transacción', async () => {
@@ -125,7 +125,7 @@ describe('Casos de uso de imágenes de productos (RF-PRO-01, D-46)', () => {
       );
       const [guardada] = imagenes.imagenes;
       expect(guardada).toMatchObject({
-        tipo: 'jpg',
+        tipo: 'webp',
         ancho: 800,
         alto: 600,
         conMiniatura: true,
@@ -268,7 +268,7 @@ describe('Casos de uso de imágenes de productos (RF-PRO-01, D-46)', () => {
     });
 
     it('si falla la escritura de la miniatura, también se borra el detalle ya escrito', async () => {
-      almacen.fallarSi = (nombre) => nombre.endsWith('-m.jpg');
+      almacen.fallarSi = (nombre) => nombre.endsWith('-m.webp');
       await expect(subir()).rejects.toThrow('no se pudo guardar');
       expect(almacen.archivos.size).toBe(0);
     });
@@ -407,10 +407,10 @@ describe('Casos de uso de imágenes de productos (RF-PRO-01, D-46)', () => {
       const a = await subir(JPG());
 
       const archivo = await servir.ejecutar(a.nombreArchivo);
-      expect(archivo.tipo).toBe('jpg');
+      expect(archivo.tipo).toBe('webp');
       expect(archivo.contenido).toEqual(texto('detalle-1'));
       expect(await servir.ejecutar(a.nombreMiniatura)).toEqual({
-        tipo: 'jpg',
+        tipo: 'webp',
         contenido: texto('miniatura-1'),
       });
 

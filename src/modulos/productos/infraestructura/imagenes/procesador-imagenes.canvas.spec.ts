@@ -61,8 +61,10 @@ async function pixel(contenido: Uint8Array, x: number, y: number): Promise<numbe
   return Array.from(contexto.getImageData(x, y, 1, 1).data.subarray(0, 3));
 }
 
-const esJpeg = (contenido: Uint8Array) =>
-  contenido[0] === 0xff && contenido[1] === 0xd8 && contenido[2] === 0xff;
+/** Firma de WebP: `RIFF` … `WEBP` (D-82). */
+const esWebp = (contenido: Uint8Array) =>
+  Buffer.from(contenido.subarray(0, 4)).toString('latin1') === 'RIFF' &&
+  Buffer.from(contenido.subarray(8, 12)).toString('latin1') === 'WEBP';
 
 const cerca = (real: number[], esperado: number[]) =>
   real.every((valor, i) => Math.abs(valor - esperado[i]) <= 40);
@@ -70,13 +72,13 @@ const cerca = (real: number[], esperado: number[]) =>
 describe('ProcesadorImagenesCanvas (DEC-06)', () => {
   const procesador = new ProcesadorImagenesCanvas();
 
-  it('reduce a 800 px (detalle) y 320 px (miniatura) manteniendo la proporción, en JPEG', async () => {
+  it('reduce a 800 px (detalle) y 320 px (miniatura) manteniendo la proporción, en WebP (D-82)', async () => {
     const resultado = await procesador.procesar(await imagenPrueba(1600, 1200));
 
     expect(resultado.detalle).toMatchObject({ ancho: 800, alto: 600 });
     expect(resultado.miniatura).toMatchObject({ ancho: 320, alto: 240 });
-    expect(esJpeg(resultado.detalle.contenido)).toBe(true);
-    expect(esJpeg(resultado.miniatura.contenido)).toBe(true);
+    expect(esWebp(resultado.detalle.contenido)).toBe(true);
+    expect(esWebp(resultado.miniatura.contenido)).toBe(true);
     const detalle = await loadImage(Buffer.from(resultado.detalle.contenido));
     expect([detalle.width, detalle.height]).toEqual([800, 600]);
     expect(resultado.miniatura.contenido.length).toBeLessThan(
@@ -114,7 +116,7 @@ describe('ProcesadorImagenesCanvas (DEC-06)', () => {
     }
   });
 
-  it('las zonas transparentes de un PNG quedan blancas (JPEG no tiene transparencia)', async () => {
+  it('las zonas transparentes de un PNG quedan blancas (todas las fotos se ven igual en las tarjetas)', async () => {
     const lienzo = createCanvas(100, 100);
     const contexto = lienzo.getContext('2d');
     contexto.fillStyle = '#00FF00';

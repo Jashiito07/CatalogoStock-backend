@@ -12,6 +12,7 @@ import {
   reordenarImagenes,
   TAMANIO_MAXIMO_IMAGEN_BYTES,
   tamanioAjustado,
+  TIPO_IMAGEN_GUARDADA,
   tipoDeNombreDeArchivo,
   validarArchivoImagen,
   validarDimensiones,
@@ -251,7 +252,14 @@ describe('DEC-06: miniatura', () => {
     }
   });
 
-  it('una imagen con miniatura expone sus dos archivos y rutas', () => {
+  it('D-82: las imágenes nuevas se guardan en WebP; los nombres .webp son válidos', () => {
+    expect(TIPO_IMAGEN_GUARDADA).toBe('webp');
+    expect(nombreDeArchivo(ID(3), TIPO_IMAGEN_GUARDADA)).toBe(`${ID(3)}.webp`);
+    expect(nombreDeMiniatura(ID(3), TIPO_IMAGEN_GUARDADA)).toBe(`${ID(3)}-m.webp`);
+    expect(tipoDeNombreDeArchivo(`${ID(3)}-m.webp`)).toBe('webp');
+  });
+
+  it('una imagen guardada antes en JPEG conserva sus archivos .jpg (se sigue sirviendo)', () => {
     const conMiniatura = imagenConMiniatura(1);
     expect(conMiniatura.nombresArchivos).toEqual([`${ID(1)}.jpg`, `${ID(1)}-m.jpg`]);
     expect(conMiniatura.rutaMiniatura).toBe(`productos/${ID(1)}-m.jpg`);

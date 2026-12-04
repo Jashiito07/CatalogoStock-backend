@@ -12,8 +12,8 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * (D-23). Los archivos se escriben en una carpeta TEMPORAL del sistema
  * (`RUTA_ALMACENAMIENTO` de las pruebas), nunca en la de desarrollo. Datos ficticios.
  *
- * DEC-06: cada subida se vuelve a codificar en JPEG (detalle de 800 px y
- * miniatura de 320 px, `<uuid>.jpg` y `<uuid>-m.jpg`), sin metadatos EXIF. Por eso
+ * DEC-06 / D-82: cada subida se vuelve a codificar en WebP (detalle de 800 px y
+ * miniatura de 320 px, `<uuid>.webp` y `<uuid>-m.webp`), sin metadatos EXIF. Por eso
  * las pruebas suben imágenes reales (generadas con `@napi-rs/canvas`).
  */
 
@@ -28,9 +28,9 @@ const ID_INEXISTENTE = '00000000-0000-4000-8000-000000000999';
 const DOS_MB = 2 * 1024 * 1024;
 
 const FORMATO_URL =
-  /^\/api\/v1\/imagenes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+  /^\/api\/v1\/imagenes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
 const FORMATO_URL_MINIATURA =
-  /^\/api\/v1\/imagenes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-m\.jpg$/;
+  /^\/api\/v1\/imagenes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-m\.webp$/;
 
 /** Carpetas de imágenes de las pruebas: siempre dentro de la carpeta temporal. */
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
@@ -276,7 +276,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
   });
 
   describe('POST /productos/{id}/imagenes', () => {
-    it('D-46, DEC-06: JPG, PNG y WebP válidos → 201 con el formato del contrato; todo se guarda en JPEG; la primera es la principal', async () => {
+    it('D-46, DEC-06: JPG, PNG y WebP válidos → 201 con el formato del contrato; todo se guarda en WebP (D-82); la primera es la principal', async () => {
       const id = await crearProducto();
 
       const primera = (
@@ -294,7 +294,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
         orden: 0,
         principal: true,
       });
-      expect(primera.urlMiniatura).toBe(primera.url.replace('.jpg', '-m.jpg'));
+      expect(primera.urlMiniatura).toBe(primera.url.replace('.webp', '-m.webp'));
       expect(segunda).toMatchObject({ orden: 1, principal: false });
       expect(segunda.url).toMatch(FORMATO_URL);
       expect(tercera).toMatchObject({ orden: 2, principal: false });
@@ -309,7 +309,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
       ).body as CuerpoImagen;
 
       expect(await archivosEnDisco()).toEqual(archivosDe(imagen));
-      expect(nombreEnDisco(imagen)).toMatch(/^[0-9a-f-]{36}\.jpg$/);
+      expect(nombreEnDisco(imagen)).toMatch(/^[0-9a-f-]{36}\.webp$/);
       const [fila] = await contexto.fuente.query<
         { ruta_relativa: string; ruta_miniatura: string }[]
       >('SELECT ruta_relativa, ruta_miniatura FROM imagenes_producto');
@@ -321,7 +321,9 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
         join(CARPETA_IMAGENES, nombreEnDisco(imagen)),
       );
       expect(guardado.equals(png())).toBe(false);
-      expect(guardado.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+      // D-82: lo guardado es WebP (`RIFF` … `WEBP`), nunca el PNG original.
+      expect(guardado.subarray(0, 4).toString('latin1')).toBe('RIFF');
+      expect(guardado.subarray(8, 12).toString('latin1')).toBe('WEBP');
     });
 
     it('D-46: un .png que en realidad es texto → 415 TIPO_NO_ADMITIDO; no queda archivo ni fila', async () => {
@@ -698,7 +700,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
 
       const respuesta = await http().get(imagen.url).expect(200);
 
-      expect(respuesta.headers['content-type']).toBe('image/jpeg');
+      expect(respuesta.headers['content-type']).toBe('image/webp');
       expect(respuesta.headers['cache-control']).toBe(
         'public, max-age=31536000, immutable',
       );
@@ -712,9 +714,9 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
         ),
       ).toBe(true);
 
-      // DEC-06: la miniatura se sirve igual (pública, JPEG, caché inmutable).
+      // DEC-06 / D-82: la miniatura se sirve igual (pública, WebP, caché inmutable).
       const miniatura = await http().get(imagen.urlMiniatura).expect(200);
-      expect(miniatura.headers['content-type']).toBe('image/jpeg');
+      expect(miniatura.headers['content-type']).toBe('image/webp');
       expect(miniatura.headers['cache-control']).toBe(
         'public, max-age=31536000, immutable',
       );
@@ -739,7 +741,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
     it('D-46: `../`, nombres inválidos, otras extensiones o un UUID inexistente → 404; la carpeta no se lista', async () => {
       const id = await crearProducto();
       const imagen = await subirOk(id);
-      const uuid = nombreEnDisco(imagen).replace('.jpg', '');
+      const uuid = nombreEnDisco(imagen).replace('.webp', '');
       // Archivo ajeno junto a las imágenes: tampoco debe poder leerse.
       await mkdir(CARPETA_IMAGENES, { recursive: true });
 
@@ -782,7 +784,7 @@ describe('Subfase 2.4 (e2e): imágenes de productos (RF-PRO-01, D-46)', () => {
       const [fila] = await contexto.fuente.query<
         { ancho: number; alto: number; tipo: string; tamanio_bytes: number }[]
       >('SELECT ancho, alto, tipo, tamanio_bytes FROM imagenes_producto');
-      expect(fila).toEqual({ ancho: 800, alto: 600, tipo: 'jpg', tamanio_bytes: detalle.length });
+      expect(fila).toEqual({ ancho: 800, alto: 600, tipo: 'webp', tamanio_bytes: detalle.length });
     });
 
     it('quita el EXIF (GPS incluido) y respeta la orientación de la foto del celular', async () => {
