@@ -10,19 +10,26 @@ import {
   CALIDAD_MINIATURA,
   LADO_DETALLE,
   LADO_MINIATURA,
+  TIPO_IMAGEN_GUARDADA,
   tamanioAjustado,
   validarDimensiones,
 } from '../../dominio/imagen.js';
 
-/** Fondo para las imágenes con transparencia: JPEG no tiene canal alfa. */
+/**
+ * Fondo para las imágenes con transparencia: todas las fotos se ven igual sobre
+ * las tarjetas de la app (las JPEG anteriores tampoco tenían transparencia).
+ */
 const FONDO = '#FFFFFF';
+
+/** Formato de `encode` según el tipo guardado (D-82: WebP). */
+const FORMATO_CODIFICACION = TIPO_IMAGEN_GUARDADA === 'webp' ? 'webp' : 'jpeg';
 
 /**
  * Adaptador de ProcesadorImagenes con `@napi-rs/canvas` (Skia, DEC-04).
  *
  * - `loadImage` aplica la orientación EXIF de la foto (comprobado con la 1.1.1)
- *   y la nueva codificación JPEG no lleva metadatos: así se quitan el GPS y los
- *   datos del teléfono (DEC-06).
+ *   y la nueva codificación (WebP desde D-82) no lleva metadatos: así se quitan
+ *   el GPS y los datos del teléfono (DEC-06).
  * - Como máximo `simultaneos` imágenes se decodifican a la vez: una imagen de
  *   40 MP ocupa unos 160 MB al decodificarse y el servidor puede ser pequeño.
  * - Las dimensiones ya se validaron en la cabecera; aquí se vuelven a validar
@@ -77,7 +84,7 @@ export class ProcesadorImagenesCanvas implements ProcesadorImagenes {
     contexto.imageSmoothingEnabled = true;
     contexto.imageSmoothingQuality = 'high';
     contexto.drawImage(imagen, 0, 0, ancho, alto);
-    const codificada = await lienzo.encode('jpeg', calidad);
+    const codificada = await lienzo.encode(FORMATO_CODIFICACION, calidad);
     return { contenido: new Uint8Array(codificada), ancho, alto };
   }
 
