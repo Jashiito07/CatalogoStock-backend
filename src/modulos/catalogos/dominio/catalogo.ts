@@ -8,9 +8,11 @@ import {
  * Catálogo en PDF de una campaña de una marca (RF-CAT-01, D-65; contrato de
  * catálogos). TypeScript puro: sin NestJS, TypeORM ni acceso a disco.
  *
- * El PDF **no se analiza**: solo se comprueba su tamaño y su firma real. El
- * archivo vive en el almacenamiento de archivos (`catalogos/<uuid>.pdf`) y la
- * ficha en la tabla `catalogos`; el PDF nunca se guarda dentro de la base.
+ * Al publicarlo solo se comprueban su tamaño y su firma real. Después, en
+ * segundo plano, se lee su texto para armar el índice de códigos del pedido por
+ * encargo (D-91): `estadoLectura` dice cómo va. El archivo vive en el
+ * almacenamiento de archivos (`catalogos/<uuid>.pdf`) y la ficha en la tabla
+ * `catalogos`; el PDF nunca se guarda dentro de la base.
  */
 
 /** Tamaño máximo del PDF (60 MB, contrato de catálogos). */
@@ -25,6 +27,14 @@ export const FORMATO_NOMBRE_ARCHIVO_CATALOGO =
 
 export const ESTADOS_CATALOGO = ['VIGENTE', 'ARCHIVADO'] as const;
 export type EstadoCatalogo = (typeof ESTADOS_CATALOGO)[number];
+
+/**
+ * Lectura del PDF para el índice de códigos (D-91): `PENDIENTE` al publicar,
+ * `PROCESANDO` mientras se lee, `LISTA` con el índice guardado y `FALLIDA` si
+ * no se pudo leer o no tenía códigos.
+ */
+export const ESTADOS_LECTURA = ['PENDIENTE', 'PROCESANDO', 'LISTA', 'FALLIDA'] as const;
+export type EstadoLectura = (typeof ESTADOS_LECTURA)[number];
 
 export const LONGITUD_MINIMA_NOMBRE_CATALOGO = 2;
 export const LONGITUD_MAXIMA_NOMBRE_CATALOGO = 80;
@@ -98,6 +108,7 @@ export interface CatalogoPublico {
   marcaId: string;
   tamanioBytes: number;
   estado: EstadoCatalogo;
+  estadoLectura: EstadoLectura;
   creadoEn: Date;
   archivadoEn: Date | null;
 }
@@ -110,6 +121,7 @@ export interface DatosCatalogo {
   nombre: string;
   tamanioBytes: number;
   estado: EstadoCatalogo;
+  estadoLectura: EstadoLectura;
   creadoEn: Date;
   archivadoEn: Date | null;
 }
@@ -146,6 +158,7 @@ export class Catalogo {
       nombre: validarNombreCatalogo(datos.nombre),
       tamanioBytes: datos.tamanioBytes,
       estado: 'VIGENTE',
+      estadoLectura: 'PENDIENTE',
       creadoEn: datos.ahora,
       archivadoEn: null,
     });
@@ -172,6 +185,9 @@ export class Catalogo {
   }
   get estado(): EstadoCatalogo {
     return this.datos.estado;
+  }
+  get estadoLectura(): EstadoLectura {
+    return this.datos.estadoLectura;
   }
   get creadoEn(): Date {
     return this.datos.creadoEn;
@@ -213,6 +229,11 @@ export class Catalogo {
     });
   }
 
+  /** D-91: el catálogo con otro estado de lectura (instancia nueva). */
+  conLectura(estadoLectura: EstadoLectura): Catalogo {
+    return new Catalogo({ ...this.datos, estadoLectura });
+  }
+
   /**
    * D-65: el Cliente solo ve (y descarga) los catálogos VIGENTE de marcas
    * activas.
@@ -228,6 +249,7 @@ export class Catalogo {
       marcaId: this.datos.marcaId,
       tamanioBytes: this.datos.tamanioBytes,
       estado: this.datos.estado,
+      estadoLectura: this.datos.estadoLectura,
       creadoEn: this.datos.creadoEn,
       archivadoEn: this.datos.archivadoEn,
     };

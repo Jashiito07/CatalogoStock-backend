@@ -1,0 +1,164 @@
+import type { BorradorExtraido } from './lectura/borrador-extraido.js';
+import {
+  CodigoCatalogo,
+  codigosDesdeLectura,
+  MENSAJE_NOMBRE_CODIGO_INVALIDO,
+  MENSAJE_PRECIO_CODIGO_INVALIDO,
+  MENSAJE_PRECIO_NORMAL_INVALIDO,
+  normalizarCodigoCatalogo,
+  validarPrecioCodigo,
+} from './codigo-catalogo.js';
+
+const ID_CATALOGO = '00000000-0000-4000-8000-000000000c01';
+
+function borrador(parcial: Partial<BorradorExtraido>): BorradorExtraido {
+  return {
+    pagina: 1,
+    posicion: 0,
+    codigo: '2037',
+    nombre: 'Ohm Now Parfum',
+    descripcion: null,
+    precio: '39.00',
+    precioNormal: '78.00',
+    advertencias: [],
+    ...parcial,
+  };
+}
+
+function idsSecuenciales() {
+  let n = 0;
+  return () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+}
+
+const base = () =>
+  CodigoCatalogo.reconstituir({
+    id: '00000000-0000-4000-8000-000000000001',
+    idCatalogo: ID_CATALOGO,
+    codigo: '2037',
+    nombre: 'Ohm Now Parfum',
+    precio: '39.00',
+    precioNormal: '78.00',
+    pagina: 127,
+    advertencias: ['NOMBRE_DUDOSO'],
+    corregido: false,
+  });
+
+describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
+  it('normaliza el código como lo escribe el Cliente: sin espacios y en mayúsculas', () => {
+    expect(normalizarCodigoCatalogo(' 20 37 ')).toBe('2037');
+    expect(normalizarCodigoCatalogo('ab12')).toBe('AB12');
+    expect(normalizarCodigoCatalogo('CÓD.2037')).toBeNull();
+    expect(normalizarCodigoCatalogo('')).toBeNull();
+    expect(normalizarCodigoCatalogo('1'.repeat(21))).toBeNull();
+    expect(normalizarCodigoCatalogo(2037)).toBeNull();
+  });
+
+  it('valida precios como texto decimal exacto, mayores que cero', () => {
+    expect(validarPrecioCodigo('39')).toBe('39.00');
+    expect(validarPrecioCodigo('12.5')).toBe('12.50');
+    expect(() => validarPrecioCodigo('0')).toThrow(MENSAJE_PRECIO_CODIGO_INVALIDO);
+    expect(() => validarPrecioCodigo('12.505')).toThrow(MENSAJE_PRECIO_CODIGO_INVALIDO);
+    expect(() => validarPrecioCodigo(39)).toThrow(MENSAJE_PRECIO_CODIGO_INVALIDO);
+    expect(() => validarPrecioCodigo('100000')).toThrow(MENSAJE_PRECIO_CODIGO_INVALIDO);
+  });
+
+  describe('índice desde la lectura del PDF', () => {
+    it('guarda código, nombre, precio de oferta y precio normal, en el orden del PDF', () => {
+      const indice = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ pagina: 3, codigo: '43873', nombre: 'Collar Gilda Doré', precio: '35.00', precioNormal: '44.00' }),
+          borrador({ pagina: 1 }),
+        ],
+        idsSecuenciales(),
+      );
+      expect(indice.map((c) => c.aPublico())).toEqual([
+        expect.objectContaining({ codigo: '2037', nombre: 'Ohm Now Parfum', precio: '39.00', precioNormal: '78.00', pagina: 1 }),
+        expect.objectContaining({ codigo: '43873', precio: '35.00', precioNormal: '44.00', pagina: 3 }),
+      ]);
+      expect(indice.every((c) => c.idCatalogo === ID_CATALOGO && !c.corregido)).toBe(true);
+    });
+
+    it('descarta lo que no tiene código válido', () => {
+      const indice = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ codigo: null }), borrador({ codigo: 'X-1' }), borrador({ codigo: 'ab 12' })],
+        idsSecuenciales(),
+      );
+      expect(indice.map((c) => c.codigo)).toEqual(['AB12']);
+    });
+
+    it('un código repetido queda una vez: la lectura con precio, marcada CODIGO_REPETIDO', () => {
+      const indice = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ pagina: 5, precio: null, precioNormal: null, advertencias: ['SIN_PRECIO'] }),
+          borrador({ pagina: 9, advertencias: ['PRECIO_EN_OFERTA'] }),
+        ],
+        idsSecuenciales(),
+      );
+      expect(indice).toHaveLength(1);
+      expect(indice[0]?.aPublico()).toMatchObject({
+        precio: '39.00',
+        pagina: 9,
+        advertencias: ['PRECIO_EN_OFERTA', 'CODIGO_REPETIDO'],
+      });
+    });
+
+    it('sin precio no se puede pedir (RN-07) y un precio normal no mayor que la oferta se descarta', () => {
+      const [sinPrecio, raro] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ codigo: 'A1', precio: null, precioNormal: '10.00' }),
+          borrador({ codigo: 'A2', pagina: 2, precio: '20.00', precioNormal: '15.00' }),
+        ],
+        idsSecuenciales(),
+      );
+      expect(sinPrecio?.pedible).toBe(false);
+      expect(sinPrecio?.precioNormal).toBe('10.00');
+      expect(raro?.pedible).toBe(true);
+      expect(raro?.precioNormal).toBeNull();
+    });
+
+    it('quita las advertencias de la importación retirada (D-65)', () => {
+      const [codigo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ advertencias: ['YA_IMPORTADO', 'NOMBRE_DUDOSO'] })],
+        idsSecuenciales(),
+      );
+      expect(codigo?.advertencias).toEqual(['NOMBRE_DUDOSO']);
+    });
+  });
+
+  describe('corrección del Vendedor', () => {
+    it('cambia nombre y precios, queda corregido y sin advertencias', () => {
+      const corregido = base().corregir({ nombre: '  Ohm  Now ', precio: '35', precioNormal: '70' });
+      expect(corregido.aPublico()).toMatchObject({
+        nombre: 'Ohm Now',
+        precio: '35.00',
+        precioNormal: '70.00',
+        advertencias: [],
+        corregido: true,
+      });
+    });
+
+    it('sin cambios solo lo marca como revisado', () => {
+      const revisado = base().corregir({});
+      expect(revisado.aPublico()).toMatchObject({ precio: '39.00', advertencias: [], corregido: true });
+    });
+
+    it('precioNormal null quita la oferta; un precio normal menor o igual a la oferta se rechaza', () => {
+      expect(base().corregir({ precioNormal: null }).precioNormal).toBeNull();
+      expect(() => base().corregir({ precioNormal: '39.00' })).toThrow(MENSAJE_PRECIO_NORMAL_INVALIDO);
+    });
+
+    it('subir el precio por encima del normal deja de ser oferta', () => {
+      expect(base().corregir({ precio: '80.00' }).precioNormal).toBeNull();
+    });
+
+    it('rechaza nombres vacíos y precios inválidos', () => {
+      expect(() => base().corregir({ nombre: ' ' })).toThrow(MENSAJE_NOMBRE_CODIGO_INVALIDO);
+      expect(() => base().corregir({ precio: '-1' })).toThrow(MENSAJE_PRECIO_CODIGO_INVALIDO);
+    });
+  });
+});

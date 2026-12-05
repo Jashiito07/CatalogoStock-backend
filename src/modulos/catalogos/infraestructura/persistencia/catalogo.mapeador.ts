@@ -11,6 +11,7 @@ export const CatalogoMapeador = {
       nombre: fila.nombre,
       tamanioBytes: fila.tamanioBytes,
       estado: fila.estado,
+      estadoLectura: fila.estadoLectura,
       creadoEn: fila.creadoEn,
       archivadoEn: fila.archivadoEn ?? null,
     });
@@ -25,6 +26,7 @@ export const CatalogoMapeador = {
     fila.rutaArchivo = catalogo.rutaArchivo;
     fila.tamanioBytes = catalogo.tamanioBytes;
     fila.estado = catalogo.estado;
+    fila.estadoLectura = catalogo.estadoLectura;
     fila.creadoEn = catalogo.creadoEn;
     fila.archivadoEn = catalogo.archivadoEn;
     return fila;

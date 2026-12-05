@@ -2,7 +2,18 @@ import {
   ContenidoDemasiadoGrandeError,
   ContenidoNoAdmitidoError,
   ErrorDominio,
+  ReglaNegocioError,
 } from '../../../compartido/dominio/errores.js';
+
+/**
+ * El PDF no se pudo leer: cifrado, dañado, sin texto, demasiadas páginas o fuera de tiempo
+ * (D-91). La lectura es en segundo plano: el catálogo queda con la lectura «FALLIDA».
+ */
+export class PdfIlegibleError extends ReglaNegocioError {
+  constructor(mensaje: string) {
+    super('PDF_ILEGIBLE', mensaje);
+  }
+}
 
 /**
  * El catálogo no existe, no es del Vendedor, el Cliente no puede verlo o falta
@@ -13,6 +24,18 @@ export class CatalogoNoEncontradoError extends ErrorDominio {
 
   constructor() {
     super('CATALOGO_NO_ENCONTRADO', 'El catálogo no existe.');
+  }
+}
+
+/**
+ * El código no está en el catálogo vigente de la marca, todavía no tiene precio o la
+ * marca no tiene catálogo con códigos leídos (404 `CODIGO_NO_ENCONTRADO`, D-91).
+ */
+export class CodigoNoEncontradoError extends ErrorDominio {
+  readonly categoria = 'NO_ENCONTRADO';
+
+  constructor() {
+    super('CODIGO_NO_ENCONTRADO', 'El código no está en el catálogo de la marca.');
   }
 }
 

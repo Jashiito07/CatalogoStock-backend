@@ -12,6 +12,7 @@ import { MarcaNoEncontradaError } from '../../dominio/errores-catalogo.js';
 import type { AlmacenCatalogos } from '../puertos/almacen-catalogos.puerto.js';
 import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
 import type { DirectorioMarcasCatalogos } from '../puertos/directorio-marcas.puerto.js';
+import type { PlanificadorLecturas } from '../puertos/planificador-lecturas.puerto.js';
 import type { VistaCatalogo } from '../vista-catalogo.js';
 
 export interface DatosPublicarCatalogo {
@@ -28,12 +29,15 @@ export interface DatosPublicarCatalogo {
  * catálogos, `POST /catalogos`).
  *
  * 1. Valida el nombre (400), el tamaño (413) y la firma real `%PDF-` (415).
- *    El PDF no se analiza.
+ *    El PDF no se analiza aquí.
  * 2. En una sola transacción: comprueba que la marca existe (404
  *    `MARCA_NO_ENCONTRADA`), bloquea las publicaciones del Vendedor en esa
  *    marca, archiva el VIGENTE anterior (con `archivadoEn`), inserta el nuevo
  *    VIGENTE, registra `CATALOGO_PUBLICADO` y guarda el archivo con un nombre
  *    UUID generado aquí (nunca el original; nunca sobrescribe otro).
+ *
+ * 3. Al terminar, programa la lectura del PDF en segundo plano para armar el
+ *    índice de códigos del pedido por encargo (D-91); la respuesta no la espera.
  *
  * Si algo falla después de escribir el archivo, se borra: no quedan archivos
  * huérfanos.
@@ -47,6 +51,7 @@ export class PublicarCatalogoCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly planificador: PlanificadorLecturas,
   ) {}
 
   async ejecutar(datos: DatosPublicarCatalogo): Promise<VistaCatalogo> {
@@ -55,8 +60,9 @@ export class PublicarCatalogoCasoUso {
     validarArchivoCatalogo(datos.contenido);
 
     let archivoEscrito: string | null = null;
+    let vista: VistaCatalogo;
     try {
-      return await this.unidadTrabajo.ejecutar(async () => {
+      vista = await this.unidadTrabajo.ejecutar(async () => {
         const marca = await this.marcas.buscarPorId(marcaId);
         if (marca === null) {
           throw new MarcaNoEncontradaError();
@@ -101,5 +107,7 @@ export class PublicarCatalogoCasoUso {
       }
       throw error;
     }
+    this.planificador.programar(vista.catalogo.id);
+    return vista;
   }
 }

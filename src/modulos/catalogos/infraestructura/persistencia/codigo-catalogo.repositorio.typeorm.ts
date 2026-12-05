@@ -1,0 +1,120 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { In, type Repository } from 'typeorm';
+import { Dinero } from '../../../../compartido/dominio/dinero.js';
+import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
+import type {
+  CodigoCatalogoRepositorio,
+  ConteoCodigos,
+} from '../../aplicacion/puertos/codigo-catalogo.repositorio.js';
+import { CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
+import { CodigoCatalogoOrmEntity } from './codigo-catalogo.orm-entity.js';
+
+/** `numeric` llega como «39.00» o «39»; siempre se devuelve con 2 decimales. */
+function dinero(texto: string | null): string | null {
+  return texto === null ? null : Dinero.desdeTexto(texto).aTexto();
+}
+
+function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
+  return CodigoCatalogo.reconstituir({
+    id: fila.id,
+    idCatalogo: fila.idCatalogo,
+    codigo: fila.codigo,
+    nombre: fila.nombre,
+    precio: dinero(fila.precio),
+    precioNormal: dinero(fila.precioNormal),
+    pagina: fila.pagina,
+    advertencias: fila.advertencias ?? [],
+    corregido: fila.corregido,
+  });
+}
+
+function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
+  const fila = new CodigoCatalogoOrmEntity();
+  fila.id = codigo.id;
+  fila.idCatalogo = codigo.idCatalogo;
+  fila.codigo = codigo.codigo;
+  fila.nombre = codigo.nombre;
+  fila.precio = codigo.precio;
+  fila.precioNormal = codigo.precioNormal;
+  fila.pagina = codigo.pagina;
+  fila.advertencias = codigo.advertencias;
+  fila.corregido = codigo.corregido;
+  return fila;
+}
+
+/** Inserciones por lotes: un catálogo trae cientos de códigos. */
+const TAMANIO_LOTE = 200;
+
+/** Adaptador TypeORM del índice de códigos (tabla `catalogo_codigos`, D-91). */
+@Injectable()
+export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositorio {
+  constructor(
+    @Inject(getRepositoryToken(CodigoCatalogoOrmEntity))
+    private readonly repositorio: Repository<CodigoCatalogoOrmEntity>,
+  ) {}
+
+  private get filas(): Repository<CodigoCatalogoOrmEntity> {
+    return repositorioEnCurso(this.repositorio);
+  }
+
+  async reemplazar(idCatalogo: string, codigos: readonly CodigoCatalogo[]): Promise<void> {
+    await this.filas.delete({ idCatalogo });
+    for (let inicio = 0; inicio < codigos.length; inicio += TAMANIO_LOTE) {
+      await this.filas.insert(codigos.slice(inicio, inicio + TAMANIO_LOTE).map(aPersistencia));
+    }
+  }
+
+  async listar(idCatalogo: string): Promise<CodigoCatalogo[]> {
+    const filas = await this.filas.find({
+      where: { idCatalogo },
+      order: { pagina: 'ASC', codigo: 'ASC' },
+    });
+    return filas.map(aDominio);
+  }
+
+  async buscarPorCodigo(idCatalogo: string, codigo: string): Promise<CodigoCatalogo | null> {
+    const fila = await this.filas.findOneBy({ idCatalogo, codigo });
+    return fila ? aDominio(fila) : null;
+  }
+
+  async buscarPorId(idCatalogo: string, id: string): Promise<CodigoCatalogo | null> {
+    const fila = await this.filas.findOneBy({ idCatalogo, id });
+    return fila ? aDominio(fila) : null;
+  }
+
+  async actualizar(codigo: CodigoCatalogo): Promise<void> {
+    await this.filas.update(
+      { id: codigo.id, idCatalogo: codigo.idCatalogo },
+      {
+        nombre: codigo.nombre,
+        precio: codigo.precio,
+        precioNormal: codigo.precioNormal,
+        advertencias: codigo.advertencias,
+        corregido: codigo.corregido,
+      },
+    );
+  }
+
+  async contar(idsCatalogo: readonly string[]): Promise<Map<string, ConteoCodigos>> {
+    const conteos = new Map<string, ConteoCodigos>();
+    if (idsCatalogo.length === 0) {
+      return conteos;
+    }
+    const filas = await this.filas
+      .createQueryBuilder('c')
+      .select('c.id_catalogo', 'idCatalogo')
+      .addSelect('count(*)', 'codigos')
+      .addSelect('count(*) FILTER (WHERE c.precio IS NULL)', 'sinPrecio')
+      .where({ idCatalogo: In([...idsCatalogo]) })
+      .groupBy('c.id_catalogo')
+      .getRawMany<{ idCatalogo: string; codigos: string; sinPrecio: string }>();
+    for (const fila of filas) {
+      conteos.set(fila.idCatalogo, {
+        codigos: Number(fila.codigos),
+        sinPrecio: Number(fila.sinPrecio),
+      });
+    }
+    return conteos;
+  }
+}

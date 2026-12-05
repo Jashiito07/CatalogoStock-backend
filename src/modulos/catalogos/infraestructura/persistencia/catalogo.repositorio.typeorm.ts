@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import type { Repository } from 'typeorm';
+import { In, type Repository } from 'typeorm';
 import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import type { CatalogoRepositorio } from '../../aplicacion/puertos/catalogo.repositorio.js';
 import type { Catalogo } from '../../dominio/catalogo.js';
@@ -72,6 +72,18 @@ export class CatalogoRepositorioTypeorm implements CatalogoRepositorio {
       { id: catalogo.id },
       { estado: catalogo.estado, archivadoEn: catalogo.archivadoEn },
     );
+  }
+
+  async actualizarLectura(catalogo: Catalogo): Promise<void> {
+    await this.filas.update({ id: catalogo.id }, { estadoLectura: catalogo.estadoLectura });
+  }
+
+  async listarConLecturaPendiente(): Promise<Catalogo[]> {
+    const filas = await this.filas.find({
+      where: { estadoLectura: In(['PENDIENTE', 'PROCESANDO']) },
+      order: { creadoEn: 'ASC', id: 'ASC' },
+    });
+    return filas.map((fila) => CatalogoMapeador.aDominio(fila));
   }
 
   async eliminar(id: string): Promise<boolean> {
