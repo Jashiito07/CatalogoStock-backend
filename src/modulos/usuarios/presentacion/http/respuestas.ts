@@ -54,6 +54,10 @@ export interface RespuestaResumenCliente {
   /** Fecha ISO en que confirmó su correo, o `null` si aún no. */
   correoVerificadoEn: string | null;
   creadoEn: string;
+  /** `AAAA-MM-DD` o `null` (D-72). */
+  fechaNacimiento: string | null;
+  /** Fecha ISO de la declaración de mayoría de edad, o `null` (D-85). */
+  mayoriaEdadDeclaradaEn: string | null;
   codigoRecuperacionVigenteHasta: string | null;
 }
 
@@ -83,6 +87,9 @@ export function aRespuestaPaginaClientes(
       activo: cliente.activo,
       correoVerificadoEn: cliente.correoVerificadoEn?.toISOString() ?? null,
       creadoEn: cliente.creadoEn.toISOString(),
+      fechaNacimiento: cliente.fechaNacimiento,
+      mayoriaEdadDeclaradaEn:
+        cliente.mayoriaEdadDeclaradaEn?.toISOString() ?? null,
       codigoRecuperacionVigenteHasta:
         cliente.codigoRecuperacionVigenteHasta?.toISOString() ?? null,
     })),

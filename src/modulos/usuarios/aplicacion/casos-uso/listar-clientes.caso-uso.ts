@@ -17,6 +17,10 @@ export interface ResumenCliente {
   /** Cuándo confirmó su correo (RF-USU-05) o `null` si aún no; nunca datos del proceso. */
   correoVerificadoEn: Date | null;
   creadoEn: Date;
+  /** `AAAA-MM-DD` (D-72) o `null` en cuentas anteriores: el panel calcula la edad (D-85). */
+  fechaNacimiento: string | null;
+  /** Cuándo declaró ser mayor de edad (D-85) o `null` si no lo hizo. */
+  mayoriaEdadDeclaradaEn: Date | null;
   /** Vencimiento del código vigente; nunca el código. */
   codigoRecuperacionVigenteHasta: Date | null;
 }
@@ -58,6 +62,8 @@ export class ListarClientesCasoUso {
         activo: usuario.activo,
         correoVerificadoEn: usuario.correoVerificadoEn,
         creadoEn: usuario.creadoEn,
+        fechaNacimiento: usuario.fechaNacimiento?.valor ?? null,
+        mayoriaEdadDeclaradaEn: usuario.mayoriaEdadDeclaradaEn,
         codigoRecuperacionVigenteHasta: vencimientos.get(usuario.id) ?? null,
       })),
       pagina: paginacion.pagina,

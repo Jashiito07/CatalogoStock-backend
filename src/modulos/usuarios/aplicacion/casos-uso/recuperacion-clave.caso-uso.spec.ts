@@ -492,6 +492,9 @@ describe('RF-USU-05: listar clientes', () => {
       id: ID_CLIENTE,
       activo: true,
       codigoRecuperacionVigenteHasta: venceEn,
+      // D-85: una cuenta sin fecha ni declaración (anterior a D-72) devuelve null.
+      fechaNacimiento: null,
+      mayoriaEdadDeclaradaEn: null,
     });
     c.reloj.avanzar(16 * MINUTO);
     const despues = await c.listar.ejecutar('PRUEBA', {
