@@ -53,6 +53,12 @@ import { ConsultarAvisoPrivacidadCasoUso } from './aplicacion/casos-uso/consulta
 import { ConsultarResumenesUsuariosCasoUso } from './aplicacion/casos-uso/consultar-resumenes-usuarios.caso-uso.js';
 import { ConsultarUsuarioActualCasoUso } from './aplicacion/casos-uso/consultar-usuario-actual.caso-uso.js';
 import { CrearVendedorCasoUso } from './aplicacion/casos-uso/crear-vendedor.caso-uso.js';
+import { IngresarConGoogleCasoUso } from './aplicacion/casos-uso/ingresar-con-google.caso-uso.js';
+import {
+  VERIFICADOR_GOOGLE,
+  type VerificadorGoogle,
+} from './aplicacion/puertos/verificador-google.puerto.js';
+import { VerificadorGoogleOauth } from './infraestructura/google/verificador-google.oauth.js';
 import { IniciarSesionCasoUso } from './aplicacion/casos-uso/iniciar-sesion.caso-uso.js';
 import { RegistrarClienteCasoUso } from './aplicacion/casos-uso/registrar-cliente.caso-uso.js';
 import { RenovarSesionCasoUso } from './aplicacion/casos-uso/renovar-sesion.caso-uso.js';
@@ -341,6 +347,60 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         new IniciarSesionCasoUso(
           usuarios,
           sesiones,
+          generadorHash,
+          emisor,
+          generadorToken,
+          generadorId,
+          reloj,
+          configuracion,
+          unidadTrabajo,
+          auditoria,
+        ),
+    },
+    {
+      // D-83: ID de cliente web de Google Cloud; sin él, la ruta responde 503.
+      provide: VERIFICADOR_GOOGLE,
+      inject: [ConfigService],
+      useFactory: (configuracion: Configuracion) =>
+        new VerificadorGoogleOauth(
+          configuracion.get('GOOGLE_CLIENT_ID_WEB', { infer: true }),
+        ),
+    },
+    {
+      provide: IngresarConGoogleCasoUso,
+      inject: [
+        VERIFICADOR_GOOGLE,
+        USUARIO_REPOSITORIO,
+        SESION_REPOSITORIO,
+        FUENTE_AVISO_PRIVACIDAD,
+        GENERADOR_HASH,
+        EMISOR_TOKEN_ACCESO,
+        GENERADOR_TOKEN_RENOVACION,
+        GENERADOR_ID,
+        RELOJ,
+        CONFIGURACION_SESION,
+        UNIDAD_DE_TRABAJO,
+        SERVICIO_AUDITORIA,
+      ],
+      useFactory: (
+        verificador: VerificadorGoogle,
+        usuarios: UsuarioRepositorio,
+        sesiones: SesionRepositorio,
+        aviso: FuenteAvisoPrivacidad,
+        generadorHash: GeneradorHash,
+        emisor: EmisorTokenAcceso,
+        generadorToken: GeneradorTokenRenovacion,
+        generadorId: GeneradorId,
+        reloj: Reloj,
+        configuracion: ConfiguracionSesion,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) =>
+        new IngresarConGoogleCasoUso(
+          verificador,
+          usuarios,
+          sesiones,
+          aviso,
           generadorHash,
           emisor,
           generadorToken,
@@ -698,14 +758,24 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
     // D-71: el Cliente edita su nombre y su celular.
     {
       provide: ActualizarMisDatosCasoUso,
-      inject: [USUARIO_REPOSITORIO, RELOJ, UNIDAD_DE_TRABAJO, SERVICIO_AUDITORIA],
+      inject: [
+        USUARIO_REPOSITORIO,
+        RELOJ,
+        UNIDAD_DE_TRABAJO,
+        SERVICIO_AUDITORIA,
+      ],
       useFactory: (
         usuarios: UsuarioRepositorio,
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
       ) =>
-        new ActualizarMisDatosCasoUso(usuarios, reloj, unidadTrabajo, auditoria),
+        new ActualizarMisDatosCasoUso(
+          usuarios,
+          reloj,
+          unidadTrabajo,
+          auditoria,
+        ),
     },
     {
       provide: EliminarCuentaCasoUso,

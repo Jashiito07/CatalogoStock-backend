@@ -126,6 +126,7 @@ describe('RF-USU-02: entidad Usuario', () => {
         correoVerificadoEn: null,
         fechaNacimiento: null,
         verificarCorreoAntesDe: null,
+        mayoriaEdadDeclaradaEn: null,
         creadoEn: AHORA,
       });
       expect(JSON.stringify(publico)).not.toContain(HASH_FICTICIO);

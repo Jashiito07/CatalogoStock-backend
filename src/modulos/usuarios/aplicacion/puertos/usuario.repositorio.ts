@@ -19,6 +19,18 @@ export interface UsuarioRepositorio {
   buscarPorIds(ids: readonly string[]): Promise<Usuario[]>;
   /** Busca por correo ya normalizado en minúsculas (el correo es único). */
   buscarPorCorreo(correo: Correo): Promise<Usuario | null>;
+  /** D-83: el usuario vinculado a esa cuenta de Google, o `null`. */
+  buscarPorGoogleSub(googleSub: string): Promise<Usuario | null>;
+  /**
+   * D-83: vincula la cuenta de Google al usuario y, si su correo no estaba
+   * verificado, lo marca verificado (Google ya lo comprobó), dentro de la
+   * transacción en curso si la hay.
+   */
+  vincularGoogle(
+    idUsuario: string,
+    googleSub: string,
+    ahora: Date,
+  ): Promise<void>;
   /** El único Vendedor (PA-09, D-21), o `null` si todavía no existe. */
   buscarVendedor(): Promise<Usuario | null>;
   /** `true` si existe al menos un usuario con ese rol (activo o no). */

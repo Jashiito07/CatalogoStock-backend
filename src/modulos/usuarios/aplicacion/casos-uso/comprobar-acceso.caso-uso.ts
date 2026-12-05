@@ -17,7 +17,14 @@ import type { EmisorTokenAcceso } from '../puertos/emisor-token-acceso.puerto.js
  *    eliminar; si no, 401 `NO_AUTENTICADO` (la app y el panel llevan al ingreso).
  *    Así cerrar sesión, desactivar o eliminar la cuenta cortan el acceso al instante.
  * 4. El rol se toma de la base, no del token.
+ * 5. D-84: también devuelve si el correo está verificado; el guard decide si
+ *    la ruta lo exige.
  */
+/** Actor de la solicitud más el estado de su correo (D-84). */
+export interface AccesoComprobado extends ActorAutenticado {
+  correoVerificado: boolean;
+}
+
 export class ComprobarAccesoCasoUso {
   constructor(
     private readonly emisor: EmisorTokenAcceso,
@@ -25,19 +32,23 @@ export class ComprobarAccesoCasoUso {
     private readonly reloj: Reloj,
   ) {}
 
-  async ejecutar(token: string): Promise<ActorAutenticado> {
+  async ejecutar(token: string): Promise<AccesoComprobado> {
     const identidad = await this.emisor.verificar(token);
     if (identidad.familia === null) {
       throw new TokenAccesoVencidoError();
     }
-    const rol = await this.consulta.rolVigente(
+    const acceso = await this.consulta.accesoVigente(
       identidad.familia,
       identidad.idUsuario,
       this.reloj.ahora(),
     );
-    if (rol === null) {
+    if (acceso === null) {
       throw new SesionTerminadaError();
     }
-    return { id: identidad.idUsuario, rol };
+    return {
+      id: identidad.idUsuario,
+      rol: acceso.rol,
+      correoVerificado: acceso.correoVerificado,
+    };
   }
 }

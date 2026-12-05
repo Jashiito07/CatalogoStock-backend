@@ -30,6 +30,8 @@ export const UsuarioMapeador = {
           ? null
           : FechaNacimiento.deGuardada(fila.fechaNacimiento),
       limiteVerificacionCorreo: fila.limiteVerificacionCorreo,
+      googleSub: fila.googleSub,
+      mayoriaEdadDeclaradaEn: fila.mayoriaEdadDeclaradaEn,
       creadoEn: fila.fechaCreacion,
       actualizadoEn: fila.fechaActualizacion,
     });
@@ -50,6 +52,8 @@ export const UsuarioMapeador = {
     fila.eliminadoEn = usuario.eliminadoEn;
     fila.fechaNacimiento = usuario.fechaNacimiento?.valor ?? null;
     fila.limiteVerificacionCorreo = usuario.limiteVerificacionCorreo;
+    fila.googleSub = usuario.googleSub;
+    fila.mayoriaEdadDeclaradaEn = usuario.mayoriaEdadDeclaradaEn;
     fila.fechaCreacion = usuario.creadoEn;
     fila.fechaActualizacion = usuario.actualizadoEn;
     return fila;

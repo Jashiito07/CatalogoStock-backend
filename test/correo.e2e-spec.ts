@@ -102,6 +102,7 @@ describe('Correo (e2e): verificación del correo y recuperación por correo', ()
         correo,
         telefono,
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,

@@ -56,6 +56,8 @@ describe('UsuarioMapeador', () => {
       eliminadoEn: null,
       fechaNacimiento: null,
       limiteVerificacionCorreo: null,
+      googleSub: null,
+      mayoriaEdadDeclaradaEn: null,
       fechaCreacion: AHORA,
       fechaActualizacion: AHORA,
     });

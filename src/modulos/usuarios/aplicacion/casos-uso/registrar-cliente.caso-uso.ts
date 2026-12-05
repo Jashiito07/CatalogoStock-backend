@@ -7,6 +7,7 @@ import { verificarAceptacionPrivacidad } from '../../dominio/aviso-privacidad.js
 import { validarFortalezaClave } from '../../dominio/clave.js';
 import { Correo } from '../../dominio/correo.js';
 import { CorreoYaRegistradoError } from '../../dominio/errores-usuario.js';
+import { validarDeclaracionMayoriaEdad } from '../../dominio/mayoria-edad.js';
 import { FechaNacimiento } from '../../dominio/fecha-nacimiento.js';
 import { NombreUsuario } from '../../dominio/nombre-usuario.js';
 import { Telefono } from '../../dominio/telefono.js';
@@ -26,6 +27,8 @@ export interface DatosRegistrarCliente {
   clave: string;
   /** D-72: `AAAA-MM-DD`; mayor de 18 años. */
   fechaNacimiento: string;
+  /** D-85: declaración de mayoría de edad; solo vale `true`. */
+  declaraMayorEdad: unknown;
   aceptaPrivacidad: boolean;
   versionPrivacidad: string;
 }
@@ -46,7 +49,7 @@ function esListaErroresCampo(valor: unknown): valor is ErrorDeCampo[] {
  * `DATOS_INVALIDOS`, como hace el ValidationPipe (contrato: `detalles.errores`
  * lista los campos). Nunca incluye los valores recibidos.
  */
-function validarCampos<T extends Record<string, () => unknown>>(
+export function validarCampos<T extends Record<string, () => unknown>>(
   validaciones: T,
 ): { [K in keyof T]: ReturnType<T[K]> } {
   const resultado: Record<string, unknown> = {};
@@ -105,6 +108,8 @@ export class RegistrarClienteCasoUso {
       clave: () => validarFortalezaClave(datos.clave),
       fechaNacimiento: () =>
         FechaNacimiento.crear(datos.fechaNacimiento, this.reloj.ahora()),
+      declaraMayorEdad: () =>
+        validarDeclaracionMayoriaEdad(datos.declaraMayorEdad),
     });
 
     const vigente = this.avisoPrivacidad.obtenerVigente();
@@ -127,6 +132,7 @@ export class RegistrarClienteCasoUso {
       hashClave: await this.generadorHash.generar(campos.clave),
       versionPrivacidad: vigente.version,
       fechaNacimiento: campos.fechaNacimiento,
+      mayoriaEdadDeclarada: campos.declaraMayorEdad,
       ahora: this.reloj.ahora(),
     });
 

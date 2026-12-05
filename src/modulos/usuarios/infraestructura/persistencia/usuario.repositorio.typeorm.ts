@@ -126,6 +126,31 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
     );
   }
 
+  async buscarPorGoogleSub(googleSub: string): Promise<Usuario | null> {
+    const fila = await this.filas.findOneBy({ googleSub });
+    return fila ? UsuarioMapeador.aDominio(fila) : null;
+  }
+
+  async vincularGoogle(
+    idUsuario: string,
+    googleSub: string,
+    ahora: Date,
+  ): Promise<void> {
+    // D-83 / D-84: Google ya verificó el correo; sin plazo que vencer (D-73).
+    await this.filas
+      .createQueryBuilder()
+      .update(UsuarioOrmEntity)
+      .set({
+        googleSub,
+        correoVerificadoEn: () => 'COALESCE(correo_verificado_en, :ahora)',
+        limiteVerificacionCorreo: null,
+        fechaActualizacion: ahora,
+      })
+      .setParameter('ahora', ahora)
+      .where('id = :idUsuario', { idUsuario })
+      .execute();
+  }
+
   async marcarCorreoVerificado(idUsuario: string, ahora: Date): Promise<void> {
     // D-73: al verificar, ya no hay plazo que vencer.
     await this.filas.update(
@@ -198,6 +223,9 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
         correoVerificadoEn: null,
         fechaNacimiento: null,
         limiteVerificacionCorreo: null,
+        // RF-USU-06: la cuenta de Google queda libre para registrarse otra vez.
+        googleSub: null,
+        mayoriaEdadDeclaradaEn: null,
         eliminadoEn: ahora,
         fechaActualizacion: ahora,
       })

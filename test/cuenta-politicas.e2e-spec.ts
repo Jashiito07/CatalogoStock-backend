@@ -98,6 +98,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         correo,
         telefono,
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,

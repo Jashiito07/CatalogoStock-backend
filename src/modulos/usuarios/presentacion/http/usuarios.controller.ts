@@ -47,6 +47,7 @@ import {
 } from './respuestas.js';
 import { Roles } from './roles.js';
 import { UsuarioActual } from './usuario-actual.js';
+import { PermitidoSinVerificar } from './permitido-sin-verificar.js';
 
 export const MENSAJE_ID_UUID = 'El identificador debe ser un UUID.';
 
@@ -105,6 +106,7 @@ export class UsuariosController {
       telefono: cuerpo.telefono,
       clave: cuerpo.clave,
       fechaNacimiento: cuerpo.fechaNacimiento,
+      declaraMayorEdad: cuerpo.declaraMayorEdad,
       aceptaPrivacidad: cuerpo.aceptaPrivacidad,
       versionPrivacidad: cuerpo.versionPrivacidad,
     });
@@ -137,6 +139,7 @@ export class UsuariosController {
    * su hash ni tokens.
    */
   @Get('yo')
+  @PermitidoSinVerificar()
   async consultarYo(
     @UsuarioActual() actor: ActorAutenticado,
   ): Promise<RespuestaUsuario> {
@@ -151,6 +154,7 @@ export class UsuariosController {
    * celular, nunca el correo ni la fecha de nacimiento.
    */
   @Patch('yo')
+  @PermitidoSinVerificar()
   @Roles('CLIENTE')
   async actualizarYo(
     @UsuarioActual() actor: ActorAutenticado,
@@ -171,6 +175,7 @@ export class UsuariosController {
    * sesión de `tokenRenovacionActual` y revoca las demás. 5 por minuto por IP.
    */
   @Post('yo/clave')
+  @PermitidoSinVerificar()
   @HttpCode(HttpStatus.NO_CONTENT)
   @LimiteIntentos('CAMBIO_CLAVE')
   async cambiarMiClave(
@@ -192,6 +197,7 @@ export class UsuariosController {
    * Vendedor recibe 403.
    */
   @Post('yo/eliminacion')
+  @PermitidoSinVerificar()
   @Roles('CLIENTE')
   @HttpCode(HttpStatus.NO_CONTENT)
   async eliminarMiCuenta(
@@ -211,6 +217,7 @@ export class UsuariosController {
    * 503 si el servicio de correo falla.
    */
   @Post('yo/correo/verificacion')
+  @PermitidoSinVerificar()
   @HttpCode(HttpStatus.NO_CONTENT)
   async solicitarVerificacionCorreo(
     @UsuarioActual() actor: ActorAutenticado,
@@ -224,6 +231,7 @@ export class UsuariosController {
    * 422 `CODIGO_INVALIDO` (mensaje único). 5 por minuto por IP.
    */
   @Post('yo/correo/confirmacion')
+  @PermitidoSinVerificar()
   @HttpCode(HttpStatus.NO_CONTENT)
   @LimiteIntentos('CONFIRMACION_CORREO')
   async confirmarCorreo(

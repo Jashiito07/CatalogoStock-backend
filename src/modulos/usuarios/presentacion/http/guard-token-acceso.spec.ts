@@ -14,11 +14,15 @@ import {
   GuardTokenAcceso,
   type SolicitudAutenticada,
 } from './guard-token-acceso.js';
+import { PermitidoSinVerificar } from './permitido-sin-verificar.js';
 
 const JWT_FALSO = 'aaa.bbb.ccc';
 
 class ControladorFicticio {
   protegida(): void {}
+
+  @PermitidoSinVerificar()
+  sinVerificar(): void {}
 
   @Publico()
   publica(): void {}
@@ -65,7 +69,8 @@ class EmisorFalso implements EmisorTokenAcceso {
 
 /** D-66: la sesión sigue vigente y el usuario activo, con el rol de la base. */
 const consultaVigente = {
-  rolVigente: () => Promise.resolve('CLIENTE' as const),
+  accesoVigente: () =>
+    Promise.resolve({ rol: 'CLIENTE' as const, correoVerificado: true }),
 };
 const reloj = { ahora: () => new Date('2026-12-01T12:00:00.000Z') };
 
@@ -176,5 +181,55 @@ describe('RF-USU-03 / CA-02: GuardTokenAcceso global (Authorization: Bearer)', (
         crearGuard(new EmisorFalso()).canActivate(contextoCon({ headers: {} })),
       ).rejects.toMatchObject({ codigo: 'NO_AUTENTICADO' });
     });
+  });
+});
+
+const solicitud = () => ({ headers: { authorization: `Bearer ${JWT_FALSO}` } });
+
+describe('D-84: correo verificado obligatorio para el Cliente', () => {
+  const reflector = new Reflector();
+  const guardCon = (rol: 'CLIENTE' | 'VENDEDOR', correoVerificado: boolean) =>
+    new GuardTokenAcceso(
+      new ComprobarAccesoCasoUso(
+        new EmisorFalso(),
+        { accesoVigente: () => Promise.resolve({ rol, correoVerificado }) },
+        reloj,
+      ),
+      reflector,
+    );
+
+  it('un Cliente sin verificar recibe 403 CORREO_NO_VERIFICADO en una ruta protegida', async () => {
+    await expect(
+      guardCon('CLIENTE', false).canActivate(contextoCon(solicitud())),
+    ).rejects.toMatchObject({
+      codigo: 'CORREO_NO_VERIFICADO',
+      categoria: 'NO_AUTORIZADO',
+    });
+  });
+
+  it('en una ruta @PermitidoSinVerificar() sí pasa, sin el dato del correo en la solicitud', async () => {
+    const pedido = solicitud();
+    await expect(
+      guardCon('CLIENTE', false).canActivate(
+        contextoCon(
+          pedido,
+          ControladorFicticio,
+          ControladorFicticio.prototype.sinVerificar,
+        ),
+      ),
+    ).resolves.toBe(true);
+    expect((pedido as SolicitudAutenticada).usuarioActual).toEqual({
+      id: 'id-1',
+      rol: 'CLIENTE',
+    });
+  });
+
+  it('el Cliente verificado y el Vendedor no se ven afectados', async () => {
+    await expect(
+      guardCon('CLIENTE', true).canActivate(contextoCon(solicitud())),
+    ).resolves.toBe(true);
+    await expect(
+      guardCon('VENDEDOR', false).canActivate(contextoCon(solicitud())),
+    ).resolves.toBe(true);
   });
 });

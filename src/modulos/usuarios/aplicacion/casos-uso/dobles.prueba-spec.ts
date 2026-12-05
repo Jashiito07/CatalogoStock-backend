@@ -114,6 +114,43 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
     );
   }
 
+  buscarPorGoogleSub(googleSub: string): Promise<Usuario | null> {
+    return Promise.resolve(
+      this.usuarios.find((u) => u.googleSub === googleSub) ?? null,
+    );
+  }
+
+  vincularGoogle(
+    idUsuario: string,
+    googleSub: string,
+    ahora: Date,
+  ): Promise<void> {
+    const indice = this.usuarios.findIndex((u) => u.id === idUsuario);
+    if (indice >= 0) {
+      const u = this.usuarios[indice];
+      this.usuarios[indice] = Usuario.reconstituir({
+        id: u.id,
+        nombre: u.nombre,
+        correo: u.correo,
+        telefono: u.telefono,
+        hashClave: u.hashClave,
+        rol: u.rol,
+        activo: u.activo,
+        privacidadAceptadaEn: u.privacidadAceptadaEn,
+        versionPrivacidad: u.versionPrivacidad,
+        correoVerificadoEn: u.correoVerificadoEn ?? ahora,
+        eliminadoEn: u.eliminadoEn,
+        fechaNacimiento: u.fechaNacimiento,
+        limiteVerificacionCorreo: null,
+        googleSub,
+        mayoriaEdadDeclaradaEn: u.mayoriaEdadDeclaradaEn,
+        creadoEn: u.creadoEn,
+        actualizadoEn: ahora,
+      });
+    }
+    return Promise.resolve();
+  }
+
   buscarVendedor(): Promise<Usuario | null> {
     return Promise.resolve(this.usuarios.find((u) => u.esVendedor()) ?? null);
   }
@@ -406,7 +443,7 @@ export class SesionRepositorioEnMemoria implements SesionRepositorio {
     return Promise.resolve(borradas);
   }
 
-    vigentes(ahora: Date): Sesion[] {
+  vigentes(ahora: Date): Sesion[] {
     return this.sesiones.filter((s) => s.estadoEn(ahora) === 'VIGENTE');
   }
 }

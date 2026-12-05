@@ -169,6 +169,19 @@ export class VariablesEntorno {
   URL_PUBLICA: string = URL_PUBLICA_POR_DEFECTO;
 
   /**
+   * D-83: ID de cliente **web** de Google Cloud (`….apps.googleusercontent.com`).
+   * Es público, no es un secreto. Sin él, `POST /autenticacion/google`
+   * responde 503 `GOOGLE_NO_CONFIGURADO` y lo demás funciona igual.
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9A-Za-z-]+\.apps\.googleusercontent\.com$/, {
+    message:
+      'GOOGLE_CLIENT_ID_WEB debe ser un ID de cliente de Google (….apps.googleusercontent.com)',
+  })
+  GOOGLE_CLIENT_ID_WEB?: string;
+
+  /**
    * Interruptor del envío de correo (verificación del correo y recuperación de
    * clave, D-50). Obligatorio: `true` envía por SMTP; `false` no envía nada
    * (solo deja en el log que se omitió el envío, sin destinatario ni código) y
@@ -183,7 +196,9 @@ export class VariablesEntorno {
   /** Servidor SMTP (por ejemplo `smtp.gmail.com`). Solo con CORREO_ACTIVO=true. */
   @ValidateIf(correoActivo)
   @IsString()
-  @IsNotEmpty({ message: 'SMTP_SERVIDOR es obligatoria con CORREO_ACTIVO=true' })
+  @IsNotEmpty({
+    message: 'SMTP_SERVIDOR es obligatoria con CORREO_ACTIVO=true',
+  })
   SMTP_SERVIDOR!: string;
 
   /** Puerto SMTP: 465 usa TLS directo; otro puerto (587) usa STARTTLS. */

@@ -93,10 +93,12 @@ describe('F3 (e2e): inventario (RF-INV-01 a RF-INV-05)', () => {
         telefono: '0994445566',
         clave: CLAVE,
         fechaNacimiento: '1990-01-01',
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);
+    await contexto.verificarCorreo();
     cliente = (
       await http()
         .post('/api/v1/autenticacion/ingreso/cliente')
@@ -507,6 +509,9 @@ describe('Migración CrearTablasInventario (e2e): dryrun, reversión y reaplicac
       revertirHasta(contexto.fuente, MIGRACION),
     ).rejects.toThrowError(/No se puede revertir/);
     expect(await tablas()).toContain('existencias');
+    // Las migraciones posteriores sí se revirtieron (no tenían datos): se
+    // vuelven a aplicar y el esquema queda igual que antes.
+    await contexto.fuente.runMigrations({ transaction: 'each' });
     expect(await diferenciasDeEsquema()).toEqual([]);
   });
 });

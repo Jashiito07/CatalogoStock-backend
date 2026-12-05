@@ -34,6 +34,7 @@ const REGISTRO_MARIA = {
   correo: 'Maria.Zambrano@Ejemplo.test',
   telefono: '0991234567',
   clave: CLAVE,
+  declaraMayorEdad: true,
   aceptaPrivacidad: true,
   fechaNacimiento: '1990-05-10',
   versionPrivacidad: VERSION_AVISO,
@@ -126,6 +127,7 @@ describe('Subfase 1.5 (e2e): bitácora de actividades (RF-USU-04)', () => {
       .post('/api/v1/usuarios/registro')
       .send(REGISTRO_MARIA)
       .expect(201);
+    await contexto.verificarCorreo();
     return (respuesta.body as { id: string }).id;
   }
 

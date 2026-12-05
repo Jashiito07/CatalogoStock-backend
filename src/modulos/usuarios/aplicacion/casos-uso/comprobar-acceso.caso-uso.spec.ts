@@ -18,11 +18,18 @@ function emisorQueDevuelve(identidad: IdentidadVerificada): EmisorTokenAcceso {
 class ConsultaFalsa implements ConsultaAccesoVigente {
   readonly llamadas: { familia: string; idUsuario: string; ahora: Date }[] = [];
 
-  constructor(private readonly rol: Rol | null) {}
+  constructor(
+    private readonly rol: Rol | null,
+    private readonly correoVerificado = true,
+  ) {}
 
-  rolVigente(familia: string, idUsuario: string, ahora: Date) {
+  accesoVigente(familia: string, idUsuario: string, ahora: Date) {
     this.llamadas.push({ familia, idUsuario, ahora });
-    return Promise.resolve(this.rol);
+    return Promise.resolve(
+      this.rol === null
+        ? null
+        : { rol: this.rol, correoVerificado: this.correoVerificado },
+    );
   }
 }
 
@@ -32,7 +39,11 @@ describe('D-66 / S-06: ComprobarAccesoCasoUso (sesión y cuenta vigentes en cada
   it('con sesión vigente y cuenta activa devuelve el actor con el rol de la base', async () => {
     const consulta = new ConsultaFalsa('VENDEDOR');
     const caso = new ComprobarAccesoCasoUso(
-      emisorQueDevuelve({ idUsuario: 'id-1', rol: 'CLIENTE', familia: 'fam-1' }),
+      emisorQueDevuelve({
+        idUsuario: 'id-1',
+        rol: 'CLIENTE',
+        familia: 'fam-1',
+      }),
       consulta,
       reloj,
     );
@@ -40,6 +51,7 @@ describe('D-66 / S-06: ComprobarAccesoCasoUso (sesión y cuenta vigentes en cada
     await expect(caso.ejecutar('token')).resolves.toEqual({
       id: 'id-1',
       rol: 'VENDEDOR',
+      correoVerificado: true,
     });
     expect(consulta.llamadas).toEqual([
       { familia: 'fam-1', idUsuario: 'id-1', ahora: AHORA },
@@ -48,7 +60,11 @@ describe('D-66 / S-06: ComprobarAccesoCasoUso (sesión y cuenta vigentes en cada
 
   it('sesión cerrada o revocada, o cuenta desactivada o eliminada → 401 NO_AUTENTICADO', async () => {
     const caso = new ComprobarAccesoCasoUso(
-      emisorQueDevuelve({ idUsuario: 'id-1', rol: 'CLIENTE', familia: 'fam-1' }),
+      emisorQueDevuelve({
+        idUsuario: 'id-1',
+        rol: 'CLIENTE',
+        familia: 'fam-1',
+      }),
       new ConsultaFalsa(null),
       reloj,
     );
