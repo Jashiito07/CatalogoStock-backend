@@ -9,6 +9,10 @@ import { ROLES, type Rol } from '../../dominio/rol.js';
  */
 @Entity('usuarios')
 @Index('uq_usuarios_correo', ['correo'], { unique: true })
+@Index('uq_usuarios_google_sub', ['googleSub'], {
+  unique: true,
+  where: '"google_sub" IS NOT NULL',
+})
 // D-21 / PA-09: un solo Vendedor, también en la base.
 @Index('uq_usuarios_un_vendedor', ['rol'], {
   unique: true,
@@ -21,7 +25,10 @@ import { ROLES, type Rol } from '../../dominio/rol.js';
   'ck_usuarios_telefono_celular_ecuador',
   `telefono ~ '^\\+5939[0-9]{8}$' OR (eliminado_en IS NOT NULL AND telefono ~ '^\\+000[0-9]{9}$')`,
 )
-@Check('ck_usuarios_eliminado_inactivo', 'eliminado_en IS NULL OR activo = false')
+@Check(
+  'ck_usuarios_eliminado_inactivo',
+  'eliminado_en IS NULL OR activo = false',
+)
 // D-72: la fecha de nacimiento nunca es futura.
 @Check(
   'ck_usuarios_fecha_nacimiento_pasada',
@@ -102,6 +109,18 @@ export class UsuarioOrmEntity {
     nullable: true,
   })
   limiteVerificacionCorreo: Date | null;
+
+  /** D-83: cuenta de Google vinculada (`sub` del token); `null` si no hay. Única. */
+  @Column({ name: 'google_sub', type: 'varchar', length: 255, nullable: true })
+  googleSub: string | null;
+
+  /** D-85: cuándo declaró ser mayor de edad; `null` en cuentas anteriores. */
+  @Column({
+    name: 'mayoria_edad_declarada_en',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  mayoriaEdadDeclaradaEn: Date | null;
 
   @Column({
     name: 'fecha_creacion',

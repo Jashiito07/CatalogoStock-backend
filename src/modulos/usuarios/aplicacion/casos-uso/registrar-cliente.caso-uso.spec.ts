@@ -25,6 +25,7 @@ const DATOS: DatosRegistrarCliente = {
   telefono: '099-123 4567',
   clave: 'Catalogo2026',
   fechaNacimiento: '1990-05-10',
+  declaraMayorEdad: true,
   aceptaPrivacidad: true,
   versionPrivacidad: AVISO_VIGENTE.version,
 };
@@ -114,7 +115,11 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
       correoVerificadoEn: null,
       fechaNacimiento: '1990-05-10',
       // D-73: 30 días para verificar el correo.
-      verificarCorreoAntesDe: new Date(INICIO.getTime() + 30 * 24 * 60 * 60 * 1000),
+      verificarCorreoAntesDe: new Date(
+        INICIO.getTime() + 30 * 24 * 60 * 60 * 1000,
+      ),
+      // D-85: la declaración de mayoría de edad queda con su fecha.
+      mayoriaEdadDeclaradaEn: INICIO,
       creadoEn: INICIO,
     });
     expect(usuarios.usuarios).toHaveLength(1);
@@ -275,5 +280,35 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
     };
 
     await expect(casoUso.ejecutar(datos)).rejects.toBe(fallo);
+  });
+});
+
+describe('D-85: declaración de mayoría de edad', () => {
+  it('sin la declaración (o con false) → DATOS_INVALIDOS en declaraMayorEdad y no crea nada', async () => {
+    for (const valor of [undefined, false, 'true']) {
+      const { casoUso: caso, usuarios } = preparar();
+      await expect(
+        caso.ejecutar({ ...DATOS, declaraMayorEdad: valor }),
+      ).rejects.toMatchObject({
+        codigo: 'DATOS_INVALIDOS',
+        detalles: {
+          errores: [
+            {
+              campo: 'declaraMayorEdad',
+              errores: [
+                'Confirma que eres mayor de 18 años y que tus datos son verdaderos.',
+              ],
+            },
+          ],
+        },
+      });
+      expect(usuarios.usuarios).toHaveLength(0);
+    }
+  });
+
+  it('con la declaración se guarda la fecha en que se hizo', async () => {
+    const { casoUso: caso } = preparar();
+    const usuario = await caso.ejecutar(DATOS);
+    expect(usuario.mayoriaEdadDeclaradaEn).toBeInstanceOf(Date);
   });
 });

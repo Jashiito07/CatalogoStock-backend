@@ -32,6 +32,13 @@ export interface PropiedadesUsuario {
    * elimina. `null` si ya está verificado o si es el Vendedor.
    */
   limiteVerificacionCorreo: Date | null;
+  /** D-83: identificador fijo de la cuenta de Google vinculada; `null` si no hay. */
+  googleSub: string | null;
+  /**
+   * D-85: cuándo declaró «soy mayor de 18 años y mis datos son verdaderos»;
+   * `null` en las cuentas anteriores y en el Vendedor.
+   */
+  mayoriaEdadDeclaradaEn: Date | null;
   creadoEn: Date;
   actualizadoEn: Date;
 }
@@ -46,11 +53,17 @@ const MILISEGUNDOS_POR_DIA = 24 * 60 * 60 * 1000;
  */
 export type PropiedadesReconstituirUsuario = Omit<
   PropiedadesUsuario,
-  'eliminadoEn' | 'fechaNacimiento' | 'limiteVerificacionCorreo'
+  | 'eliminadoEn'
+  | 'fechaNacimiento'
+  | 'limiteVerificacionCorreo'
+  | 'googleSub'
+  | 'mayoriaEdadDeclaradaEn'
 > & {
   eliminadoEn?: Date | null;
   fechaNacimiento?: FechaNacimiento | null;
   limiteVerificacionCorreo?: Date | null;
+  googleSub?: string | null;
+  mayoriaEdadDeclaradaEn?: Date | null;
 };
 
 interface DatosNuevoUsuario {
@@ -66,6 +79,13 @@ export interface DatosNuevoCliente extends DatosNuevoUsuario {
   versionPrivacidad: string;
   /** D-72: el registro la exige; opcional aquí para los datos de prueba. */
   fechaNacimiento?: FechaNacimiento | null;
+  /** D-85: el registro la exige; opcional aquí para los datos de prueba. */
+  mayoriaEdadDeclarada?: boolean;
+  /**
+   * D-83: cuenta creada con Google. Su correo llega verificado por Google: no
+   * tiene plazo para verificarlo (D-73, D-84).
+   */
+  googleSub?: string | null;
 }
 
 export type DatosNuevoVendedor = DatosNuevoUsuario;
@@ -86,6 +106,8 @@ export interface UsuarioPublico {
   fechaNacimiento: string | null;
   /** D-73: hasta cuándo puede verificar el correo; `null` si no aplica. */
   verificarCorreoAntesDe: Date | null;
+  /** D-85: cuándo declaró ser mayor de edad; `null` si no lo hizo. */
+  mayoriaEdadDeclaradaEn: Date | null;
   creadoEn: Date;
 }
 
@@ -123,6 +145,7 @@ export class Usuario {
 
   /** Cliente nuevo: acepta el aviso de privacidad vigente en el momento del registro. */
   static crearCliente(datos: DatosNuevoCliente): Usuario {
+    const conGoogle = datos.googleSub !== undefined && datos.googleSub !== null;
     return new Usuario({
       id: datos.id,
       nombre: datos.nombre,
@@ -133,13 +156,17 @@ export class Usuario {
       activo: true,
       privacidadAceptadaEn: datos.ahora,
       versionPrivacidad: datos.versionPrivacidad,
-      correoVerificadoEn: null,
+      correoVerificadoEn: conGoogle ? datos.ahora : null,
       eliminadoEn: null,
       fechaNacimiento: datos.fechaNacimiento ?? null,
-      limiteVerificacionCorreo: new Date(
-        datos.ahora.getTime() +
-          DIAS_PARA_VERIFICAR_CORREO * MILISEGUNDOS_POR_DIA,
-      ),
+      limiteVerificacionCorreo: conGoogle
+        ? null
+        : new Date(
+            datos.ahora.getTime() +
+              DIAS_PARA_VERIFICAR_CORREO * MILISEGUNDOS_POR_DIA,
+          ),
+      googleSub: conGoogle ? (datos.googleSub ?? null) : null,
+      mayoriaEdadDeclaradaEn: datos.mayoriaEdadDeclarada ? datos.ahora : null,
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
@@ -164,6 +191,8 @@ export class Usuario {
       eliminadoEn: null,
       fechaNacimiento: null,
       limiteVerificacionCorreo: null,
+      googleSub: null,
+      mayoriaEdadDeclaradaEn: null,
       creadoEn: datos.ahora,
       actualizadoEn: datos.ahora,
     });
@@ -176,6 +205,8 @@ export class Usuario {
       eliminadoEn: propiedades.eliminadoEn ?? null,
       fechaNacimiento: propiedades.fechaNacimiento ?? null,
       limiteVerificacionCorreo: propiedades.limiteVerificacionCorreo ?? null,
+      googleSub: propiedades.googleSub ?? null,
+      mayoriaEdadDeclaradaEn: propiedades.mayoriaEdadDeclaradaEn ?? null,
     });
   }
 
@@ -229,6 +260,14 @@ export class Usuario {
 
   get limiteVerificacionCorreo(): Date | null {
     return this.#propiedades.limiteVerificacionCorreo;
+  }
+
+  get googleSub(): string | null {
+    return this.#propiedades.googleSub;
+  }
+
+  get mayoriaEdadDeclaradaEn(): Date | null {
+    return this.#propiedades.mayoriaEdadDeclaradaEn;
   }
 
   /**
@@ -288,6 +327,7 @@ export class Usuario {
       verificarCorreoAntesDe: this.tieneCorreoVerificado()
         ? null
         : this.limiteVerificacionCorreo,
+      mayoriaEdadDeclaradaEn: this.mayoriaEdadDeclaradaEn,
       creadoEn: this.creadoEn,
     };
   }

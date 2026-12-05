@@ -133,11 +133,13 @@ describe('RF-USU-05 (e2e): recuperación asistida y cambio de clave', () => {
         correo,
         telefono,
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);
+    await contexto.verificarCorreo();
     return (respuesta.body as { id: string }).id;
   }
 

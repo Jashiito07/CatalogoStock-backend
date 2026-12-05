@@ -20,6 +20,10 @@ import {
   Telefono,
 } from '../../../dominio/telefono.js';
 import { CumpleReglaDominio } from './regla-dominio.js';
+import {
+  MENSAJE_DECLARACION_MAYORIA_EDAD,
+  validarDeclaracionMayoriaEdad,
+} from '../../../dominio/mayoria-edad.js';
 
 /** Mensaje del dominio para la fecha recibida, o `null` si es válida (D-72). */
 function problemaFechaNacimiento(valor: unknown): string | null {
@@ -30,7 +34,9 @@ function problemaFechaNacimiento(valor: unknown): string | null {
     const detalles = (
       error as { detalles?: { errores?: { errores?: string[] }[] } }
     ).detalles;
-    return detalles?.errores?.[0]?.errores?.[0] ?? 'Ingresa tu fecha de nacimiento.';
+    return (
+      detalles?.errores?.[0]?.errores?.[0] ?? 'Ingresa tu fecha de nacimiento.'
+    );
   }
 }
 
@@ -82,6 +88,13 @@ export class RegistroClienteDto {
    */
   @FechaNacimientoValida()
   fechaNacimiento: string;
+
+  /** D-85: «Declaro que soy mayor de 18 años y que mis datos son verdaderos»; solo `true`. */
+  @CumpleReglaDominio(
+    validarDeclaracionMayoriaEdad,
+    MENSAJE_DECLARACION_MAYORIA_EDAD,
+  )
+  declaraMayorEdad: boolean;
 
   /** Debe ser booleano; si es `false` el caso de uso responde 422 `PRIVACIDAD_NO_ACEPTADA`. */
   @IsBoolean({ message: MENSAJE_ACEPTA_PRIVACIDAD })

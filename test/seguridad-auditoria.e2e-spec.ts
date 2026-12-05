@@ -50,11 +50,13 @@ describe('Auditoría E3 (e2e): arreglos de seguridad del backend', () => {
         correo: CORREO_CLIENTE,
         telefono: '0991234567',
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);
+    await contexto.verificarCorreo();
     const respuesta = await http()
       .post('/api/v1/autenticacion/ingreso/cliente')
       .send({ correo: CORREO_CLIENTE, clave: CLAVE })

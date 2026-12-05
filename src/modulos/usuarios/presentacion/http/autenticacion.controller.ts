@@ -5,7 +5,9 @@ import {
   HttpStatus,
   Inject,
   Post,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { LimiteIntentos } from '../../../../compartido/presentacion/limite-intentos.js';
 import { Publico } from '../../../../compartido/presentacion/publico.js';
 import { CerrarSesionCasoUso } from '../../aplicacion/casos-uso/cerrar-sesion.caso-uso.js';
@@ -15,7 +17,9 @@ import { RenovarSesionCasoUso } from '../../aplicacion/casos-uso/renovar-sesion.
 import { SolicitarRecuperacionPorCorreoCasoUso } from '../../aplicacion/casos-uso/solicitar-recuperacion-por-correo.caso-uso.js';
 import type { Canal } from '../../dominio/canal.js';
 import type { ActorAutenticado } from '../../dominio/propiedad.js';
+import { IngresarConGoogleCasoUso } from '../../aplicacion/casos-uso/ingresar-con-google.caso-uso.js';
 import { IngresoDto, TokenRenovacionDto } from './dto/autenticacion.dto.js';
+import { IngresoGoogleDto } from './dto/google.dto.js';
 import {
   ConfirmacionEliminacionDto,
   RecuperacionClaveDto,
@@ -25,6 +29,7 @@ import { EliminarCuentaPorCodigoCasoUso } from '../../aplicacion/casos-uso/elimi
 import { SolicitarEliminacionCuentaCasoUso } from '../../aplicacion/casos-uso/solicitar-eliminacion-cuenta.caso-uso.js';
 import { aRespuestaSesion, type RespuestaSesion } from './respuestas.js';
 import { UsuarioActual } from './usuario-actual.js';
+import { PermitidoSinVerificar } from './permitido-sin-verificar.js';
 
 /**
  * Sesión: ingreso por canal, renovación y salida (RF-USU-01, CA-01, D-09, D-19).
@@ -47,6 +52,8 @@ export class AutenticacionController {
     private readonly solicitarEliminacionCuenta: SolicitarEliminacionCuentaCasoUso,
     @Inject(EliminarCuentaPorCodigoCasoUso)
     private readonly eliminarCuentaPorCodigo: EliminarCuentaPorCodigoCasoUso,
+    @Inject(IngresarConGoogleCasoUso)
+    private readonly ingresarConGoogle: IngresarConGoogleCasoUso,
   ) {}
 
   /** POST /api/v1/autenticacion/ingreso/cliente — público; app móvil, solo Clientes (D-19). */
@@ -56,6 +63,32 @@ export class AutenticacionController {
   @LimiteIntentos('INGRESO')
   ingresarCliente(@Body() cuerpo: IngresoDto): Promise<RespuestaSesion> {
     return this.ingresar('APP', cuerpo);
+  }
+
+  /**
+   * POST /api/v1/autenticacion/google — público; app móvil, solo Clientes
+   * (D-83). 200 si la cuenta ya existía, 201 si se creó; 422
+   * `REGISTRO_INCOMPLETO` si es nueva y faltan sus datos. Mismo límite que el
+   * ingreso (D-17).
+   */
+  @Post('google')
+  @Publico()
+  @LimiteIntentos('INGRESO')
+  async google(
+    @Body() cuerpo: IngresoGoogleDto,
+    @Res({ passthrough: true }) respuesta: Response,
+  ): Promise<RespuestaSesion> {
+    const resultado = await this.ingresarConGoogle.ejecutar({
+      idToken: cuerpo.idToken,
+      nombre: cuerpo.nombre,
+      telefono: cuerpo.telefono,
+      fechaNacimiento: cuerpo.fechaNacimiento,
+      declaraMayorEdad: cuerpo.declaraMayorEdad,
+      aceptaPrivacidad: cuerpo.aceptaPrivacidad,
+      versionPrivacidad: cuerpo.versionPrivacidad,
+    });
+    respuesta.status(resultado.creada ? HttpStatus.CREATED : HttpStatus.OK);
+    return aRespuestaSesion(resultado.sesion);
   }
 
   /** POST /api/v1/autenticacion/ingreso/vendedor — público; panel web, solo el Vendedor (D-19). */
@@ -152,6 +185,7 @@ export class AutenticacionController {
    * idempotente → 204 sin cuerpo.
    */
   @Post('salida')
+  @PermitidoSinVerificar()
   @HttpCode(HttpStatus.NO_CONTENT)
   async salir(
     @UsuarioActual() actor: ActorAutenticado,

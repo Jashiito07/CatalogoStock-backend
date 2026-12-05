@@ -8,8 +8,12 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { esRutaPublica } from '../../../../compartido/presentacion/publico.js';
 import { ComprobarAccesoCasoUso } from '../../aplicacion/casos-uso/comprobar-acceso.caso-uso.js';
-import { TokenAccesoAusenteError } from '../../dominio/errores-autenticacion.js';
+import {
+  CorreoNoVerificadoError,
+  TokenAccesoAusenteError,
+} from '../../dominio/errores-autenticacion.js';
 import type { ActorAutenticado } from '../../dominio/propiedad.js';
+import { esPermitidoSinVerificar } from './permitido-sin-verificar.js';
 
 /** Solicitud con la identidad ya verificada por `GuardTokenAcceso`. */
 export interface SolicitudAutenticada extends Request {
@@ -30,7 +34,8 @@ const CABECERA_BEARER =
  * Comprueba la identidad con `ComprobarAccesoCasoUso`: firma y vencimiento del
  * JWT y, en cada solicitud, que la sesión siga vigente y la cuenta activa, con
  * el rol leído de la base (D-66). Los permisos los decide `GuardRoles` y la
- * propiedad, el caso de uso. Se registra como
+ * propiedad, el caso de uso. D-84: un Cliente con el correo sin verificar
+ * recibe 403 `CORREO_NO_VERIFICADO` salvo en las rutas `@PermitidoSinVerificar()`. Se registra como
  * `APP_GUARD` en `ProteccionRutasModule`, **después** del límite de intentos
  * (D-17) y **antes** del guard de roles.
  */
@@ -56,9 +61,16 @@ export class GuardTokenAcceso implements CanActivate {
     if (!coincidencia) {
       throw new TokenAccesoAusenteError();
     }
-    solicitud.usuarioActual = await this.comprobarAcceso.ejecutar(
-      coincidencia[1],
-    );
+    const acceso = await this.comprobarAcceso.ejecutar(coincidencia[1]);
+    // D-84: el Cliente con el correo sin verificar solo usa las rutas permitidas.
+    if (
+      acceso.rol === 'CLIENTE' &&
+      !acceso.correoVerificado &&
+      !esPermitidoSinVerificar(this.reflector, contexto)
+    ) {
+      throw new CorreoNoVerificadoError();
+    }
+    solicitud.usuarioActual = { id: acceso.id, rol: acceso.rol };
     return true;
   }
 }

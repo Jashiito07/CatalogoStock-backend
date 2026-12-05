@@ -33,6 +33,7 @@ const REGISTRO_MARIA = {
   correo: 'maria.zambrano@ejemplo.test',
   telefono: '0991234567',
   clave: CLAVE,
+  declaraMayorEdad: true,
   aceptaPrivacidad: true,
   fechaNacimiento: '1990-05-10',
   versionPrivacidad: VERSION_AVISO,
@@ -45,6 +46,7 @@ const CAMPOS_USUARIO_PUBLICO = [
   'creadoEn',
   'fechaNacimiento',
   'id',
+  'mayoriaEdadDeclaradaEn',
   'nombre',
   'privacidadAceptadaEn',
   'rol',
@@ -100,6 +102,7 @@ describe('Subfase 1.4 (e2e): protección de rutas por rol (RF-USU-03, CA-02)', (
       .post('/api/v1/usuarios/registro')
       .send(REGISTRO_MARIA)
       .expect(201);
+    await contexto.verificarCorreo();
     const respuesta = await http()
       .post('/api/v1/autenticacion/ingreso/cliente')
       .send({ correo: REGISTRO_MARIA.correo, clave: CLAVE })

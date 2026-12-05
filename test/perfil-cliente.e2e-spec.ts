@@ -19,6 +19,7 @@ const REGISTRO = {
   telefono: '0991234567',
   clave: CLAVE,
   fechaNacimiento: '1990-05-10',
+  declaraMayorEdad: true,
   aceptaPrivacidad: true,
   versionPrivacidad: VERSION_AVISO,
 };

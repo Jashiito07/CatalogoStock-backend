@@ -154,11 +154,13 @@ describe('Subfase 2.3 (e2e): productos (RF-PRO-01 a RF-PRO-05)', () => {
         correo: CORREO_CLIENTE,
         telefono: '0991234567',
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);
+    await contexto.verificarCorreo();
     vendedor = (
       await ingresar('vendedor', CORREO_VENDEDOR, CLAVE_VENDEDOR).expect(200)
     ).body as CuerpoSesion;

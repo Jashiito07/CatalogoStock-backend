@@ -112,3 +112,15 @@ export class PrivacidadDesactualizadaError extends ReglaNegocioError {
     );
   }
 }
+
+/**
+ * 403 `CORREO_NO_VERIFICADO` (D-84): el Cliente debe verificar su correo antes
+ * de usar la app. Solo se admiten las rutas marcadas con `@PermitidoSinVerificar()`.
+ */
+export class CorreoNoVerificadoError extends ErrorDominio {
+  readonly categoria = 'NO_AUTORIZADO';
+
+  constructor() {
+    super('CORREO_NO_VERIFICADO', 'Verifica tu correo para continuar.');
+  }
+}

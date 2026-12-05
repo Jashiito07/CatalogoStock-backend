@@ -114,11 +114,13 @@ describe('Usuarios, gestión (e2e): mensajes de ingreso y estado de los clientes
         correo,
         telefono,
         clave: CLAVE,
+        declaraMayorEdad: true,
         aceptaPrivacidad: true,
         fechaNacimiento: '1990-05-10',
         versionPrivacidad: VERSION_AVISO,
       })
       .expect(201);
+    await contexto.verificarCorreo();
     return (respuesta.body as { id: string }).id;
   }
 
@@ -564,6 +566,11 @@ describe('Usuarios, gestión (e2e): mensajes de ingreso y estado de los clientes
       await contexto.fuente.query(
         'UPDATE usuarios SET correo_verificado_en = $2 WHERE id = $1',
         [idLuis, '2026-11-10T15:30:00.000Z'],
+      );
+      // María queda sin verificar (el registro de prueba verifica a todos, D-84).
+      await contexto.fuente.query(
+        'UPDATE usuarios SET correo_verificado_en = NULL WHERE id = $1',
+        [idMaria],
       );
       const lista = (consulta: string) =>
         http()

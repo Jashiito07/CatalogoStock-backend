@@ -47,3 +47,10 @@ export {
   type EmisorTokenAcceso,
   type IdentidadTokenAcceso,
 } from './aplicacion/puertos/emisor-token-acceso.puerto.js';
+// Ingreso con Google (D-83): las pruebas sustituyen VERIFICADOR_GOOGLE por un
+// doble que nunca llama a Google.
+export {
+  type IdentidadGoogle,
+  VERIFICADOR_GOOGLE,
+  type VerificadorGoogle,
+} from './aplicacion/puertos/verificador-google.puerto.js';

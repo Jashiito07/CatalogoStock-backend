@@ -23,6 +23,8 @@ export interface RespuestaUsuario {
   fechaNacimiento: string | null;
   /** D-73: hasta cuándo puede verificar el correo; `null` si ya lo hizo o no aplica. */
   verificarCorreoAntesDe: string | null;
+  /** D-85: cuándo declaró ser mayor de edad (ISO); `null` si no lo hizo. */
+  mayoriaEdadDeclaradaEn: string | null;
   creadoEn: string;
 }
 
@@ -114,6 +116,8 @@ export function aRespuestaUsuario(usuario: UsuarioPublico): RespuestaUsuario {
     fechaNacimiento: usuario.fechaNacimiento,
     verificarCorreoAntesDe:
       usuario.verificarCorreoAntesDe?.toISOString() ?? null,
+    mayoriaEdadDeclaradaEn:
+      usuario.mayoriaEdadDeclaradaEn?.toISOString() ?? null,
     creadoEn: usuario.creadoEn.toISOString(),
   };
 }
