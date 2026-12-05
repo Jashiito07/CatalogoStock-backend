@@ -94,6 +94,33 @@ describe('Google, correo verificado y mayoría de edad (e2e): D-83, D-84, D-85',
       expect(Number(total)).toBe(0);
     });
 
+    it('GET /usuarios entrega al Vendedor la fecha de nacimiento y la declaración para ver la edad', async () => {
+      await contexto.app.get(CrearVendedorCasoUso).ejecutar({
+        correo: 'vendedor.edad@ejemplo.test',
+        nombre: 'Vendedor Edad',
+        telefono: '0991112233',
+        clave: 'Vendedor2026',
+      });
+      await http().post('/api/v1/usuarios/registro').send(REGISTRO).expect(201);
+      const { tokenAcceso } = (
+        await http()
+          .post('/api/v1/autenticacion/ingreso/vendedor')
+          .send({ correo: 'vendedor.edad@ejemplo.test', clave: 'Vendedor2026' })
+          .expect(200)
+      ).body as CuerpoSesion;
+
+      const respuesta = await http()
+        .get('/api/v1/usuarios')
+        .set('Authorization', `Bearer ${tokenAcceso}`)
+        .expect(200);
+      const [cliente] = respuesta.body.elementos as {
+        fechaNacimiento: string | null;
+        mayoriaEdadDeclaradaEn: string | null;
+      }[];
+      expect(cliente?.fechaNacimiento).toBe('1990-05-10');
+      expect(Date.parse(cliente?.mayoriaEdadDeclaradaEn ?? '')).not.toBeNaN();
+    });
+
     it('con la declaración se guarda su fecha y la API la devuelve', async () => {
       const respuesta = await http()
         .post('/api/v1/usuarios/registro')

@@ -541,7 +541,9 @@ describe('RF-USU-05 (e2e): recuperación asistida y cambio de clave', () => {
         'correo',
         'correoVerificadoEn',
         'creadoEn',
+        'fechaNacimiento',
         'id',
+        'mayoriaEdadDeclaradaEn',
         'nombre',
         'telefono',
       ]);
