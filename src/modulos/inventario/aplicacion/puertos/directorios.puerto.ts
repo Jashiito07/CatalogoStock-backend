@@ -35,6 +35,12 @@ export interface CatalogoProductos {
     filtro: { marcaId?: string; clave?: string },
   ): Promise<ProductoInventario[]>;
 
+  /**
+   * Productos no eliminados con esos ids, de cualquier Vendedor (D-88: el
+   * Cliente consulta los de su carrito). Los que no existen se omiten.
+   */
+  buscarPorIds(ids: readonly string[]): Promise<ProductoInventario[]>;
+
   /** Fija la disponibilidad calculada (D-47, D-74) y devuelve el producto. */
   fijarDisponibilidad(
     idProducto: string,

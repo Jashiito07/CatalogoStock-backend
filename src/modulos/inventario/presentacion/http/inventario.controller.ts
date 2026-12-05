@@ -17,6 +17,11 @@ import {
   UsuarioActual,
 } from '../../../usuarios/index.js';
 import { AjustarStockCasoUso } from '../../aplicacion/casos-uso/ajustar-stock.caso-uso.js';
+import {
+  ConsultarDisponibilidadCasoUso,
+  type EstadoProductoPublico,
+  validarIdsDisponibilidad,
+} from '../../aplicacion/casos-uso/consultar-disponibilidad.caso-uso.js';
 import { ListarInventarioCasoUso } from '../../aplicacion/casos-uso/listar-inventario.caso-uso.js';
 import { ListarMovimientosCasoUso } from '../../aplicacion/casos-uso/listar-movimientos.caso-uso.js';
 import { ProgramarReposicionCasoUso } from '../../aplicacion/casos-uso/programar-reposicion.caso-uso.js';
@@ -39,7 +44,7 @@ import {
 /**
  * Rutas del inventario (RF-INV-01 a RF-INV-05; contrato de inventario). Todas
  * son solo del Vendedor (`@Roles('VENDEDOR')`: un Cliente recibe 403 y queda
- * `ACCESO_DENEGADO`, CA-02).
+ * `ACCESO_DENEGADO`, CA-02), salvo `GET /inventario/disponibilidad` (D-88).
  */
 @Controller('inventario')
 export class InventarioController {
@@ -52,7 +57,25 @@ export class InventarioController {
     private readonly programarReposicion: ProgramarReposicionCasoUso,
     @Inject(ListarMovimientosCasoUso)
     private readonly listarMovimientos: ListarMovimientosCasoUso,
+    @Inject(ConsultarDisponibilidadCasoUso)
+    private readonly consultarDisponibilidad: ConsultarDisponibilidadCasoUso,
   ) {}
+
+  /**
+   * GET /api/v1/inventario/disponibilidad?ids=… — Cliente o Vendedor (D-88;
+   * contrato carrito.md). Estado y fecha de reposición de los productos del
+   * carrito; nunca el stock ni el precio. Va antes de las rutas `:idProducto`.
+   */
+  @Get('disponibilidad')
+  async disponibilidad(
+    @Query('ids') ids: unknown,
+  ): Promise<{ elementos: EstadoProductoPublico[] }> {
+    return {
+      elementos: await this.consultarDisponibilidad.ejecutar(
+        validarIdsDisponibilidad(ids),
+      ),
+    };
+  }
 
   /** GET /api/v1/inventario — Vendedor (RF-INV-01, RF-INV-03). */
   @Get()

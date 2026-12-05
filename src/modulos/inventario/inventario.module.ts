@@ -25,6 +25,7 @@ import {
 } from '../usuarios/index.js';
 import { AjustarStockCasoUso } from './aplicacion/casos-uso/ajustar-stock.caso-uso.js';
 import { ListarInventarioCasoUso } from './aplicacion/casos-uso/listar-inventario.caso-uso.js';
+import { ConsultarDisponibilidadCasoUso } from './aplicacion/casos-uso/consultar-disponibilidad.caso-uso.js';
 import { ListarMovimientosCasoUso } from './aplicacion/casos-uso/listar-movimientos.caso-uso.js';
 import { ProgramarReposicionCasoUso } from './aplicacion/casos-uso/programar-reposicion.caso-uso.js';
 import {
@@ -171,6 +172,19 @@ import { InventarioController } from './presentacion/http/inventario.controller.
         productos: CatalogoProductos,
         usuarios: DirectorioUsuariosInventario,
       ) => new ListarMovimientosCasoUso(existencias, productos, usuarios),
+    },
+    {
+      provide: ConsultarDisponibilidadCasoUso,
+      inject: [
+        CATALOGO_PRODUCTOS,
+        DIRECTORIO_MARCAS_INVENTARIO,
+        EXISTENCIA_REPOSITORIO,
+      ],
+      useFactory: (
+        productos: CatalogoProductos,
+        marcas: DirectorioMarcasInventario,
+        existencias: ExistenciaRepositorio,
+      ) => new ConsultarDisponibilidadCasoUso(productos, marcas, existencias),
     },
   ],
 })

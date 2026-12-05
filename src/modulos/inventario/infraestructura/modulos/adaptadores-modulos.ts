@@ -59,6 +59,11 @@ export class CatalogoProductosModuloProductos implements CatalogoProductos {
     return productos.map(aInventario);
   }
 
+  async buscarPorIds(ids: readonly string[]): Promise<ProductoInventario[]> {
+    const productos = await this.productos.buscarPorIds(ids);
+    return productos.map(aInventario);
+  }
+
   async fijarDisponibilidad(
     idProducto: string,
     disponibilidad: DisponibilidadCalculada,

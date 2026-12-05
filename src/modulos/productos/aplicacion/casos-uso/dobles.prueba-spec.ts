@@ -99,6 +99,14 @@ export class ProductoRepositorioEnMemoria implements ProductoRepositorio {
     return this.buscarPorId(id);
   }
 
+  buscarPorIds(ids: readonly string[]): Promise<Producto[]> {
+    return Promise.resolve(
+      this.productos.filter(
+        (p) => ids.includes(p.id) && !this.eliminados.has(p.id),
+      ),
+    );
+  }
+
   async listarTodos(filtro: FiltroProductos): Promise<Producto[]> {
     const pagina = await this.listar(filtro, { pagina: 1, tamanio: 100_000 });
     return [...pagina.elementos];

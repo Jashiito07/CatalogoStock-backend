@@ -23,6 +23,15 @@ export class ProductosServicio {
     return producto === null ? null : producto.aPublico();
   }
 
+  /** Los productos no eliminados con esos ids (los demás se omiten). D-88. */
+  async buscarPorIds(ids: readonly string[]): Promise<ProductoPublico[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const productos = await this.productos.buscarPorIds(ids);
+    return productos.map((producto) => producto.aPublico());
+  }
+
   /**
    * Crea un producto con exactamente las mismas validaciones y la misma
    * bitácora (`PRODUCTO_CREADO`) que `POST /productos` (RF-PRO-01, CA-04).
