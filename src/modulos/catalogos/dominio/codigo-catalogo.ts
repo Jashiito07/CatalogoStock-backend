@@ -1,0 +1,271 @@
+import { Dinero } from '../../../compartido/dominio/dinero.js';
+import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
+import type { BorradorExtraido } from './lectura/borrador-extraido.js';
+
+/**
+ * Código del PDF de una campaña (D-91 a D-93): lo que el Cliente pide **por encargo**
+ * escribiendo el «CÓD.» (Yanbal) o la «Ref.» (Leonisa) que ve en el catálogo. TypeScript
+ * puro: sin NestJS ni TypeORM.
+ *
+ * - El nombre y el precio salen de la lectura del PDF; el Vendedor puede corregirlos.
+ * - Vale el precio de oferta (`precio`); el normal (`precioNormal`) es solo referencia
+ *   (D-93). Dinero exacto en texto decimal, nunca `number`.
+ * - Sin precio no se puede pedir (RN-07: el precio lo decide el servidor, nunca se adivina).
+ */
+
+export const LONGITUD_MAXIMA_CODIGO = 20;
+export const LONGITUD_MINIMA_NOMBRE_CODIGO = 2;
+export const LONGITUD_MAXIMA_NOMBRE_CODIGO = 160;
+
+const FORMATO_CODIGO = /^[A-Z0-9]{1,20}$/;
+const FORMATO_PRECIO = /^\d{1,5}(\.\d{1,2})?$/;
+
+export const MENSAJE_CODIGO_INVALIDO =
+  'El código debe tener de 1 a 20 letras o dígitos, sin espacios ni símbolos.';
+export const MENSAJE_NOMBRE_CODIGO_INVALIDO =
+  'El nombre debe tener de 2 a 160 caracteres.';
+export const MENSAJE_PRECIO_CODIGO_INVALIDO =
+  'El precio debe ser un texto decimal mayor que 0, hasta 99999.99 y con 2 decimales como máximo (ej.: "12.50").';
+export const MENSAJE_PRECIO_NORMAL_INVALIDO =
+  'El precio normal debe ser mayor que el precio de oferta, o vacío si no hay oferta.';
+
+/** Advertencias que el Vendedor revisa en el panel (salen del lector del PDF). */
+export type AdvertenciaCodigo = string;
+
+/**
+ * Código tal como se busca: sin espacios y en mayúsculas («cód. 2037» no, «2037» sí).
+ * `null` si no tiene la forma de un código.
+ */
+export function normalizarCodigoCatalogo(entrada: unknown): string | null {
+  if (typeof entrada !== 'string') {
+    return null;
+  }
+  const limpio = entrada.replace(/\s+/g, '').toUpperCase();
+  return FORMATO_CODIGO.test(limpio) ? limpio : null;
+}
+
+/** Igual que `normalizarCodigoCatalogo`, pero falla con 400 en el campo `codigo`. */
+export function validarCodigoCatalogo(entrada: unknown): string {
+  const codigo = normalizarCodigoCatalogo(entrada);
+  if (codigo === null) {
+    throw errorDeCampo('codigo', MENSAJE_CODIGO_INVALIDO);
+  }
+  return codigo;
+}
+
+/** Nombre de 2 a 160 caracteres tras recortar y unir espacios repetidos. */
+export function validarNombreCodigo(entrada: unknown): string {
+  if (typeof entrada !== 'string') {
+    throw errorDeCampo('nombre', MENSAJE_NOMBRE_CODIGO_INVALIDO);
+  }
+  const limpio = entrada.trim().replace(/\s+/g, ' ');
+  const largo = [...limpio].length;
+  if (largo < LONGITUD_MINIMA_NOMBRE_CODIGO || largo > LONGITUD_MAXIMA_NOMBRE_CODIGO) {
+    throw errorDeCampo('nombre', MENSAJE_NOMBRE_CODIGO_INVALIDO);
+  }
+  return limpio;
+}
+
+/** Precio en texto decimal (`"39"` → `"39.00"`), mayor que 0; falla con 400 en `campo`. */
+export function validarPrecioCodigo(
+  entrada: unknown,
+  campo: 'precio' | 'precioNormal' = 'precio',
+): string {
+  const mensaje =
+    campo === 'precio' ? MENSAJE_PRECIO_CODIGO_INVALIDO : MENSAJE_PRECIO_NORMAL_INVALIDO;
+  if (typeof entrada !== 'string' || !FORMATO_PRECIO.test(entrada.trim())) {
+    throw errorDeCampo(campo, mensaje);
+  }
+  const dinero = Dinero.desdeTexto(entrada.trim());
+  if (!dinero.esMayorQue(Dinero.CERO)) {
+    throw errorDeCampo(campo, mensaje);
+  }
+  return dinero.aTexto();
+}
+
+/** Vista pública de un código (sin el Vendedor). */
+export interface CodigoCatalogoPublico {
+  id: string;
+  idCatalogo: string;
+  codigo: string;
+  nombre: string;
+  precio: string | null;
+  precioNormal: string | null;
+  pagina: number;
+  advertencias: AdvertenciaCodigo[];
+  corregido: boolean;
+}
+
+export interface DatosCodigoCatalogo {
+  id: string;
+  idCatalogo: string;
+  codigo: string;
+  nombre: string;
+  precio: string | null;
+  precioNormal: string | null;
+  pagina: number;
+  advertencias: AdvertenciaCodigo[];
+  corregido: boolean;
+}
+
+export interface CambiosCodigoCatalogo {
+  nombre?: unknown;
+  precio?: unknown;
+  /** `null` quita el precio normal (no hay oferta). */
+  precioNormal?: unknown;
+}
+
+/** El precio normal solo tiene sentido si es mayor que el de oferta. */
+function precioNormalCoherente(precio: string | null, precioNormal: string | null): string | null {
+  if (precio === null || precioNormal === null) {
+    return precioNormal;
+  }
+  return Dinero.desdeTexto(precioNormal).esMayorQue(Dinero.desdeTexto(precio))
+    ? precioNormal
+    : null;
+}
+
+export class CodigoCatalogo {
+  private constructor(private readonly datos: DatosCodigoCatalogo) {}
+
+  static reconstituir(datos: DatosCodigoCatalogo): CodigoCatalogo {
+    return new CodigoCatalogo({ ...datos, advertencias: [...datos.advertencias] });
+  }
+
+  get id(): string {
+    return this.datos.id;
+  }
+  get idCatalogo(): string {
+    return this.datos.idCatalogo;
+  }
+  get codigo(): string {
+    return this.datos.codigo;
+  }
+  get nombre(): string {
+    return this.datos.nombre;
+  }
+  get precio(): string | null {
+    return this.datos.precio;
+  }
+  get precioNormal(): string | null {
+    return this.datos.precioNormal;
+  }
+  get pagina(): number {
+    return this.datos.pagina;
+  }
+  get advertencias(): AdvertenciaCodigo[] {
+    return [...this.datos.advertencias];
+  }
+  get corregido(): boolean {
+    return this.datos.corregido;
+  }
+
+  /** D-91: solo se puede pedir por encargo si tiene precio (RN-07). */
+  get pedible(): boolean {
+    return this.datos.precio !== null;
+  }
+
+  /**
+   * El Vendedor corrige el nombre o los precios leídos del PDF. Queda `corregido` y sin
+   * advertencias: ya lo revisó una persona. Devuelve una instancia nueva.
+   */
+  corregir(cambios: CambiosCodigoCatalogo): CodigoCatalogo {
+    const nombre =
+      cambios.nombre === undefined ? this.datos.nombre : validarNombreCodigo(cambios.nombre);
+    const precio =
+      cambios.precio === undefined ? this.datos.precio : validarPrecioCodigo(cambios.precio);
+    let precioNormal = this.datos.precioNormal;
+    if (cambios.precioNormal === null) {
+      precioNormal = null;
+    } else if (cambios.precioNormal !== undefined) {
+      precioNormal = validarPrecioCodigo(cambios.precioNormal, 'precioNormal');
+      if (precioNormalCoherente(precio, precioNormal) === null) {
+        throw errorDeCampo('precioNormal', MENSAJE_PRECIO_NORMAL_INVALIDO);
+      }
+    }
+    return new CodigoCatalogo({
+      ...this.datos,
+      nombre,
+      precio,
+      // Si se baja el precio normal por debajo del nuevo precio, deja de ser oferta.
+      precioNormal: precioNormalCoherente(precio, precioNormal),
+      advertencias: [],
+      corregido: true,
+    });
+  }
+
+  aPublico(): CodigoCatalogoPublico {
+    return { ...this.datos, advertencias: [...this.datos.advertencias] };
+  }
+}
+
+const ADVERTENCIAS_DESCARTADAS: ReadonlySet<string> = new Set([
+  'CODIGO_REPETIDO',
+  'YA_IMPORTADO',
+  'EMPAREJADO_POR_NOMBRE',
+  'EMPAREJAMIENTO_AMBIGUO',
+]);
+
+/** Prioridad al elegir entre dos lecturas del mismo código: con precio y con menos dudas. */
+function mejorQue(a: BorradorExtraido, b: BorradorExtraido): boolean {
+  if ((a.precio !== null) !== (b.precio !== null)) {
+    return a.precio !== null;
+  }
+  return a.advertencias.length < b.advertencias.length;
+}
+
+/**
+ * Convierte lo que leyó el lector del PDF en el índice de la campaña (D-91):
+ *
+ * - descarta lo que no tiene código válido (el Cliente pide por código);
+ * - un código repetido en el PDF (tonos, páginas de oferta) queda **una sola vez**: la
+ *   lectura con precio y con menos advertencias, y conserva `CODIGO_REPETIDO` para que
+ *   el Vendedor lo revise;
+ * - el orden es el del PDF (página y posición).
+ */
+export function codigosDesdeLectura(
+  idCatalogo: string,
+  borradores: readonly BorradorExtraido[],
+  generarId: () => string,
+): CodigoCatalogo[] {
+  const elegidos = new Map<string, BorradorExtraido>();
+  const repetidos = new Set<string>();
+  for (const borrador of borradores) {
+    const codigo = normalizarCodigoCatalogo(borrador.codigo);
+    if (codigo === null) {
+      continue;
+    }
+    const actual = elegidos.get(codigo);
+    if (actual === undefined) {
+      elegidos.set(codigo, borrador);
+      continue;
+    }
+    repetidos.add(codigo);
+    if (mejorQue(borrador, actual)) {
+      elegidos.set(codigo, borrador);
+    }
+  }
+  return [...elegidos.entries()]
+    .toSorted(([, a], [, b]) => a.pagina - b.pagina || a.posicion - b.posicion)
+    .map(([codigo, borrador]) => {
+      // Las advertencias de la importación retirada (D-65) no aplican al índice.
+      const advertencias = new Set<string>(
+        borrador.advertencias.filter((a) => !ADVERTENCIAS_DESCARTADAS.has(a)),
+      );
+      if (repetidos.has(codigo)) {
+        advertencias.add('CODIGO_REPETIDO');
+      }
+      const nombre = borrador.nombre.trim().replace(/\s+/g, ' ').slice(0, LONGITUD_MAXIMA_NOMBRE_CODIGO);
+      return CodigoCatalogo.reconstituir({
+        id: generarId(),
+        idCatalogo,
+        codigo,
+        nombre: nombre.length >= LONGITUD_MINIMA_NOMBRE_CODIGO ? nombre : `Código ${codigo}`,
+        precio: borrador.precio,
+        precioNormal: precioNormalCoherente(borrador.precio, borrador.precioNormal),
+        pagina: borrador.pagina,
+        advertencias: [...advertencias],
+        corregido: false,
+      });
+    });
+}

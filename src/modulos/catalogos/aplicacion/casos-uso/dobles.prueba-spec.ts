@@ -13,11 +13,19 @@ import type {
 } from '../../../auditoria/index.js';
 import type { MarcaPublica } from '../../../marcas/index.js';
 import type { Catalogo } from '../../dominio/catalogo.js';
+import type { CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
+import type { PaginaTexto } from '../../dominio/lectura/texto-pagina.js';
 import type {
   AlmacenCatalogos,
   ArchivoCatalogo,
 } from '../puertos/almacen-catalogos.puerto.js';
 import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
+import type {
+  CodigoCatalogoRepositorio,
+  ConteoCodigos,
+} from '../puertos/codigo-catalogo.repositorio.js';
+import type { LectorPdf } from '../puertos/lector-pdf.puerto.js';
+import type { PlanificadorLecturas } from '../puertos/planificador-lecturas.puerto.js';
 import type { DirectorioMarcasCatalogos } from '../puertos/directorio-marcas.puerto.js';
 
 export const INICIO = new Date('2026-12-01T15:00:00.000Z');
@@ -135,6 +143,21 @@ export class CatalogoRepositorioEnMemoria implements CatalogoRepositorio {
     return Promise.resolve();
   }
 
+  actualizarLectura(catalogo: Catalogo): Promise<void> {
+    this.catalogos = this.catalogos.map((c) =>
+      c.id === catalogo.id ? c.conLectura(catalogo.estadoLectura) : c,
+    );
+    return Promise.resolve();
+  }
+
+  listarConLecturaPendiente(): Promise<Catalogo[]> {
+    return Promise.resolve(
+      this.catalogos.filter(
+        (c) => c.estadoLectura === 'PENDIENTE' || c.estadoLectura === 'PROCESANDO',
+      ),
+    );
+  }
+
   eliminar(id: string): Promise<boolean> {
     const antes = this.catalogos.length;
     this.catalogos = this.catalogos.filter((c) => c.id !== id);
@@ -207,4 +230,95 @@ export class AuditoriaFalsa implements ServicioAuditoria {
   registrarSinInterrumpir(): Promise<void> {
     return Promise.resolve();
   }
+}
+
+/** Índice de códigos en memoria, con la regla de un código por catálogo. */
+export class CodigoRepositorioEnMemoria implements CodigoCatalogoRepositorio {
+  codigos: CodigoCatalogo[] = [];
+
+  reemplazar(idCatalogo: string, codigos: readonly CodigoCatalogo[]): Promise<void> {
+    const claves = new Set(codigos.map((c) => c.codigo));
+    if (claves.size !== codigos.length) {
+      return Promise.reject(new Error('uq_catalogo_codigos_codigo'));
+    }
+    this.codigos = [...this.codigos.filter((c) => c.idCatalogo !== idCatalogo), ...codigos];
+    return Promise.resolve();
+  }
+
+  listar(idCatalogo: string): Promise<CodigoCatalogo[]> {
+    return Promise.resolve(this.codigos.filter((c) => c.idCatalogo === idCatalogo));
+  }
+
+  buscarPorCodigo(idCatalogo: string, codigo: string): Promise<CodigoCatalogo | null> {
+    return Promise.resolve(
+      this.codigos.find((c) => c.idCatalogo === idCatalogo && c.codigo === codigo) ?? null,
+    );
+  }
+
+  buscarPorId(idCatalogo: string, id: string): Promise<CodigoCatalogo | null> {
+    return Promise.resolve(
+      this.codigos.find((c) => c.idCatalogo === idCatalogo && c.id === id) ?? null,
+    );
+  }
+
+  actualizar(codigo: CodigoCatalogo): Promise<void> {
+    this.codigos = this.codigos.map((c) => (c.id === codigo.id ? codigo : c));
+    return Promise.resolve();
+  }
+
+  contar(idsCatalogo: readonly string[]): Promise<Map<string, ConteoCodigos>> {
+    const conteos = new Map<string, ConteoCodigos>();
+    for (const c of this.codigos.filter((x) => idsCatalogo.includes(x.idCatalogo))) {
+      const actual = conteos.get(c.idCatalogo) ?? { codigos: 0, sinPrecio: 0 };
+      conteos.set(c.idCatalogo, {
+        codigos: actual.codigos + 1,
+        sinPrecio: actual.sinPrecio + (c.precio === null ? 1 : 0),
+      });
+    }
+    return Promise.resolve(conteos);
+  }
+}
+
+/** Planificador que solo anota lo programado. */
+export class PlanificadorFalso implements PlanificadorLecturas {
+  readonly programados: string[] = [];
+
+  programar(idCatalogo: string): void {
+    this.programados.push(idCatalogo);
+  }
+}
+
+/** Lector que devuelve las páginas indicadas (o falla con `error`). */
+export class LectorPdfFalso implements LectorPdf {
+  paginas: PaginaTexto[] = [];
+  error: Error | undefined;
+
+  leer(): Promise<PaginaTexto[]> {
+    return this.error ? Promise.reject(this.error) : Promise.resolve(this.paginas);
+  }
+}
+
+/** Página con un producto por bloque de líneas al estilo Yanbal (nombre, precios y CÓD.). */
+export function paginaYanbal(
+  numero: number,
+  productos: readonly { nombre: string; precio?: string; normal?: string; codigo: string }[],
+): PaginaTexto {
+  const bloques: PaginaTexto['bloques'][number][] = [];
+  productos.forEach((p, i) => {
+    const x = 20 + (i % 2) * 260;
+    let y = 40 + Math.floor(i / 2) * 200;
+    const linea = (texto: string, altura = 10) => {
+      bloques.push({ texto, x0: x, y0: y, x1: x + 200, y1: y + altura, altura });
+      y += altura + 6;
+    };
+    linea(p.nombre, 12);
+    if (p.precio !== undefined) {
+      linea(`OFERTA US$ ${p.precio}`);
+    }
+    if (p.normal !== undefined) {
+      linea(`P. Normal US$ ${p.normal}`);
+    }
+    linea(`CÓD. ${p.codigo}`);
+  });
+  return { numero, ancho: 540, alto: 720, bloques };
 }

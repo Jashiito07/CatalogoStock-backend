@@ -1,11 +1,14 @@
 import type { MarcaPublica } from '../../marcas/index.js';
 import type { Catalogo, CatalogoPublico } from '../dominio/catalogo.js';
+import type { ConteoCodigos } from './puertos/codigo-catalogo.repositorio.js';
 import type { DirectorioMarcasCatalogos } from './puertos/directorio-marcas.puerto.js';
 
 /** Un catálogo con su marca, para armar la respuesta del contrato. */
 export interface VistaCatalogo {
   catalogo: CatalogoPublico;
   marca: MarcaPublica;
+  /** Códigos del índice (D-91); `null` si todavía no hay índice. */
+  conteo?: ConteoCodigos | null;
 }
 
 /**

@@ -41,6 +41,7 @@ interface CuerpoCatalogo {
   marca: { id: string; nombre: string; color: string; textoSobreColor: string };
   tamanioBytes: number;
   estado: 'VIGENTE' | 'ARCHIVADO';
+  lectura: { estado: string; codigos: number; sinPrecio: number };
   urlArchivo: string;
   creadoEn: string;
   archivadoEn: string | null;
@@ -229,6 +230,8 @@ describe('Catálogos en PDF (e2e): RF-CAT-01, D-65', () => {
         },
         tamanioBytes: contenido.length,
         estado: 'VIGENTE',
+        // D-91: la lectura del PDF corre después, en segundo plano.
+        lectura: { estado: 'PENDIENTE', codigos: 0, sinPrecio: 0 },
         urlArchivo: `${RUTA}/${cuerpo.id}/archivo`,
         creadoEn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
         archivadoEn: null,

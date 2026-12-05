@@ -43,9 +43,13 @@ describe('Catalogo (D-65, RF-CAT-01)', () => {
       marcaId: MARCA.toLowerCase(),
       tamanioBytes: 1234,
       estado: 'VIGENTE',
+      // D-91: la lectura del PDF empieza pendiente.
+      estadoLectura: 'PENDIENTE',
       creadoEn: AHORA,
       archivadoEn: null,
     });
+    expect(catalogo.conLectura('LISTA').estadoLectura).toBe('LISTA');
+    expect(catalogo.estadoLectura).toBe('PENDIENTE');
     expect(catalogo.nombreArchivo).toBe(`${ID}.pdf`);
     expect(catalogo.rutaArchivo).toBe(`catalogos/${ID}.pdf`);
     expect(catalogo.perteneceA('v1')).toBe(true);

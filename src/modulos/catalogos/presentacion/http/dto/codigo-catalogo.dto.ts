@@ -1,0 +1,49 @@
+import { ValidateIf } from 'class-validator';
+import { CumpleReglaDominio } from '../../../../../compartido/presentacion/regla-dominio.js';
+import {
+  MENSAJE_CODIGO_INVALIDO,
+  MENSAJE_NOMBRE_CODIGO_INVALIDO,
+  MENSAJE_PRECIO_CODIGO_INVALIDO,
+  MENSAJE_PRECIO_NORMAL_INVALIDO,
+  validarCodigoCatalogo,
+  validarNombreCodigo,
+  validarPrecioCodigo,
+} from '../../../dominio/codigo-catalogo.js';
+import {
+  MENSAJE_MARCA_ID_INVALIDO,
+  validarMarcaIdCatalogo,
+} from '../../../dominio/catalogo.js';
+
+const presente = (_objeto: unknown, valor: unknown): boolean => valor !== undefined;
+const conValor = (_objeto: unknown, valor: unknown): boolean =>
+  valor !== undefined && valor !== null;
+
+/** Consulta de `GET /api/v1/catalogos/codigos/buscar` (D-91). */
+export class BuscarCodigoDto {
+  @CumpleReglaDominio(validarMarcaIdCatalogo, MENSAJE_MARCA_ID_INVALIDO)
+  marcaId: string;
+
+  @CumpleReglaDominio(validarCodigoCatalogo, MENSAJE_CODIGO_INVALIDO)
+  codigo: string;
+}
+
+/**
+ * Cuerpo parcial de `PATCH /api/v1/catalogos/{id}/codigos/{idCodigo}` (D-91). Precios
+ * como texto decimal («39.00»), nunca número. `precioNormal: null` quita la oferta.
+ */
+export class CorregirCodigoDto {
+  @ValidateIf(presente)
+  @CumpleReglaDominio(validarNombreCodigo, MENSAJE_NOMBRE_CODIGO_INVALIDO)
+  nombre?: string;
+
+  @ValidateIf(presente)
+  @CumpleReglaDominio(validarPrecioCodigo, MENSAJE_PRECIO_CODIGO_INVALIDO)
+  precio?: string;
+
+  @ValidateIf(conValor)
+  @CumpleReglaDominio(
+    (valor) => validarPrecioCodigo(valor, 'precioNormal'),
+    MENSAJE_PRECIO_NORMAL_INVALIDO,
+  )
+  precioNormal?: string | null;
+}

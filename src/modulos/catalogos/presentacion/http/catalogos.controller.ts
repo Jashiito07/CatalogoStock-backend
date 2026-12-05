@@ -7,7 +7,9 @@ import {
   HttpStatus,
   Inject,
   Param,
+  Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -23,15 +25,25 @@ import {
   Roles,
   UsuarioActual,
 } from '../../../usuarios/index.js';
+import { BuscarCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
+import { CorregirCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/corregir-codigo-catalogo.caso-uso.js';
 import { EliminarCatalogoCasoUso } from '../../aplicacion/casos-uso/eliminar-catalogo.caso-uso.js';
+import { ListarCodigosCatalogoCasoUso } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
 import { ListarCatalogosCasoUso } from '../../aplicacion/casos-uso/listar-catalogos.caso-uso.js';
 import { ObtenerArchivoCatalogoCasoUso } from '../../aplicacion/casos-uso/obtener-archivo-catalogo.caso-uso.js';
 import { PublicarCatalogoCasoUso } from '../../aplicacion/casos-uso/publicar-catalogo.caso-uso.js';
 import { TAMANIO_MAXIMO_CATALOGO_BYTES } from '../../dominio/catalogo.js';
 import { PublicarCatalogoDto } from './dto/catalogo.dto.js';
+import { BuscarCodigoDto, CorregirCodigoDto } from './dto/codigo-catalogo.dto.js';
 import {
+  aCodigoVendedor,
   aRespuestaCatalogo,
+  aRespuestaCodigoEncontrado,
+  aRespuestaIndice,
   type RespuestaCatalogo,
+  type RespuestaCodigoEncontrado,
+  type RespuestaCodigoVendedor,
+  type RespuestaIndiceCodigos,
   type RespuestaListaCatalogos,
 } from './respuestas.js';
 
@@ -57,7 +69,58 @@ export class CatalogosController {
     private readonly obtenerArchivo: ObtenerArchivoCatalogoCasoUso,
     @Inject(EliminarCatalogoCasoUso)
     private readonly eliminarCatalogo: EliminarCatalogoCasoUso,
+    @Inject(ListarCodigosCatalogoCasoUso)
+    private readonly listarCodigos: ListarCodigosCatalogoCasoUso,
+    @Inject(BuscarCodigoCatalogoCasoUso)
+    private readonly buscarCodigo: BuscarCodigoCatalogoCasoUso,
+    @Inject(CorregirCodigoCatalogoCasoUso)
+    private readonly corregirCodigo: CorregirCodigoCatalogoCasoUso,
   ) {}
+
+  /**
+   * GET /api/v1/catalogos/codigos/buscar?marcaId=&codigo= — autenticado (D-91). Verifica
+   * el código en el catálogo vigente de la marca y devuelve nombre y precio oficiales.
+   */
+  @Get('codigos/buscar')
+  async buscar(@Query() consulta: BuscarCodigoDto): Promise<RespuestaCodigoEncontrado> {
+    return aRespuestaCodigoEncontrado(
+      await this.buscarCodigo.ejecutar(consulta.marcaId, consulta.codigo),
+    );
+  }
+
+  /**
+   * GET /api/v1/catalogos/{id}/codigos — autenticado (D-91). El Cliente recibe solo los
+   * códigos que puede pedir (para buscar sin conexión); el Vendedor, todo para revisarlo.
+   */
+  @Get(':id/codigos')
+  async indice(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+  ): Promise<RespuestaIndiceCodigos> {
+    return aRespuestaIndice(
+      await this.listarCodigos.ejecutar(actor, idCatalogo),
+      actor.rol === 'VENDEDOR',
+    );
+  }
+
+  /** PATCH /api/v1/catalogos/{id}/codigos/{idCodigo} — solo el Vendedor (D-91). */
+  @Patch(':id/codigos/:idCodigo')
+  @Roles('VENDEDOR')
+  async corregir(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+    @Param('idCodigo', idUuid) idCodigo: string,
+    @Body() cuerpo: CorregirCodigoDto,
+  ): Promise<RespuestaCodigoVendedor> {
+    return aCodigoVendedor(
+      await this.corregirCodigo.ejecutar({
+        idVendedor: actor.id,
+        idCatalogo,
+        idCodigo,
+        cambios: cuerpo,
+      }),
+    );
+  }
 
   /** GET /api/v1/catalogos — autenticado; sin paginación (son pocos). */
   @Get()

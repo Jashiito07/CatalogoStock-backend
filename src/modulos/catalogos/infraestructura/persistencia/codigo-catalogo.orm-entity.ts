@@ -1,0 +1,61 @@
+import {
+  Check,
+  Column,
+  Entity,
+  ForeignKey,
+  Index,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+
+/**
+ * Tabla `catalogo_codigos` (D-91, D-92): índice código → nombre y precio leído del PDF
+ * de cada campaña, para el pedido por encargo. Migración: CrearIndiceCodigosCatalogo.
+ *
+ * - Un código aparece una sola vez por catálogo (índice único).
+ * - `precio` y `precio_normal` son `numeric(7,2)` (dinero exacto, TypeORM los entrega
+ *   como texto). `precio` puede faltar si el PDF no lo dejó leer; entonces no se pide.
+ * - Al eliminar el catálogo se borra su índice (`ON DELETE CASCADE`).
+ */
+@Entity('catalogo_codigos')
+@ForeignKey('catalogos', ['idCatalogo'], ['id'], {
+  name: 'fk_catalogo_codigos_catalogo',
+  onDelete: 'CASCADE',
+})
+@Index('uq_catalogo_codigos_codigo', ['idCatalogo', 'codigo'], { unique: true })
+@Check('ck_catalogo_codigos_codigo', `codigo ~ '^[A-Z0-9]{1,20}$'`)
+@Check('ck_catalogo_codigos_precio', 'precio IS NULL OR precio > 0')
+@Check(
+  'ck_catalogo_codigos_precio_normal',
+  'precio_normal IS NULL OR (precio IS NOT NULL AND precio_normal > precio)',
+)
+@Check('ck_catalogo_codigos_pagina', 'pagina > 0')
+export class CodigoCatalogoOrmEntity {
+  /** El id lo genera la aplicación. */
+  @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'pk_catalogo_codigos' })
+  id: string;
+
+  @Column({ name: 'id_catalogo', type: 'uuid' })
+  idCatalogo: string;
+
+  @Column({ type: 'varchar', length: 20 })
+  codigo: string;
+
+  @Column({ type: 'varchar', length: 160 })
+  nombre: string;
+
+  @Column({ type: 'numeric', precision: 7, scale: 2, nullable: true })
+  precio: string | null;
+
+  @Column({ name: 'precio_normal', type: 'numeric', precision: 7, scale: 2, nullable: true })
+  precioNormal: string | null;
+
+  @Column({ type: 'integer' })
+  pagina: number;
+
+  /** Advertencias del lector (`SIN_PRECIO`, `CODIGO_REPETIDO`…), para la revisión. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  advertencias: string[];
+
+  @Column({ type: 'boolean', default: false })
+  corregido: boolean;
+}

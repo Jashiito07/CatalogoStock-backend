@@ -8,7 +8,9 @@ import {
 } from 'typeorm';
 import {
   ESTADOS_CATALOGO,
+  ESTADOS_LECTURA,
   type EstadoCatalogo,
+  type EstadoLectura,
 } from '../../dominio/catalogo.js';
 
 /**
@@ -20,6 +22,8 @@ import {
  *   nunca la ruta completa del servidor. Única.
  * - Como máximo un `VIGENTE` por Vendedor y marca (índice único parcial).
  * - `archivado_en` tiene fecha si y solo si el estado es `ARCHIVADO`.
+ * - `estado_lectura`: cómo va la lectura del PDF para el índice de códigos
+ *   (D-91; migración CrearIndiceCodigosCatalogo).
  * - Las claves foráneas a `usuarios` y `marcas` se declaran por nombre de
  *   tabla: `catalogos` no importa entidades de otros módulos.
  */
@@ -71,6 +75,15 @@ export class CatalogoOrmEntity {
     default: 'VIGENTE',
   })
   estado: EstadoCatalogo;
+
+  @Column({
+    name: 'estado_lectura',
+    type: 'enum',
+    enum: ESTADOS_LECTURA,
+    enumName: 'estado_lectura_catalogo',
+    default: 'PENDIENTE',
+  })
+  estadoLectura: EstadoLectura;
 
   @Column({ name: 'creado_en', type: 'timestamptz', default: () => 'now()' })
   creadoEn: Date;

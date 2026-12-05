@@ -59,6 +59,10 @@ export const ACCIONES_AUDITORIA = [
   // eliminar el PDF de una campaña. Migración RetirarImportacionYCrearCatalogos.
   'CATALOGO_PUBLICADO',
   'CATALOGO_ELIMINADO',
+  // Pedido por encargo (D-91): el Vendedor corrige un código leído del PDF
+  // (`{ codigo, nombreAnterior, nombreNuevo, precioAnterior, precioNuevo, precioNormalAnterior, precioNormalNuevo }`). Migración
+  // CrearIndiceCodigosCatalogo.
+  'CODIGO_CATALOGO_CORREGIDO',
   // Inventario (contrato de inventario, D-77): ajuste de stock
   // (`{ cantidadAnterior, cantidadNueva, motivo, disponibilidad }`) o
   // reposición (`{ pendienteReposicion, fechaReposicion, disponibilidad }`).
@@ -125,6 +129,7 @@ export const ENTIDAD_DE_LA_ACCION: Readonly<
   USUARIO_ACTUALIZADO: 'USUARIO',
   CATALOGO_PUBLICADO: 'CATALOGO',
   CATALOGO_ELIMINADO: 'CATALOGO',
+  CODIGO_CATALOGO_CORREGIDO: 'CATALOGO',
   INVENTARIO_AJUSTADO: 'PRODUCTO',
   PAGO_VERIFICADO: 'PAGO',
   PEDIDO_ESTADO_CAMBIADO: 'PEDIDO',

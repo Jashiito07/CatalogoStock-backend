@@ -29,6 +29,12 @@ export interface CatalogoRepositorio {
   /** Guarda el estado y `archivadoEn` (lo único que cambia de un catálogo). */
   actualizarEstado(catalogo: Catalogo): Promise<void>;
 
+  /** Guarda el estado de la lectura del PDF (D-91). */
+  actualizarLectura(catalogo: Catalogo): Promise<void>;
+
+  /** Los catálogos cuya lectura quedó `PENDIENTE` o `PROCESANDO` (p. ej., tras reiniciar). */
+  listarConLecturaPendiente(): Promise<Catalogo[]>;
+
   /** Borra la fila; `false` si ya no existía. */
   eliminar(id: string): Promise<boolean>;
 }

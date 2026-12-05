@@ -2,6 +2,7 @@ import {
   AlmacenEnMemoria,
   AuditoriaFalsa,
   CatalogoRepositorioEnMemoria,
+  CodigoRepositorioEnMemoria,
   CLIENTE,
   DirectorioMarcasEnMemoria,
   generadorIdSecuencial,
@@ -13,6 +14,7 @@ import {
   ID_YANBAL,
   OTRO_VENDEDOR,
   pdf,
+  PlanificadorFalso,
   RelojFalso,
   UnidadDeTrabajoFalsa,
   VENDEDOR,
@@ -28,6 +30,7 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
   let almacen: AlmacenEnMemoria;
   let unidad: UnidadDeTrabajoFalsa;
   let auditoria: AuditoriaFalsa;
+  let planificador: PlanificadorFalso;
   let publicar: PublicarCatalogoCasoUso;
   let listar: ListarCatalogosCasoUso;
   let obtener: ObtenerArchivoCatalogoCasoUso;
@@ -39,6 +42,7 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
     almacen = new AlmacenEnMemoria();
     unidad = new UnidadDeTrabajoFalsa();
     auditoria = new AuditoriaFalsa(unidad);
+    planificador = new PlanificadorFalso();
     publicar = new PublicarCatalogoCasoUso(
       catalogos,
       marcas,
@@ -47,8 +51,9 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
       new RelojFalso(),
       unidad,
       auditoria,
+      planificador,
     );
-    listar = new ListarCatalogosCasoUso(catalogos, marcas);
+    listar = new ListarCatalogosCasoUso(catalogos, marcas, new CodigoRepositorioEnMemoria());
     obtener = new ObtenerArchivoCatalogoCasoUso(catalogos, marcas, almacen);
     eliminar = new EliminarCatalogoCasoUso(catalogos, almacen, unidad, auditoria);
   });
@@ -73,9 +78,12 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
         nombre: 'Campaña 12 · 2026',
         marcaId: ID_YANBAL,
         estado: 'VIGENTE',
+        estadoLectura: 'PENDIENTE',
         tamanioBytes: contenido.length,
         archivadoEn: null,
       });
+      // D-91: la lectura del PDF queda en cola; la respuesta no la espera.
+      expect(planificador.programados).toEqual([catalogo.id]);
       expect(marca.nombre).toBe('Yanbal');
       expect([...almacen.archivos.keys()]).toEqual([`${catalogo.id}.pdf`]);
       expect(catalogos.bloqueos).toEqual([`${ID_VENDEDOR}:${ID_YANBAL}`]);
@@ -141,6 +149,7 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
       almacen.falloAlGuardar = new Error('disco lleno');
       await expect(nuevo(ID_YANBAL, 'Campaña')).rejects.toThrow('disco lleno');
       expect(almacen.archivos.size).toBe(0);
+      expect(planificador.programados).toEqual([]);
     });
   });
 

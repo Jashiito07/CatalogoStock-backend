@@ -1,0 +1,280 @@
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import request from 'supertest';
+import { PlanificadorLecturasEnMemoria } from '../src/modulos/catalogos/infraestructura/lectura/planificador-lecturas.en-memoria.js';
+import {
+  crearPdfSinTextoSintetico,
+  crearPdfYanbalSintetico,
+} from '../src/modulos/catalogos/infraestructura/pdf/pdf-sintetico.prueba-spec.js';
+import { CrearVendedorCasoUso } from '../src/modulos/usuarios/index.js';
+import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
+
+/**
+ * e2e del índice de códigos del PDF para el pedido por encargo (D-91 a D-93; contrato
+ * `catalogos`) contra `catalogostock_pruebas` (D-23). Los PDF son sintéticos, generados
+ * en las pruebas (nunca un catálogo real de una marca). Datos ficticios.
+ */
+
+const RUTA = '/api/v1/catalogos';
+const VERSION_AVISO = '2026-12-2';
+const CLAVE = 'Catalogo2026';
+const CLAVE_VENDEDOR = 'Vendedor2026';
+const CORREO_VENDEDOR = 'vendedor.codigos@ejemplo.test';
+const CORREO_CLIENTE = 'cliente.codigos@ejemplo.test';
+const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
+
+interface CuerpoSesion {
+  tokenAcceso: string;
+  usuario: { id: string; rol: string };
+}
+
+interface CodigoVendedor {
+  id: string;
+  codigo: string;
+  nombre: string;
+  precio: string | null;
+  precioNormal: string | null;
+  pagina: number;
+  advertencias: string[];
+  corregido: boolean;
+}
+
+function conToken<T extends { set(c: string, v: string): T }>(solicitud: T, token: string): T {
+  return solicitud.set('Authorization', `Bearer ${token}`);
+}
+
+describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
+  let contexto: AppPruebas;
+  let vendedor: CuerpoSesion;
+  let cliente: CuerpoSesion;
+  let yanbal: string;
+  let avon: string;
+
+  const http = () => request(contexto.app.getHttpServer());
+  const comoVendedor = <T extends { set(c: string, v: string): T }>(s: T) =>
+    conToken(s, vendedor.tokenAcceso);
+  const comoCliente = <T extends { set(c: string, v: string): T }>(s: T) =>
+    conToken(s, cliente.tokenAcceso);
+  const lecturas = () => contexto.app.get(PlanificadorLecturasEnMemoria);
+
+  const ingresar = (canal: 'cliente' | 'vendedor', correo: string, clave: string) =>
+    http().post(`/api/v1/autenticacion/ingreso/${canal}`).send({ correo, clave });
+
+  const crearMarca = async (nombre: string): Promise<string> =>
+    (
+      await comoVendedor(http().post('/api/v1/marcas'))
+        .send({ nombre, color: '#2563EB' })
+        .expect(201)
+    ).body.id as string;
+
+  /** Publica el PDF y espera a que termine su lectura en segundo plano. */
+  async function publicarYLeer(marcaId: string, contenido: Buffer): Promise<string> {
+    const respuesta = await comoVendedor(http().post(RUTA))
+      .field('marcaId', marcaId)
+      .field('nombre', 'Campaña 12 · 2026')
+      .attach('archivo', contenido, { filename: 'catalogo.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    const cuerpo = respuesta.body as { id: string; lectura: { estado: string } };
+    expect(cuerpo.lectura).toEqual({ estado: 'PENDIENTE', codigos: 0, sinPrecio: 0 });
+    await lecturas().esperarInactivo();
+    return cuerpo.id;
+  }
+
+  const indice = async (sesion: CuerpoSesion, id: string) =>
+    (
+      await conToken(http().get(`${RUTA}/${id}/codigos`), sesion.tokenAcceso).expect(200)
+    ).body as { catalogo: { estadoLectura: string }; elementos: CodigoVendedor[] };
+
+  beforeAll(async () => {
+    if (!RAIZ_ALMACENAMIENTO.startsWith(resolve(tmpdir()))) {
+      throw new Error('RUTA_ALMACENAMIENTO de las pruebas debe ser temporal.');
+    }
+    contexto = await crearAppPruebas();
+  });
+
+  beforeEach(async () => {
+    await lecturas().esperarInactivo();
+    await rm(RAIZ_ALMACENAMIENTO, { recursive: true, force: true });
+    await contexto.limpiar();
+    const resultado = await contexto.app.get(CrearVendedorCasoUso).ejecutar({
+      nombre: 'Vendedor de Prueba',
+      correo: CORREO_VENDEDOR,
+      telefono: '0987654321',
+      clave: CLAVE_VENDEDOR,
+    });
+    if (!resultado.creado) {
+      throw new Error('No se creó el Vendedor de prueba');
+    }
+    await http()
+      .post('/api/v1/usuarios/registro')
+      .send({
+        nombre: 'Lucía Mendoza',
+        correo: CORREO_CLIENTE,
+        telefono: '0991234567',
+        clave: CLAVE,
+        declaraMayorEdad: true,
+        aceptaPrivacidad: true,
+        fechaNacimiento: '1992-03-15',
+        versionPrivacidad: VERSION_AVISO,
+      })
+      .expect(201);
+    await contexto.verificarCorreo();
+    vendedor = (await ingresar('vendedor', CORREO_VENDEDOR, CLAVE_VENDEDOR).expect(200))
+      .body as CuerpoSesion;
+    cliente = (await ingresar('cliente', CORREO_CLIENTE, CLAVE).expect(200)).body as CuerpoSesion;
+    yanbal = await crearMarca('Yanbal');
+    avon = await crearMarca('Avon');
+  });
+
+  afterAll(async () => {
+    await lecturas().esperarInactivo();
+    await contexto.cerrar();
+  });
+
+  it('al publicar, lee el PDF en segundo plano: lectura LISTA con sus conteos', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const lista = (
+      (await comoVendedor(http().get(RUTA)).expect(200)).body as {
+        elementos: { id: string; lectura: unknown }[];
+      }
+    ).elementos;
+    expect(lista.find((c) => c.id === id)?.lectura).toEqual({
+      estado: 'LISTA',
+      codigos: 2,
+      sinPrecio: 1,
+    });
+  });
+
+  it('el Vendedor ve todo el índice; el Cliente solo lo que puede pedir, sin datos de revisión', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const delVendedor = await indice(vendedor, id);
+    expect(delVendedor.catalogo.estadoLectura).toBe('LISTA');
+    expect(delVendedor.elementos.map((c) => c.codigo).toSorted()).toEqual(['43873', '5054']);
+    expect(delVendedor.elementos.find((c) => c.codigo === '43873')).toMatchObject({
+      nombre: 'Crema Hidratante Mani',
+      precio: '35.00',
+      precioNormal: '44.00',
+      corregido: false,
+    });
+
+    const delCliente = await indice(cliente, id);
+    expect(delCliente.elementos).toEqual([
+      {
+        id: expect.any(String) as string,
+        codigo: '43873',
+        nombre: 'Crema Hidratante Mani',
+        precio: '35.00',
+        precioNormal: '44.00',
+        pagina: 1,
+      },
+    ]);
+  });
+
+  it('buscar verifica el código en el catálogo vigente y devuelve nombre y precio oficiales (RN-07)', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const encontrado = await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+      .query({ marcaId: yanbal, codigo: ' 43873 ' })
+      .expect(200);
+    expect(encontrado.body).toMatchObject({
+      codigo: '43873',
+      nombre: 'Crema Hidratante Mani',
+      precio: '35.00',
+      precioNormal: '44.00',
+      catalogo: { id, marcaId: yanbal },
+    });
+
+    for (const consulta of [
+      { marcaId: yanbal, codigo: '99999' },
+      { marcaId: avon, codigo: '43873' },
+      // Sin precio en el PDF: no se puede pedir hasta que el Vendedor lo complete.
+      { marcaId: yanbal, codigo: '5054' },
+    ]) {
+      const respuesta = await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+        .query(consulta)
+        .expect(404);
+      expect(respuesta.body).toMatchObject({ codigo: 'CODIGO_NO_ENCONTRADO' });
+    }
+    await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+      .query({ marcaId: yanbal, codigo: 'CÓD. 43873' })
+      .expect(400);
+    await http().get(`${RUTA}/codigos/buscar`).query({ marcaId: yanbal, codigo: '43873' }).expect(401);
+  });
+
+  it('el Vendedor corrige un precio: se puede pedir y queda CODIGO_CATALOGO_CORREGIDO en la bitácora', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const esmalte = (await indice(vendedor, id)).elementos.find((c) => c.codigo === '5054');
+    expect(esmalte?.precio).toBeNull();
+
+    await comoCliente(http().patch(`${RUTA}/${id}/codigos/${esmalte?.id}`))
+      .send({ precio: '4.90' })
+      .expect(403);
+    await comoVendedor(http().patch(`${RUTA}/${id}/codigos/${esmalte?.id}`))
+      .send({ precio: 4.9 })
+      .expect(400);
+    await comoVendedor(http().patch(`${RUTA}/${id}/codigos/${esmalte?.id}`))
+      .send({ precio: '4.90', otro: 'x' })
+      .expect(400);
+
+    const corregido = await comoVendedor(http().patch(`${RUTA}/${id}/codigos/${esmalte?.id}`))
+      .send({ nombre: 'Esmalte Color Rosa Pastel', precio: '4.90' })
+      .expect(200);
+    expect(corregido.body).toMatchObject({
+      codigo: '5054',
+      nombre: 'Esmalte Color Rosa Pastel',
+      precio: '4.90',
+      advertencias: [],
+      corregido: true,
+    });
+    await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+      .query({ marcaId: yanbal, codigo: '5054' })
+      .expect(200);
+
+    const registros = await contexto.fuente.query<{ accion: string; detalle: Record<string, unknown> }[]>(
+      `SELECT accion, detalle FROM auditoria WHERE accion = 'CODIGO_CATALOGO_CORREGIDO'`,
+    );
+    expect(registros).toEqual([
+      {
+        accion: 'CODIGO_CATALOGO_CORREGIDO',
+        detalle: expect.objectContaining({
+          codigo: '5054',
+          precioAnterior: null,
+          precioNuevo: '4.90',
+        }) as Record<string, unknown>,
+      },
+    ]);
+  });
+
+  it('un PDF sin texto queda con la lectura FALLIDA y sin índice', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfSinTextoSintetico());
+    const respuesta = await indice(vendedor, id);
+    expect(respuesta.catalogo.estadoLectura).toBe('FALLIDA');
+    expect(respuesta.elementos).toEqual([]);
+  });
+
+  it('al publicar la campaña nueva, la anterior archivada ya no vale para buscar', async () => {
+    await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    await publicarYLeer(yanbal, crearPdfSinTextoSintetico());
+    await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+      .query({ marcaId: yanbal, codigo: '43873' })
+      .expect(404);
+  });
+
+  it('eliminar el catálogo borra su índice (cascada)', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    await comoVendedor(http().delete(`${RUTA}/${id}`)).expect(204);
+    const [{ total }] = await contexto.fuente.query<{ total: string }[]>(
+      `SELECT count(*) AS total FROM catalogo_codigos`,
+    );
+    expect(Number(total)).toBe(0);
+  });
+
+  it('al arrancar retoma los catálogos que quedaron sin leer', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    await contexto.fuente.query(`DELETE FROM catalogo_codigos`);
+    await contexto.fuente.query(`UPDATE catalogos SET estado_lectura = 'PROCESANDO'`);
+    await lecturas().retomarPendientes();
+    await lecturas().esperarInactivo();
+    expect((await indice(vendedor, id)).elementos).toHaveLength(2);
+  });
+});
