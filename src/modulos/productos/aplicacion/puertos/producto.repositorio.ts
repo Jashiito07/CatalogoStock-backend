@@ -23,6 +23,9 @@ export interface ProductoRepositorio {
   /** El producto no eliminado o `null`. */
   buscarPorId(id: string): Promise<Producto | null>;
 
+  /** Los productos no eliminados con esos ids, en cualquier orden. */
+  buscarPorIds(ids: readonly string[]): Promise<Producto[]>;
+
   /**
    * Como `buscarPorId`, pero bloquea la fila hasta el fin de la transacción en
    * curso (`SELECT … FOR UPDATE`): serializa las altas de imágenes del mismo

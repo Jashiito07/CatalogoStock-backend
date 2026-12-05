@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { IsNull, type Repository, type SelectQueryBuilder } from 'typeorm';
+import { In, IsNull, type Repository, type SelectQueryBuilder } from 'typeorm';
 import {
   desplazamiento,
   type Pagina,
@@ -47,6 +47,14 @@ export class ProductoRepositorioTypeorm implements ProductoRepositorio {
   async buscarPorId(id: string): Promise<Producto | null> {
     const fila = await this.filas.findOneBy({ id, eliminadoEn: IsNull() });
     return fila ? ProductoMapeador.aDominio(fila) : null;
+  }
+
+  async buscarPorIds(ids: readonly string[]): Promise<Producto[]> {
+    const filas = await this.filas.findBy({
+      id: In([...ids]),
+      eliminadoEn: IsNull(),
+    });
+    return filas.map((fila) => ProductoMapeador.aDominio(fila));
   }
 
   async bloquearPorId(id: string): Promise<Producto | null> {

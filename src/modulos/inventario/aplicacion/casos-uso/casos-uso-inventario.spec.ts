@@ -116,6 +116,9 @@ class ProductosEnMemoria implements CatalogoProductos {
         .toSorted((a, b) => a.nombre.localeCompare(b.nombre)),
     );
   }
+  buscarPorIds(ids: readonly string[]): Promise<ProductoInventario[]> {
+    return Promise.resolve(this.productos.filter((p) => ids.includes(p.id)));
+  }
   fijarDisponibilidad(
     id: string,
     disponibilidad: DisponibilidadCalculada,

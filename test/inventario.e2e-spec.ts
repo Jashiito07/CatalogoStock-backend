@@ -64,6 +64,8 @@ describe('F3 (e2e): inventario (RF-INV-01 a RF-INV-05)', () => {
     comoVendedor(http().put(`${RUTA}/${idProducto}`)).send(cuerpo);
   const reposicion = (idProducto: string, cuerpo: object) =>
     comoVendedor(http().patch(`${RUTA}/${idProducto}/reposicion`)).send(cuerpo);
+  const consultarDisponibilidad = (ids: string) =>
+    comoCliente(http().get(`${RUTA}/disponibilidad`).query({ ids }));
 
   async function contar(tabla: string, donde = 'true'): Promise<number> {
     const [{ total }] = await contexto.fuente.query<{ total: string }[]>(
@@ -398,6 +400,51 @@ describe('F3 (e2e): inventario (RF-INV-01 a RF-INV-05)', () => {
 
       await comoVendedor(http().get(`${RUTA}?estado=OTRO`)).expect(400);
       await comoVendedor(http().get(`${RUTA}?marcaId=abc`)).expect(400);
+    });
+  });
+
+  describe('D-88: GET /inventario/disponibilidad (carrito y guardados)', () => {
+    it('el Cliente ve el estado y la fecha de reposición, sin stock ni precio; un id desconocido → NO_DISPONIBLE', async () => {
+      const fecha = fechaEcuador(10);
+      await ajustar(crema, { cantidad: 0, motivo: 'CORRECCION_CONTEO' }).expect(200);
+      await reposicion(crema, { pendiente: true, fecha }).expect(200);
+      const desconocido = '00000000-0000-4000-8000-000000000999';
+
+      const respuesta = await consultarDisponibilidad(`${crema},${labial},${desconocido}`).expect(200);
+
+      expect(respuesta.body).toEqual({
+        elementos: [
+          { id: crema, disponibilidad: 'PENDIENTE_REPOSICION', fechaReposicion: fecha },
+          { id: labial, disponibilidad: 'PENDIENTE_REPOSICION', fechaReposicion: null },
+          { id: desconocido, disponibilidad: 'NO_DISPONIBLE', fechaReposicion: null },
+        ],
+      });
+    });
+
+    it('un producto eliminado o de una marca inactiva → NO_DISPONIBLE', async () => {
+      await comoVendedor(http().delete(`/api/v1/productos/${crema}`)).expect(204);
+      await comoVendedor(http().patch(`/api/v1/marcas/${marcaId}`))
+        .send({ activa: false })
+        .expect(200);
+
+      const respuesta = await consultarDisponibilidad(`${crema},${labial}`).expect(200);
+
+      expect(
+        (respuesta.body.elementos as { disponibilidad: string }[]).map((e) => e.disponibilidad),
+      ).toEqual(['NO_DISPONIBLE', 'NO_DISPONIBLE']);
+    });
+
+    it('ids inválidos o más de 100 → 400 en «ids»; sin token → 401; el Vendedor también puede consultar', async () => {
+      const invalida = await consultarDisponibilidad('no-es-uuid').expect(400);
+      expect(invalida.body.detalles.errores[0].campo).toBe('ids');
+      const muchos = Array.from(
+        { length: 101 },
+        (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      ).join(',');
+      await consultarDisponibilidad(muchos).expect(400);
+      await comoCliente(http().get(`${RUTA}/disponibilidad`)).expect(400);
+      await http().get(`${RUTA}/disponibilidad`).query({ ids: crema }).expect(401);
+      await comoVendedor(http().get(`${RUTA}/disponibilidad`).query({ ids: crema })).expect(200);
     });
   });
 
