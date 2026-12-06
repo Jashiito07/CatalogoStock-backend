@@ -120,6 +120,16 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect(raro?.precioNormal).toBeNull();
     });
 
+    it('D-105: el precio heredado de la oferta se marca como PRECIO_COMPARTIDO y se puede pedir', () => {
+      const [codigo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ codigo: '230', precio: '48.10', precioNormal: '74.00', advertencias: ['PRECIO_HEREDADO', 'PRECIO_EN_OFERTA'] })],
+        idsSecuenciales(),
+      );
+      expect(codigo?.advertencias).toEqual(['PRECIO_COMPARTIDO', 'PRECIO_EN_OFERTA']);
+      expect(codigo?.pedible).toBe(true);
+    });
+
     it('quita las advertencias de la importación retirada (D-65)', () => {
       const [codigo] = codigosDesdeLectura(
         ID_CATALOGO,

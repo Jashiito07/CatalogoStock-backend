@@ -156,10 +156,10 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
     });
   });
 
-  it('ante la duda deja el campo vacío: sin precio cercano → SIN_PRECIO; sin nombre → «Sin nombre» + NOMBRE_DUDOSO; sin código y con precio → SIN_CODIGO', () => {
+  it('D-104: única oferta libre de la página → la toman sus códigos; sin nombre → «Sin nombre» + NOMBRE_DUDOSO; sin código y con precio → SIN_CODIGO', () => {
     const borradores = extraerBorradoresYanbal([
       pagina(25, [
-        // El precio de cabecera está muy lejos y hay otro código en medio: no se toma.
+        // El 5.50 es el precio propio del esmalte: la única oferta libre es la de 3.00.
         l('A TAN SOLO', 408, 25, 11),
         l('US$ 3.00', 408, 47, 14),
         l('1. Temptation', 81, 535),
@@ -175,12 +175,13 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
     const porCodigo = new Map(borradores.map((b) => [b.codigo, b]));
     expect(porCodigo.get('6402')).toMatchObject({
       nombre: 'Temptation Mujer',
-      precio: null,
-      advertencias: ['SIN_PRECIO'],
+      precio: '3.00',
+      advertencias: ['PRECIO_HEREDADO'],
     });
     expect(porCodigo.get('7777')).toMatchObject({
       nombre: 'Sin nombre (CÓD. 7777)',
-      advertencias: ['SIN_PRECIO', 'NOMBRE_DUDOSO'],
+      precio: '3.00',
+      advertencias: ['PRECIO_HEREDADO', 'NOMBRE_DUDOSO'],
     });
     expect(porCodigo.get(null)).toMatchObject({
       nombre: 'Esmate de Uñas',
@@ -227,7 +228,16 @@ describe('RF-PRO-01: perfil Leonisa (páginas de referencia)', () => {
       ]),
     ]);
 
-    expect(resto).toHaveLength(0);
+    // D-91: la segunda referencia y cada código de color y talla también se piden por código.
+    expect(resto.map((b) => [b.codigo, b.nombre, b.precio])).toEqual([
+      ['58149', 'Cover Bra · Copa B · Blanco · Talla 34', '48.99'],
+      ['58156', 'Cover Bra · Copa B · Blanco · Talla 36', '48.99'],
+      ['03525', 'Cover Bra · Copa B · Negro · Talla 34', '48.99'],
+      ['03533', 'Cover Bra · Copa B · Negro · Talla 36', '48.99'],
+      ['011970C', 'Cover Bra · Copa C', '48.99'],
+      ['00810', 'Cover Bra · Copa C · Blanco · Talla 36', '48.99'],
+      ['00828', 'Cover Bra · Copa C · Blanco · Talla 36', '48.99'],
+    ]);
     expect(borrador).toMatchObject({
       pagina: 10,
       codigo: '011970',
@@ -526,10 +536,11 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
         l('CÓD. 79968', 17, 228),
       ]),
     ]);
+    // D-103: un set con un solo código es un solo producto con lo que incluye.
     expect(set[0]).toMatchObject({
-      nombre: 'Desodorante Perfumado',
+      nombre: 'Set: Ccori Parfum + Desodorante Perfumado 50 g',
       precio: '44.50',
-      advertencias: ['PRECIO_HEREDADO'],
+      advertencias: [],
     });
   });
 
@@ -539,6 +550,179 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     ]);
 
     expect(borrador).toMatchObject({ precio: null, advertencias: ['SIN_PRECIO'] });
+  });
+});
+
+describe('D-103 y D-104: sets y ofertas con precio compartido (catálogo Yanbal, campaña 12)', () => {
+  it('set con un solo código: nombre con lo que incluye, precio y precio normal (p. 10, Ccori)', () => {
+    const [set, bolsa] = extraerBorradoresYanbal([
+      pagina(10, [
+        l('SET AL', 21, 30, 14),
+        l('55%', 21, 60, 24),
+        l('dscto.', 21, 75, 12),
+        l('US$ 44.50', 21, 100, 14),
+        l('P. Normal US$ 99.00', 21, 110),
+        l('Ccori', 21, 130),
+        l('Parfum', 21, 140),
+        l('Cont. 50 ml', 21, 150),
+        l('+', 21, 160),
+        l('Loción Perfumada', 21, 170),
+        l('Cont. 200 ml', 21, 180),
+        l('+', 21, 190),
+        l('Desodorante', 21, 200),
+        l('Perfumado', 21, 210),
+        l('Cont. 50 g', 21, 220),
+        l('CÓD. 79968', 21, 233),
+        l('Bolsa de Regalo', 260, 640),
+        l('OFERTA US$ 0.50 CÓD. 60121', 260, 650),
+      ]),
+    ]);
+    expect(set).toMatchObject({
+      codigo: '79968',
+      nombre: 'Set: Ccori Parfum 50 ml + Loción Perfumada 200 ml + Desodorante Perfumado 50 g',
+      precio: '44.50',
+      precioNormal: '99.00',
+      advertencias: ['PRECIO_EN_OFERTA'],
+    });
+    expect(bolsa).toMatchObject({ codigo: '60121', nombre: 'Bolsa de Regalo', precio: '0.50' });
+  });
+
+  it('oferta «c/u» con lista numerada: el mismo precio y precio normal para todos, con el nombre de su línea (p. 12, Gaïa)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(12, [
+        l('Parfum', 400, 520),
+        l('Cont. 50 ml', 400, 530),
+        l('OFERTA', 400, 545),
+        l('US$ 48.10 c/u', 400, 560, 14),
+        l('35% dscto.', 400, 575, 12),
+        l('P. Normal US$ 74.00', 400, 585),
+        l('1. Gaïa Elixir CÓD. 2197', 400, 600),
+        l('2. Gaïa CÓD. 230', 400, 612),
+        l('3. Gaïa Eternal CÓD. 849', 400, 624),
+      ]),
+    ]);
+    expect(borradores.map((b) => [b.codigo, b.nombre, b.precio, b.precioNormal])).toEqual([
+      ['2197', 'Gaïa Elixir', '48.10', '74.00'],
+      ['230', 'Gaïa', '48.10', '74.00'],
+      ['849', 'Gaïa Eternal', '48.10', '74.00'],
+    ]);
+    // D-105: se puede pedir; queda marcado para que el Vendedor lo vea en el panel.
+    expect(borradores.every((b) => b.advertencias.includes('PRECIO_HEREDADO'))).toBe(true);
+  });
+
+  it('varias ofertas «c/u» en la página: cada código toma la de su columna, la más cercana por encima (p. 31)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(31, [
+        l('US$ 14.50 c/u', 380, 90, 14),
+        l('P. Normal US$ 29.00', 380, 100),
+        l('1. Té Verde CÓD. 262', 380, 150),
+        l('2. Lavanda CÓD. 261', 380, 160),
+        l('3. Flor de Naranjo CÓD. 2030', 380, 170),
+        l('US$ 3.00 c/u', 190, 600, 14),
+        l('P. Normal US$ 6.00', 190, 610),
+        l('4. Té Verde CÓD. 717', 190, 640),
+        l('5. Lavanda CÓD. 716', 190, 650),
+        l('6. Flor de Naranjo CÓD. 718', 190, 660),
+      ]),
+    ]);
+    const precioDe = (codigo: string) =>
+      borradores.find((b) => b.codigo === codigo)?.precio;
+    expect(['262', '261', '2030'].map(precioDe)).toEqual(['14.50', '14.50', '14.50']);
+    expect(['717', '716', '718'].map(precioDe)).toEqual(['3.00', '3.00', '3.00']);
+    expect(borradores.find((b) => b.codigo === '716')?.precioNormal).toBe('6.00');
+  });
+
+  it('con dos precios en una línea, la oferta «c/u» usa el que va pegado a «c/u» (p. 43)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(43, [
+        l('US$ 99.00', 20, 300, 14),
+        l('Collar Brilia CÓD. 43859', 20, 320),
+        l('US$ 83.00 US$ 34.00 c/u', 200, 400, 14),
+        l('P. Normal US$ 104.00 P. Normal US$ 43.00', 200, 410),
+        l('Aretes CÓD. 43846', 300, 450),
+        l('Aretes CÓD. 43847', 300, 460),
+      ]),
+    ]);
+    expect(borradores.find((b) => b.codigo === '43847')).toMatchObject({
+      precio: '34.00',
+      precioNormal: '43.00',
+    });
+  });
+
+  it('lista numerada con su oferta «c/u» al lado (un poco más abajo): toma la más cercana (p. 121, roll-on)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(121, [
+        l('1. Clinical CÓD. 516', 153, 599),
+        l('2. Sensitive CÓD. 613', 153, 609),
+        l('3. Aclarante CÓD. 472', 408, 599),
+        l('4. Original CÓD. 346', 408, 609),
+        l('US$ 4.00 c/u', 42, 637, 14),
+        l('P. Normal US$ 8.00', 42, 647),
+        l('US$ 3.50', 334, 637, 14),
+        l('c/u', 334, 652, 14),
+        l('P. Normal US$ 7.00', 334, 662),
+      ]),
+    ]);
+    const de = (codigo: string) => borradores.find((b) => b.codigo === codigo);
+    expect([de('516')?.precio, de('613')?.precio]).toEqual(['4.00', '4.00']);
+    expect([de('472')?.precio, de('346')?.precio]).toEqual(['3.50', '3.50']);
+    expect(de('346')?.precioNormal).toBe('7.00');
+  });
+
+  it('variantes sin precio en una página sin precios: toman la única oferta libre de la vecina del pliego (p. 26 → 27)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(26, [
+        l('1. Soy Sexy', 220, 150),
+        l('Con neroli, sándalo y musk.', 220, 160),
+        l('CÓD. 2219', 220, 175),
+        l('2. Soy Única', 220, 200),
+        l('Con lichi y piña colada.', 220, 210),
+        l('CÓD. 2210', 220, 225),
+      ]),
+      pagina(27, [
+        l('US$ 11.50 c/u', 390, 95, 14),
+        l('P. Normal US$ 23.00', 390, 105),
+        l('Colonias Soy', 390, 125),
+        l('US$ 18.00 c/u', 51, 263, 14),
+        l('5. Pulsera Soy Sexy', 51, 293),
+        l('CÓD. 43334', 51, 303),
+      ]),
+    ]);
+    const de = (codigo: string) => borradores.find((b) => b.codigo === codigo);
+    expect(de('2219')).toMatchObject({ nombre: 'Soy Sexy', precio: '11.50', precioNormal: '23.00' });
+    expect(de('2210')).toMatchObject({ nombre: 'Soy Única', precio: '11.50' });
+    expect(de('43334')?.precio).toBe('18.00');
+  });
+
+  it('la oferta «SET» de combinación no se reparte ni a su página ni a la vecina (p. 100 → 101, pendiente de regla)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(100, [l('Claro', 20, 690), l('CÓD. 176', 20, 700)]),
+      pagina(101, [
+        l('SET', 390, 20, 12),
+        l('US$ 24.00', 390, 45, 14),
+        l('P. Normal US$ 48.00', 390, 55),
+        l('Natural', 60, 680),
+        l('CÓD. 170', 60, 700),
+      ]),
+    ]);
+    expect(borradores.map((b) => [b.codigo, b.precio])).toEqual([
+      ['176', null],
+      ['170', null],
+    ]);
+  });
+
+  it('sin ninguna oferta cerca, el código queda sin precio (no se adivina)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(121, [
+        l('1. Clinical CÓD. 516', 200, 300),
+        l('US$ 4.00 c/u', 20, 620, 14),
+        l('US$ 3.50 c/u', 400, 620, 14),
+      ]),
+    ]);
+    expect(borradores.find((b) => b.codigo === '516')).toMatchObject({
+      precio: null,
+      advertencias: ['SIN_PRECIO'],
+    });
   });
 });
 
