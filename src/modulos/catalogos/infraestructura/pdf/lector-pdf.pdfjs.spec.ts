@@ -70,7 +70,20 @@ describe('RF-PRO-01: lector de PDF con pdfjs (PDF sintéticos)', () => {
     const lectura = leerCatalogo(await lector.leer(crearPdfLeonisaSintetico()));
 
     expect(lectura.perfil).toBe('LEONISA');
-    expect(lectura.borradores).toHaveLength(2);
+    // Los productos (con su referencia) y, aparte, cada referencia extra y cada código de color
+    // y talla (D-91).
+    const principales = lectura.borradores.filter((b) => !b.nombre.includes(' · '));
+    expect(principales.map((b) => b.codigo)).toEqual(['091183', '72323']);
+    expect(
+      lectura.borradores.filter((b) => b.nombre.includes(' · ')).map((b) => [b.codigo, b.nombre]),
+    ).toEqual([
+      ['21006', 'Magic Corset · Copa B · Blanco · Talla 32'],
+      ['21014', 'Magic Corset · Copa B · Blanco · Talla 34'],
+      ['091183C', 'Magic Corset · Copa C'],
+      ['03525', 'Magic Corset · Copa C · Negro · Talla 36'],
+      ['03533', 'Magic Corset · Copa C · Negro · Talla 36'],
+    ]);
+    lectura.borradores = principales;
     expect(lectura.borradores[0]).toMatchObject({
       codigo: '091183',
       nombre: 'Magic Corset',

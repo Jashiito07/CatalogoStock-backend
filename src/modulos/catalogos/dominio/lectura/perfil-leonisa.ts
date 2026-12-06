@@ -51,6 +51,15 @@ interface Referencia {
   variante: string;
   tallas: string[];
   colores: string[];
+  /** Códigos de cada color y talla de la referencia (p. ej., 05108 = Blanco, talla M). */
+  combinaciones: Combinacion[];
+}
+
+/** Un código de la tabla de colores y tallas: el que se escribe para pedir esa prenda exacta. */
+interface Combinacion {
+  codigo: string;
+  color: string;
+  talla: string | null;
 }
 
 function mismaColumna(linea: Linea, ancla: Linea): boolean {
@@ -138,6 +147,83 @@ function leerColores(zona: readonly Linea[], ancla: Linea): string[] {
     }
   }
   return colores;
+}
+
+const PATRON_CODIGO_COMBINACION = /^\d{4,8}$/;
+
+/** Posición horizontal estimada de cada palabra de una línea (el PDF no da una por palabra). */
+function palabrasConPosicion(linea: Linea): { texto: string; x: number }[] {
+  const ancho = linea.x1 - linea.x0;
+  const largo = Math.max(1, linea.texto.length);
+  return [...linea.texto.matchAll(/\S+/g)].map((m) => ({
+    texto: m[0],
+    x: linea.x0 + ((m.index + m[0].length / 2) / largo) * ancho,
+  }));
+}
+
+/**
+ * Tabla de colores y tallas de una referencia (pedido por código, D-91): cada fila es un color
+ * («Blanco») con sus códigos a la derecha («05090 05108 05116»); cada código es el de la talla
+ * que tiene encima en la cabecera «Tallas S M L» más cercana por arriba (si hay otra cabecera a
+ * mitad de tabla, «Tallas L XL», las filas de abajo usan esa). Sin cabecera, la talla queda vacía.
+ */
+function leerCombinaciones(zona: readonly Linea[], ancla: Linea): Combinacion[] {
+  const cabeceras = zona
+    .filter((l) => /^Tallas$/i.test(l.texto.trim()) && mismaColumna(l, ancla))
+    .map((titulo) => ({
+      y: titulo.y1,
+      tallas: zona
+        .filter(
+          (l) =>
+            Math.abs(l.y1 - titulo.y1) <= 2 &&
+            l.x0 > titulo.x1 &&
+            PATRON_TALLA.test(l.texto.trim()),
+        )
+        .map((l) => ({ talla: l.texto.trim(), x: (l.x0 + l.x1) / 2 })),
+    }));
+  const combinaciones: Combinacion[] = [];
+  for (const fila of zona.toSorted((a, b) => a.y1 - b.y1)) {
+    const color = fila.texto.trim();
+    if (
+      !mismaColumna(fila, ancla) ||
+      !PATRON_COLOR.test(color) ||
+      /^(Tallas|Opci[óo]n|Ref\.|Antes)/i.test(color)
+    ) {
+      continue;
+    }
+    const codigos = zona
+      .filter(
+        (otra) =>
+          otra !== fila &&
+          Math.abs(otra.y1 - fila.y1) <= 2 &&
+          otra.x0 > fila.x0 &&
+          PATRON_FILA_DE_CODIGOS.test(otra.texto.trim()),
+      )
+      .flatMap(palabrasConPosicion)
+      .filter((p) => PATRON_CODIGO_COMBINACION.test(p.texto))
+      .toSorted((a, b) => a.x - b.x);
+    if (codigos.length === 0) {
+      continue;
+    }
+    const cabecera = cabeceras
+      .filter((c) => c.y <= fila.y1 + 1 && c.tallas.length > 0)
+      .toSorted((a, b) => b.y - a.y)[0];
+    codigos.forEach((codigo, i) => {
+      let talla: string | null = null;
+      if (cabecera !== undefined) {
+        // Por posición: la talla cuya columna está más cerca del código. Si hay tantos
+        // códigos como tallas, por orden (más seguro que la posición estimada).
+        talla =
+          codigos.length === cabecera.tallas.length
+            ? (cabecera.tallas[i]?.talla ?? null)
+            : (cabecera.tallas.toSorted(
+                (a, b) => Math.abs(a.x - codigo.x) - Math.abs(b.x - codigo.x),
+              )[0]?.talla ?? null);
+      }
+      combinaciones.push({ codigo: codigo.texto, color, talla });
+    });
+  }
+  return combinaciones;
 }
 
 function textoDeReferencia(referencia: Referencia): string {
@@ -268,6 +354,7 @@ function leerProducto(
       variante: partes?.[2] ?? '',
       tallas: leerTallas(zona, ancla),
       colores: leerColores(zona, ancla),
+      combinaciones: leerCombinaciones(zona, ancla),
     };
   });
 
@@ -340,6 +427,42 @@ export function extraerBorradoresLeonisa(
       if (varias) {
         persistentes.push('VARIAS_REFERENCIAS');
       }
+      // Cada referencia adicional y cada código de color y talla también se pueden pedir
+      // escribiendo su código (D-91): mismo precio, con el detalle en el nombre.
+      const extras: BorradorExtraido[] = [];
+      const extra = (codigoExtra: string, detalle: string): void => {
+        const nombreExtra = nombreDeBorrador(`${textoNombre} · ${detalle}`, codigoExtra);
+        extras.push({
+          pagina: pagina.numero,
+          posicion,
+          codigo: codigoExtra,
+          nombre: nombreExtra,
+          descripcion: null,
+          precio: producto.precio,
+          precioNormal: producto.precioNormal,
+          advertencias: advertenciasDe(
+            codigoExtra,
+            nombreExtra,
+            producto.precio,
+            producto.precioNormal,
+            [],
+          ),
+        });
+      };
+      producto.referencias.forEach((referencia, i) => {
+        const variante = referencia.variante.replace(/[.\s]+$/, '').trim();
+        if (i > 0 && referencia.codigo !== '') {
+          extra(referencia.codigo, variante === '' ? `Ref. ${referencia.codigo}` : variante);
+        }
+        for (const combinacion of referencia.combinaciones) {
+          const partes = [
+            variante,
+            combinacion.color,
+            combinacion.talla === null ? '' : `Talla ${combinacion.talla}`,
+          ].filter((parte) => parte !== '');
+          extra(combinacion.codigo, partes.join(' · '));
+        }
+      });
       resultado.push({
         pagina: pagina.numero,
         posicion,
@@ -359,6 +482,7 @@ export function extraerBorradoresLeonisa(
           persistentes,
         ),
       });
+      resultado.push(...extras);
     });
   }
   return resultado;

@@ -249,8 +249,11 @@ export function codigosDesdeLectura(
     .toSorted(([, a], [, b]) => a.pagina - b.pagina || a.posicion - b.posicion)
     .map(([codigo, borrador]) => {
       // Las advertencias de la importación retirada (D-65) no aplican al índice.
+      // D-104/D-105: el precio de la oferta compartido por varios códigos es informativo.
       const advertencias = new Set<string>(
-        borrador.advertencias.filter((a) => !ADVERTENCIAS_DESCARTADAS.has(a)),
+        borrador.advertencias
+          .filter((a) => !ADVERTENCIAS_DESCARTADAS.has(a))
+          .map((a) => (a === 'PRECIO_HEREDADO' ? 'PRECIO_COMPARTIDO' : a)),
       );
       if (repetidos.has(codigo)) {
         advertencias.add('CODIGO_REPETIDO');
