@@ -438,6 +438,8 @@ interface Candidato {
   tituloFicha?: string | null;
   /** D-104: el precio es el de una oferta «c/u» compartida por varios códigos de la página. */
   compartido?: boolean;
+  /** El precio es de una oferta «2 X 1»: se cobra por unidad y se combina con la oferta (D-109). */
+  dosPorUno?: boolean;
   /** Nombre ya armado (set, D-103, o elemento numerado de su propia línea): no se recompone. */
   nombreFijo?: string;
 }
@@ -445,7 +447,7 @@ interface Candidato {
 /** Texto de un artículo promocional (bolsa, caja, regalo): su precio no es el de una ficha de variantes. */
 const PATRON_PROMOCIONAL =
   /material promocional|bolsa de regalo|caja (?:especial|de regalo)|por la compra|compra especial|\bgratis\b|obsequio/i;
-/** «2 X 1»: el precio es de una promoción, no el de cada variante. */
+/** «2 X 1»: el precio es el de cada unidad de la oferta; se combina con cualquier código de ella (D-109). */
 const PATRON_DOS_POR_UNO = /^\d\s*x\s*\d$/i;
 /** Cuánto por encima y por debajo de su bloque de precio se mira si la ficha es promocional. */
 const VENTANA_PROMOCIONAL_ARRIBA = 40;
@@ -457,6 +459,8 @@ const DISTANCIA_PRECIO_NORMAL = 40;
 /** Una variante («Tono 1», «Burgundy») es corta: hasta 3 palabras y 40 caracteres. */
 const PALABRAS_MAXIMAS_VARIANTE = 3;
 const LONGITUD_MAXIMA_VARIANTE = 40;
+/** Las palabras de enlace no cuentan para el largo de una variante («Rosa de mis Sueños»). */
+const PALABRAS_DE_ENLACE = /^(de|del|la|las|los|el|mi|mis|tu|y|e)$/i;
 /** Un título de ficha más largo describe varios productos a la vez: no se antepone a la variante. */
 const LONGITUD_MAXIMA_TITULO = 50;
 const SEPARADOR_FICHA = ' – ';
@@ -636,14 +640,12 @@ function heredarPrecioDeFicha(
   const bloque = bloques[0];
   const compartido = reclamadas.has(bloque);
   const vigente = bloque.precios.find((p) => !p.normal);
-  // «2 X 1» o un bloque promocional: el precio no es el de cada variante.
-  if (
-    vigente === undefined ||
-    hayVecina(bloque, PATRON_DOS_POR_UNO) ||
-    hayVecina(bloque, PATRON_PROMOCIONAL)
-  ) {
+  // Un bloque promocional: el precio no es el de cada variante.
+  if (vigente === undefined || hayVecina(bloque, PATRON_PROMOCIONAL)) {
     return [...candidatos];
   }
+  // D-109: «2 X 1» es el precio de cada unidad; los códigos de la oferta se combinan.
+  const dosPorUno = hayVecina(bloque, PATRON_DOS_POR_UNO);
 
   // «P. Normal»: en la misma línea o en la que sigue, pegada al precio.
   const normalEnLinea = bloque.precios.find((p) => p.normal);
@@ -681,7 +683,10 @@ function heredarPrecioDeFicha(
   return candidatos.map((candidato) => {
     if (compartido && candidato.precio?.lineas.includes(bloque) === true) {
       // El código que tomó el precio «c/u» también lo comparte (D-104).
-      return { ...candidato, compartido: true };
+      // En un «2 X 1» también lleva el título de la ficha, como el resto de tonos (D-109).
+      return dosPorUno
+        ? { ...candidato, compartido: true, dosPorUno, heredado: true, tituloFicha: titulo }
+        : { ...candidato, compartido: true };
     }
     // Un código por encima del precio solo lo toma si la oferta dice «c/u» (D-104).
     if (
@@ -695,6 +700,7 @@ function heredarPrecioDeFicha(
       ...candidato,
       heredado: true,
       compartido,
+      dosPorUno,
       tituloFicha: titulo,
       precio: {
         vigente: vigente.valor,
@@ -899,7 +905,7 @@ function nombreConFicha(nombre: string, titulo: string | null | undefined): stri
     [...titulo].length > LONGITUD_MAXIMA_TITULO ||
     palabras[0]?.toLowerCase() === titulo.split(/\s+/)[0].toLowerCase() ||
     palabras.length === 0 ||
-    palabras.length > PALABRAS_MAXIMAS_VARIANTE ||
+    palabras.filter((p) => !PALABRAS_DE_ENLACE.test(p)).length > PALABRAS_MAXIMAS_VARIANTE ||
     [...nombre].length > LONGITUD_MAXIMA_VARIANTE ||
     titulo.toLowerCase().includes(nombre.toLowerCase()) ||
     nombre.toLowerCase().includes(titulo.toLowerCase()) ||
@@ -1316,12 +1322,15 @@ export function extraerBorradoresYanbal(
       );
       const precio = candidato.precio?.vigente ?? null;
       const precioNormal = candidato.precio?.normal ?? null;
-      const persistentes: ('NOMBRE_DUDOSO' | 'PRECIO_HEREDADO')[] = [];
+      const persistentes: ('NOMBRE_DUDOSO' | 'PRECIO_HEREDADO' | 'OFERTA_DOS_POR_UNO')[] = [];
       if (recortado && candidato.nombreFijo === undefined) {
         persistentes.push('NOMBRE_DUDOSO');
       }
       // D-104: un precio heredado o compartido de la oferta se marca igual.
-      if (candidato.heredado === true || candidato.compartido === true) {
+      // D-109: la oferta «2 X 1» se avisa con su propia nota, no como precio compartido.
+      if (candidato.dosPorUno === true) {
+        persistentes.push('OFERTA_DOS_POR_UNO');
+      } else if (candidato.heredado === true || candidato.compartido === true) {
         persistentes.push('PRECIO_HEREDADO');
       }
       resultado.push({

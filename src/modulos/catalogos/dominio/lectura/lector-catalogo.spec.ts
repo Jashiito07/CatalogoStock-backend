@@ -476,18 +476,32 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     });
   });
 
-  it('un precio de «2 X 1» (promoción) no se hereda como precio de cada variante', () => {
-    const [borrador] = extraerBorradoresYanbal([
+  it('D-109: en un «2 X 1» cada código toma el precio por unidad y lleva la nota de la oferta', () => {
+    const borradores = extraerBorradoresYanbal([
       pagina(71, [
         l('2 X 1', 408, 27),
         l('US$ 18.00', 408, 49, 14),
         l('Hydra-Lip Labial Larga', 408, 69),
+        l('Rosa de mis Sueños', 330, 252),
+        l('CÓD. 4082', 330, 262),
         l('Pink Coral', 425, 252),
         l('CÓD. 6303', 425, 262),
       ]),
     ]);
 
-    expect(borrador).toMatchObject({ codigo: '6303', precio: null, advertencias: ['SIN_PRECIO'] });
+    expect(borradores).toHaveLength(2);
+    expect(borradores[0]).toMatchObject({
+      codigo: '4082',
+      nombre: 'Hydra-Lip Labial Larga – Rosa de mis Sueños',
+      precio: '18.00',
+      advertencias: ['OFERTA_DOS_POR_UNO'],
+    });
+    expect(borradores[1]).toMatchObject({
+      codigo: '6303',
+      nombre: 'Hydra-Lip Labial Larga – Pink Coral',
+      precio: '18.00',
+      advertencias: ['OFERTA_DOS_POR_UNO'],
+    });
   });
 
   it('un código por encima del bloque de precio no hereda', () => {

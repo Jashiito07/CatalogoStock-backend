@@ -130,6 +130,17 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect(codigo?.pedible).toBe(true);
     });
 
+    it('D-109: el código de una oferta «2 X 1» guarda su nota y se puede pedir al precio por unidad', () => {
+      const [codigo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ codigo: '4082', precio: '18.00', precioNormal: null, advertencias: ['OFERTA_DOS_POR_UNO'] })],
+        idsSecuenciales(),
+      );
+      expect(codigo?.advertencias).toEqual(['OFERTA_DOS_POR_UNO']);
+      expect(codigo?.precio).toBe('18.00');
+      expect(codigo?.pedible).toBe(true);
+    });
+
     it('quita las advertencias de la importación retirada (D-65)', () => {
       const [codigo] = codigosDesdeLectura(
         ID_CATALOGO,
