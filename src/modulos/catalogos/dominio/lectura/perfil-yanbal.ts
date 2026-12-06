@@ -1057,10 +1057,33 @@ function separarPrecioDeOtraColumna(bloque: BloqueTexto): BloqueTexto[] {
   ];
 }
 
+/**
+ * «US$ 38.00 US$ 14.00»: el PDF juntó en una línea los precios de dos fichas vecinas (p. 41,
+ * pulsera y argollas). Si la línea tiene solo dos precios vigentes y el segundo empieza en otra
+ * columna, se separan para que cada uno quede sobre su código.
+ */
+function separarDosPrecios(bloque: BloqueTexto): BloqueTexto[] {
+  const partes = /^(US\$\s*\d+(?:[.,]\d{2})?)\s+(US\$\s*\d+(?:[.,]\d{2})?)$/i.exec(bloque.texto.trim());
+  if (partes === null) {
+    return [bloque];
+  }
+  const texto = bloque.texto.trim();
+  const indice = texto.lastIndexOf(partes[2]);
+  const x = bloque.x0 + (indice / Math.max(1, texto.length)) * (bloque.x1 - bloque.x0);
+  if (x - bloque.x0 < SEPARACION_COLUMNAS) {
+    return [bloque];
+  }
+  return [
+    { ...bloque, texto: partes[1], x1: x - 2 },
+    { ...bloque, texto: partes[2], x0: x },
+  ];
+}
+
 function leerPagina(pagina: PaginaTexto): PaginaLeida {
   const lineas = pagina.bloques
     .filter((bloque) => bloque.texto.trim() !== '')
     .flatMap(separarPrecioDeOtraColumna)
+    .flatMap(separarDosPrecios)
     .map(analizar)
     .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
   const reclamadas = new Set<Linea>();

@@ -476,6 +476,27 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     });
   });
 
+  it('D-110: dos precios de fichas vecinas pegados en una línea se separan por columna (p. 41)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(41, [
+        l('3. Pulsera', 340, 580),
+        l('Gilda', 340, 590),
+        l('4. Argollas', 425, 580),
+        l('Gilda Doré', 425, 590),
+        { ...l('US$ 38.00 US$ 14.00', 340, 637, 14), x1: 491 },
+        l('P. Normal US$ 48.00', 340, 647),
+        l('P. Normal US$ 18.00', 425, 647),
+        l('CÓD. 43872', 340, 660),
+        l('CÓD. 43874', 425, 660),
+      ]),
+    ]);
+
+    expect(borradores.map((b) => [b.codigo, b.precio, b.precioNormal])).toEqual([
+      ['43872', '38.00', '48.00'],
+      ['43874', '14.00', '18.00'],
+    ]);
+  });
+
   it('D-109: en un «2 X 1» cada código toma el precio por unidad y lleva la nota de la oferta', () => {
     const borradores = extraerBorradoresYanbal([
       pagina(71, [
