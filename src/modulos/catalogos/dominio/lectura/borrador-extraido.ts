@@ -21,6 +21,8 @@ export interface BorradorExtraido {
   precio: string | null;
   precioNormal: string | null;
   advertencias: AdvertenciaBorrador[];
+  /** D-111: parte de un SET de combinación (grupo dentro del catálogo y parte 1 o 2). */
+  combinacion?: { grupo: string; parte: 1 | 2 };
 }
 
 /** Calcula las advertencias de un borrador extraído con textos de dinero. */

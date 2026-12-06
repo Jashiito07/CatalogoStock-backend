@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import request from 'supertest';
 import { PlanificadorLecturasEnMemoria } from '../src/modulos/catalogos/infraestructura/lectura/planificador-lecturas.en-memoria.js';
 import {
+  crearPdfSetCombinacionSintetico,
   crearPdfSinTextoSintetico,
   crearPdfYanbalSintetico,
 } from '../src/modulos/catalogos/infraestructura/pdf/pdf-sintetico.prueba-spec.js';
@@ -38,6 +39,7 @@ interface CodigoVendedor {
   pagina: number;
   advertencias: string[];
   corregido: boolean;
+  combinacion: { grupo: string; parte: number } | null;
 }
 
 function conToken<T extends { set(c: string, v: string): T }>(solicitud: T, token: string): T {
@@ -167,8 +169,40 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         precio: '35.00',
         precioNormal: '44.00',
         pagina: 1,
+        dosPorUno: false,
+        combinacion: null,
       },
     ]);
+  });
+
+  it('D-111: las partes de un SET de combinación llegan con su grupo, su parte y el precio del SET', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfSetCombinacionSintetico());
+    const delVendedor = await indice(vendedor, id);
+    expect(
+      delVendedor.elementos
+        .map((c) => [c.codigo, c.precio, c.precioNormal, c.combinacion])
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ['4683', '19.50', '39.00', { grupo: 'p1-1', parte: 1 }],
+      ['5104', '19.50', '39.00', { grupo: 'p1-1', parte: 2 }],
+    ]);
+    expect(delVendedor.elementos.every((c) => c.advertencias.includes('SET_COMBINACION'))).toBe(true);
+
+    // La corrección del Vendedor no rompe el SET.
+    const delineador = delVendedor.elementos.find((c) => c.codigo === '5104');
+    await comoVendedor(http().patch(`${RUTA}/${id}/codigos/${delineador?.id}`))
+      .send({ nombre: 'Delineador Plumón Tattoo' })
+      .expect(200);
+
+    const encontrado = await comoCliente(http().get(`${RUTA}/codigos/buscar`))
+      .query({ marcaId: yanbal, codigo: '5104' })
+      .expect(200);
+    expect(encontrado.body).toMatchObject({
+      nombre: 'Delineador Plumón Tattoo',
+      precio: '19.50',
+      dosPorUno: false,
+      combinacion: { grupo: 'p1-1', parte: 2 },
+    });
   });
 
   it('buscar verifica el código en el catálogo vigente y devuelve nombre y precio oficiales (RN-07)', async () => {

@@ -26,6 +26,10 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
     pagina: fila.pagina,
     advertencias: fila.advertencias ?? [],
     corregido: fila.corregido,
+    combinacion:
+      fila.grupoCombinacion !== null && (fila.parteCombinacion === 1 || fila.parteCombinacion === 2)
+        ? { grupo: fila.grupoCombinacion, parte: fila.parteCombinacion }
+        : null,
   });
 }
 
@@ -40,6 +44,8 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.pagina = codigo.pagina;
   fila.advertencias = codigo.advertencias;
   fila.corregido = codigo.corregido;
+  fila.grupoCombinacion = codigo.combinacion?.grupo ?? null;
+  fila.parteCombinacion = codigo.combinacion?.parte ?? null;
   return fila;
 }
 

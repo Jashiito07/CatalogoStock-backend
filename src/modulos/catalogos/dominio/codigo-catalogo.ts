@@ -83,6 +83,12 @@ export function validarPrecioCodigo(
   return dinero.aTexto();
 }
 
+/** D-111: el código es la parte 1 o 2 de un SET de combinación (`grupo`, único en el catálogo). */
+export interface CombinacionCodigo {
+  grupo: string;
+  parte: 1 | 2;
+}
+
 /** Vista pública de un código (sin el Vendedor). */
 export interface CodigoCatalogoPublico {
   id: string;
@@ -94,6 +100,8 @@ export interface CodigoCatalogoPublico {
   pagina: number;
   advertencias: AdvertenciaCodigo[];
   corregido: boolean;
+  /** D-111: se pide junto con un código de la otra parte del mismo grupo, al precio del SET. */
+  combinacion: CombinacionCodigo | null;
 }
 
 export interface DatosCodigoCatalogo {
@@ -106,6 +114,7 @@ export interface DatosCodigoCatalogo {
   pagina: number;
   advertencias: AdvertenciaCodigo[];
   corregido: boolean;
+  combinacion?: CombinacionCodigo | null;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -124,6 +133,9 @@ function precioNormalCoherente(precio: string | null, precioNormal: string | nul
     ? precioNormal
     : null;
 }
+
+/** Notas de la oferta que no son un problema del lector: sobreviven a la corrección. */
+const NOTAS_DE_OFERTA: ReadonlySet<string> = new Set(['OFERTA_DOS_POR_UNO', 'SET_COMBINACION']);
 
 export class CodigoCatalogo {
   private constructor(private readonly datos: DatosCodigoCatalogo) {}
@@ -159,6 +171,9 @@ export class CodigoCatalogo {
   get corregido(): boolean {
     return this.datos.corregido;
   }
+  get combinacion(): CombinacionCodigo | null {
+    return this.datos.combinacion ? { ...this.datos.combinacion } : null;
+  }
 
   /** D-91: solo se puede pedir por encargo si tiene precio (RN-07). */
   get pedible(): boolean {
@@ -167,7 +182,8 @@ export class CodigoCatalogo {
 
   /**
    * El Vendedor corrige el nombre o los precios leídos del PDF. Queda `corregido` y sin
-   * advertencias: ya lo revisó una persona. Devuelve una instancia nueva.
+   * advertencias (ya lo revisó una persona), salvo las notas de la oferta que ve el Cliente
+   * («2 X 1», D-109; SET de combinación, D-111). Devuelve una instancia nueva.
    */
   corregir(cambios: CambiosCodigoCatalogo): CodigoCatalogo {
     const nombre =
@@ -189,13 +205,17 @@ export class CodigoCatalogo {
       precio,
       // Si se baja el precio normal por debajo del nuevo precio, deja de ser oferta.
       precioNormal: precioNormalCoherente(precio, precioNormal),
-      advertencias: [],
+      advertencias: this.datos.advertencias.filter((a) => NOTAS_DE_OFERTA.has(a)),
       corregido: true,
     });
   }
 
   aPublico(): CodigoCatalogoPublico {
-    return { ...this.datos, advertencias: [...this.datos.advertencias] };
+    return {
+      ...this.datos,
+      advertencias: [...this.datos.advertencias],
+      combinacion: this.combinacion,
+    };
   }
 }
 
@@ -269,6 +289,7 @@ export function codigosDesdeLectura(
         pagina: borrador.pagina,
         advertencias: [...advertencias],
         corregido: false,
+        combinacion: borrador.combinacion ? { ...borrador.combinacion } : null,
       });
     });
 }

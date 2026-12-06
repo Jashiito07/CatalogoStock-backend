@@ -70,6 +70,13 @@ export interface RespuestaCodigoCliente {
   /** Precio normal, solo como referencia tachada; `null` si no hay oferta. */
   precioNormal: string | null;
   pagina: number;
+  /** D-109: oferta «2 X 1» del catálogo; el precio es por unidad y se combinan sus códigos. */
+  dosPorUno: boolean;
+  /**
+   * D-111: parte de un SET de combinación. Se pide junto con un código de la otra parte del
+   * mismo `grupo`; los dos van en una sola línea al `precio` del SET.
+   */
+  combinacion: { grupo: string; parte: 1 | 2 } | null;
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -82,6 +89,7 @@ export interface RespuestaCodigoVendedor {
   pagina: number;
   advertencias: string[];
   corregido: boolean;
+  combinacion: { grupo: string; parte: 1 | 2 } | null;
 }
 
 export interface RespuestaIndiceCodigos {
@@ -102,6 +110,8 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     precio: codigo.precio ?? '',
     precioNormal: codigo.precioNormal,
     pagina: codigo.pagina,
+    dosPorUno: codigo.advertencias.includes('OFERTA_DOS_POR_UNO'),
+    combinacion: codigo.combinacion,
   };
 }
 
@@ -115,6 +125,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     pagina: codigo.pagina,
     advertencias: codigo.advertencias,
     corregido: codigo.corregido,
+    combinacion: codigo.combinacion,
   };
 }
 

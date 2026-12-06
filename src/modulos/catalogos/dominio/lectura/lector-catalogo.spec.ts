@@ -476,6 +476,99 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     });
   });
 
+  describe('D-111: SET de combinación', () => {
+    const encabezadoP66 = [
+      l('SET', 17, 25),
+      l('US$ 19.50', 17, 47, 14),
+      l('50% dscto.', 17, 62),
+      l('P. Normal US$ 39.00', 17, 72),
+      l('1. Uniquecil Extra XL', 17, 92),
+      l('Rímel Alargador', 17, 102),
+      l('Cont. 9 g', 17, 112),
+      l('+', 17, 122),
+      l('2. Delineador Plumón', 17, 132),
+      l('Tattoo Cont. 0.80 ml', 17, 142),
+      l('Elige 1 tono de rímel', 17, 156),
+    ];
+
+    it('p. 66: reparte los códigos entre las dos partes y todos llevan el precio del SET', () => {
+      const borradores = extraerBorradoresYanbal([
+        pagina(66, [
+          ...encabezadoP66,
+          l('1. Pestañas', 17, 615),
+          l('2. Delineados', 373, 615),
+          l('Marrón', 118, 623),
+          l('CÓD. 5013', 118, 633),
+          l('Negro', 118, 653),
+          l('CÓD. 4683', 118, 663),
+          l('ni transfiere y punta', 373, 659),
+          l('flexible. CÓD. 5104', 373, 669),
+        ]),
+      ]);
+
+      expect(
+        borradores.map((b) => [b.codigo, b.nombre, b.precio, b.precioNormal, b.combinacion]),
+      ).toEqual([
+        ['5013', 'Uniquecil Extra XL Rímel Alargador – Marrón', '19.50', '39.00', { grupo: 'p66-1', parte: 1 }],
+        ['4683', 'Uniquecil Extra XL Rímel Alargador – Negro', '19.50', '39.00', { grupo: 'p66-1', parte: 1 }],
+        ['5104', 'Delineador Plumón Tattoo', '19.50', '39.00', { grupo: 'p66-1', parte: 2 }],
+      ]);
+      expect(borradores.every((b) => b.advertencias.includes('SET_COMBINACION'))).toBe(true);
+    });
+
+    it('p. 100-101: los códigos de la página vecina también entran; el título precisa la opción', () => {
+      const borradores = extraerBorradoresYanbal([
+        pagina(100, [
+          l('BB Cream Hidratante', 89, 654),
+          l('BB Cream Matificante', 342, 654),
+          l('Claro', 34, 681),
+          l('CÓD. 176', 34, 691),
+          l('Mediano', 399, 681),
+          l('CÓD. 67', 399, 691),
+        ]),
+        pagina(101, [
+          l('SET', 408, 25),
+          l('US$ 24.00', 408, 47, 14),
+          l('P. Normal US$ 48.00', 408, 72),
+          l('1. BB Cream Hidratante', 408, 92),
+          l('o Matificante', 408, 102),
+          l('Cont. 30 ml', 408, 112),
+          l('+', 408, 122),
+          l('2. BB Lips', 408, 132),
+          l('Cont. 3.8 g', 408, 142),
+          l('Cualquier combinación', 408, 156),
+          l('3. BB Lips', 340, 546),
+          l('Natural', 66, 671),
+          l('CÓD. 170', 66, 681),
+          l('Black Cherry', 376, 671),
+          l('CÓD. 1815', 376, 681),
+        ]),
+      ]);
+
+      expect(borradores.map((b) => [b.codigo, b.nombre, b.precio, b.combinacion?.parte])).toEqual([
+        ['176', 'BB Cream Hidratante – Claro', '24.00', 1],
+        ['67', 'BB Cream Matificante – Mediano', '24.00', 1],
+        ['170', 'BB Lips – Natural', '24.00', 2],
+        ['1815', 'BB Lips – Black Cherry', '24.00', 2],
+      ]);
+      expect(new Set(borradores.map((b) => b.combinacion?.grupo))).toEqual(new Set(['p101-1']));
+    });
+
+    it('si una parte se queda sin códigos, no se asigna nada y siguen sin precio', () => {
+      const borradores = extraerBorradoresYanbal([
+        pagina(66, [
+          ...encabezadoP66,
+          l('2. Delineados', 373, 615),
+          l('flexible. CÓD. 5104', 373, 669),
+        ]),
+      ]);
+
+      expect(borradores).toHaveLength(1);
+      expect(borradores[0]).toMatchObject({ codigo: '5104', precio: null, advertencias: ['SIN_PRECIO'] });
+      expect(borradores[0].combinacion).toBeUndefined();
+    });
+  });
+
   it('D-110: dos precios de fichas vecinas pegados en una línea se separan por columna (p. 41)', () => {
     const borradores = extraerBorradoresYanbal([
       pagina(41, [
