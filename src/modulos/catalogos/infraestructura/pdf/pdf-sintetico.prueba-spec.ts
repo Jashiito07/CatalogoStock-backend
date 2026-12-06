@@ -188,6 +188,31 @@ export function crearPdfYanbalSintetico(): Buffer {
 }
 
 /**
+ * Catálogo sintético estilo Yanbal con un SET de combinación (D-111): «SET US$ 19.50» con
+ * «1. Rímel Alargador + 2. Delineador Tattoo»; el rímel en Negro (CÓD. 4683) y el
+ * delineador (CÓD. 5104), cada uno con su propio código y sin precio propio.
+ */
+export function crearPdfSetCombinacionSintetico(): Buffer {
+  return crearPdfSintetico([
+    [
+      { texto: 'SET', x: 40, y: 40 },
+      { texto: 'US$ 19.50', x: 40, y: 60, tamanio: 14 },
+      { texto: 'P. Normal US$ 39.00', x: 40, y: 72 },
+      { texto: '1. Rímel Alargador', x: 40, y: 92 },
+      { texto: 'Cont. 9 g', x: 40, y: 102 },
+      { texto: '+', x: 40, y: 112 },
+      { texto: '2. Delineador Tattoo', x: 40, y: 122 },
+      { texto: 'Elige 1 tono de rímel', x: 40, y: 136 },
+      { texto: 'Rímel Alargador', x: 250, y: 300 },
+      { texto: 'Negro', x: 250, y: 320 },
+      { texto: 'CÓD. 4683', x: 250, y: 330 },
+      { texto: 'Delineador Tattoo', x: 420, y: 300 },
+      { texto: 'CÓD. 5104', x: 420, y: 330 },
+    ],
+  ]);
+}
+
+/**
  * Catálogo sintético estilo Leonisa con 2 productos: «A. Magic Corset» con
  * dos referencias y «B. Panty clásico» con una y precio normal.
  */

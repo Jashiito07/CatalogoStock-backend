@@ -15,6 +15,8 @@ export const ADVERTENCIAS_BORRADOR = [
   'EMPAREJADO_POR_NOMBRE',
   'EMPAREJAMIENTO_AMBIGUO',
   'VARIAS_REFERENCIAS',
+  'OFERTA_DOS_POR_UNO',
+  'SET_COMBINACION',
 ] as const;
 
 export type AdvertenciaBorrador = (typeof ADVERTENCIAS_BORRADOR)[number];
@@ -27,7 +29,10 @@ export type AdvertenciaBorrador = (typeof ADVERTENCIAS_BORRADOR)[number];
  * precio; EMPAREJADO_POR_NOMBRE: igual, pero el borrador no tiene código y se
  * emparejó con un único producto sin código del mismo nombre;
  * EMPAREJAMIENTO_AMBIGUO: hay varios productos sin código con ese nombre, no se
- * empareja y al aprobar se crea uno nuevo).
+ * empareja y al aprobar se crea uno nuevo; OFERTA_DOS_POR_UNO: el código es de
+ * una oferta «2 X 1» del catálogo, se cobra por unidad y se puede combinar con
+ * cualquier código de la misma oferta; SET_COMBINACION, D-111: el código es una
+ * parte de un SET de dos productos y se pide junto con un código de la otra parte).
  */
 export const ADVERTENCIAS_INFORMATIVAS: readonly AdvertenciaBorrador[] = [
   'PRECIO_EN_OFERTA',
@@ -35,6 +40,8 @@ export const ADVERTENCIAS_INFORMATIVAS: readonly AdvertenciaBorrador[] = [
   'YA_IMPORTADO',
   'EMPAREJADO_POR_NOMBRE',
   'EMPAREJAMIENTO_AMBIGUO',
+  'OFERTA_DOS_POR_UNO',
+  'SET_COMBINACION',
 ];
 
 /**
@@ -49,6 +56,8 @@ export const ADVERTENCIAS_PERSISTENTES: readonly AdvertenciaBorrador[] = [
   'CODIGO_REPETIDO',
   'VARIAS_REFERENCIAS',
   'NOMBRE_DUDOSO',
+  'OFERTA_DOS_POR_UNO',
+  'SET_COMBINACION',
 ];
 
 /** Cómo se emparejó un borrador con un producto existente (D-57). */

@@ -29,6 +29,10 @@ import {
   'precio_normal IS NULL OR (precio IS NOT NULL AND precio_normal > precio)',
 )
 @Check('ck_catalogo_codigos_pagina', 'pagina > 0')
+@Check(
+  'ck_catalogo_codigos_combinacion',
+  '(grupo_combinacion IS NULL AND parte_combinacion IS NULL) OR (grupo_combinacion IS NOT NULL AND parte_combinacion IN (1, 2))',
+)
 export class CodigoCatalogoOrmEntity {
   /** El id lo genera la aplicación. */
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'pk_catalogo_codigos' })
@@ -58,4 +62,12 @@ export class CodigoCatalogoOrmEntity {
 
   @Column({ type: 'boolean', default: false })
   corregido: boolean;
+
+  /** D-111: grupo del SET de combinación («p66-1»), o `null`. Migración: AgregarSetCombinacionCodigos. */
+  @Column({ name: 'grupo_combinacion', type: 'varchar', length: 20, nullable: true })
+  grupoCombinacion: string | null;
+
+  /** D-111: parte 1 o 2 del SET de combinación, o `null`. */
+  @Column({ name: 'parte_combinacion', type: 'smallint', nullable: true })
+  parteCombinacion: number | null;
 }

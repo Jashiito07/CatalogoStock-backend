@@ -130,6 +130,35 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect(codigo?.pedible).toBe(true);
     });
 
+    it('D-109: el código de una oferta «2 X 1» guarda su nota y se puede pedir al precio por unidad', () => {
+      const [codigo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ codigo: '4082', precio: '18.00', precioNormal: null, advertencias: ['OFERTA_DOS_POR_UNO'] })],
+        idsSecuenciales(),
+      );
+      expect(codigo?.advertencias).toEqual(['OFERTA_DOS_POR_UNO']);
+      expect(codigo?.precio).toBe('18.00');
+      expect(codigo?.pedible).toBe(true);
+    });
+
+    it('D-111: guarda el grupo y la parte del SET de combinación; un código normal no tiene', () => {
+      const [parte, normal] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ codigo: '5104', precio: '19.50', advertencias: ['SET_COMBINACION'], combinacion: { grupo: 'p66-1', parte: 2 } }),
+          borrador({ codigo: '43873', pagina: 68 }),
+        ],
+        idsSecuenciales(),
+      );
+      expect(parte?.aPublico()).toMatchObject({
+        codigo: '5104',
+        precio: '19.50',
+        advertencias: ['SET_COMBINACION'],
+        combinacion: { grupo: 'p66-1', parte: 2 },
+      });
+      expect(normal?.combinacion).toBeNull();
+    });
+
     it('quita las advertencias de la importación retirada (D-65)', () => {
       const [codigo] = codigosDesdeLectura(
         ID_CATALOGO,
@@ -160,6 +189,17 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
     it('precioNormal null quita la oferta; un precio normal menor o igual a la oferta se rechaza', () => {
       expect(base().corregir({ precioNormal: null }).precioNormal).toBeNull();
       expect(() => base().corregir({ precioNormal: '39.00' })).toThrow(MENSAJE_PRECIO_NORMAL_INVALIDO);
+    });
+
+    it('D-109 y D-111: conserva las notas de la oferta y el SET de combinación', () => {
+      const parte = CodigoCatalogo.reconstituir({
+        ...base().aPublico(),
+        advertencias: ['NOMBRE_DUDOSO', 'SET_COMBINACION', 'OFERTA_DOS_POR_UNO'],
+        combinacion: { grupo: 'p66-1', parte: 2 },
+      });
+      const corregido = parte.corregir({ nombre: 'Delineador Plumón Tattoo' });
+      expect(corregido.advertencias).toEqual(['SET_COMBINACION', 'OFERTA_DOS_POR_UNO']);
+      expect(corregido.aPublico().combinacion).toEqual({ grupo: 'p66-1', parte: 2 });
     });
 
     it('subir el precio por encima del normal deja de ser oferta', () => {
