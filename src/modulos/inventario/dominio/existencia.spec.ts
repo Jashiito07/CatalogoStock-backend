@@ -242,3 +242,37 @@ describe('RF-INV-04 / RN-10: programar la reposición', () => {
     expect(nueva).toBe(actual);
   });
 });
+
+describe('Reservas de pedidos (F6, PA-02, D-113, CA-22)', () => {
+  const ahora = new Date('2026-12-07T15:00:00.000Z');
+  const base = (cantidad: number) =>
+    Existencia.reconstituir({
+      idProducto: 'p1',
+      cantidad,
+      pendienteReposicion: false,
+      fechaReposicion: null,
+      actualizadoEn: ahora,
+    });
+  const datos = { idMovimiento: 'm1', idUsuario: 'u1', nota: 'Pedido P-000001', ahora };
+
+  it('reserva hasta lo que hay y deja el movimiento RESERVA_PEDIDO; la última unidad deja Agotado', () => {
+    const resultado = base(1).reservar(3, datos);
+    expect(resultado?.reservada).toBe(1);
+    expect(resultado?.existencia.cantidad).toBe(0);
+    expect(resultado?.existencia.disponibilidad).toBe('AGOTADO');
+    expect(resultado?.movimiento).toMatchObject({
+      motivo: 'RESERVA_PEDIDO',
+      cantidadAnterior: 1,
+      cantidadNueva: 0,
+      nota: 'Pedido P-000001',
+    });
+    expect(base(0).reservar(1, datos)).toBeNull();
+  });
+
+  it('liberar devuelve las unidades con LIBERACION_PEDIDO', () => {
+    const resultado = base(0).liberar(2, datos);
+    expect(resultado?.existencia.cantidad).toBe(2);
+    expect(resultado?.movimiento).toMatchObject({ motivo: 'LIBERACION_PEDIDO', cantidadAnterior: 0, cantidadNueva: 2 });
+    expect(base(5).liberar(0, datos)).toBeNull();
+  });
+});

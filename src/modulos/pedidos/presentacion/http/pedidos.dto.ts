@@ -1,0 +1,64 @@
+import { Allow, IsIn, IsOptional } from 'class-validator';
+import { PaginacionDto } from '../../../../compartido/presentacion/paginacion.dto.js';
+import { ESTADOS_PEDIDO, type EstadoPedido } from '../../dominio/estado-pedido.js';
+
+/**
+ * Cuerpos de pedidos (contrato pedidos.md). Las reglas de cada campo las valida el dominio
+ * (`validarLineas`, `validarIdCambio`…) y responden 400 `DATOS_INVALIDOS`; aquí solo se
+ * declaran los campos permitidos.
+ */
+export class CrearPedidoDto {
+  @Allow()
+  idCambio: unknown;
+
+  @Allow()
+  creadoEnDispositivo: unknown;
+
+  @Allow()
+  nota?: unknown;
+
+  @Allow()
+  lineas: unknown;
+}
+
+export class ModificarPedidoDto {
+  @Allow()
+  idCambio: unknown;
+
+  @Allow()
+  lineas: unknown;
+}
+
+export class CancelarPedidoDto {
+  @Allow()
+  idCambio: unknown;
+
+  @Allow()
+  motivo?: unknown;
+}
+
+export class ResolverRevisionDto {
+  @Allow()
+  nota: unknown;
+}
+
+export const MENSAJE_ESTADO = `El estado debe ser uno de: ${ESTADOS_PEDIDO.join(', ')}.`;
+export const MENSAJE_BOOLEANO = 'Usa true o false.';
+
+/** `GET /pedidos`: paginación y, para el Vendedor, filtros de estado y revisión. */
+export class ListarPedidosDto extends PaginacionDto {
+  @IsOptional()
+  @IsIn([...ESTADOS_PEDIDO], { message: MENSAJE_ESTADO })
+  estado?: EstadoPedido;
+
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: MENSAJE_BOOLEANO })
+  enRevision?: 'true' | 'false';
+}
+
+/** `GET /pedidos/conflictos`: por defecto, los no resueltos. */
+export class ListarConflictosDto extends PaginacionDto {
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: MENSAJE_BOOLEANO })
+  resueltos?: 'true' | 'false';
+}

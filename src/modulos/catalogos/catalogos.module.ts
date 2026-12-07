@@ -1,3 +1,4 @@
+import { CatalogosServicio } from './aplicacion/catalogos.servicio.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -72,7 +73,18 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     MarcasModule,
   ],
   controllers: [CatalogosController],
+  // F6: los pedidos verifican los códigos por encargo con este servicio (D-114).
+  exports: [CatalogosServicio],
   providers: [
+    {
+      provide: CatalogosServicio,
+      inject: [CATALOGO_REPOSITORIO, CODIGO_CATALOGO_REPOSITORIO, DIRECTORIO_MARCAS_CATALOGOS],
+      useFactory: (
+        catalogos: CatalogoRepositorio,
+        codigos: CodigoCatalogoRepositorio,
+        marcas: DirectorioMarcasCatalogos,
+      ) => new CatalogosServicio(catalogos, codigos, marcas),
+    },
     { provide: CATALOGO_REPOSITORIO, useClass: CatalogoRepositorioTypeorm },
     {
       provide: CODIGO_CATALOGO_REPOSITORIO,

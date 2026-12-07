@@ -1,0 +1,88 @@
+import type { CatalogosServicio } from '../../../catalogos/index.js';
+import type { InventarioServicio } from '../../../inventario/index.js';
+import type { MarcasServicio } from '../../../marcas/index.js';
+import type { ProductosServicio } from '../../../productos/index.js';
+import type { ConsultarResumenesUsuariosCasoUso } from '../../../usuarios/index.js';
+import { Dinero } from '../../../../compartido/dominio/dinero.js';
+import type {
+  CatalogosParaPedidos,
+  CodigoParaPedido,
+  InventarioParaPedidos,
+  MarcasParaPedidos,
+  MovimientoReserva,
+  ProductoParaPedido,
+  ProductosParaPedidos,
+  UsuariosParaPedidos,
+} from '../../aplicacion/puertos/pedidos.puertos.js';
+
+/** Adaptadores de los servicios públicos de otros módulos: pedidos nunca lee sus tablas. */
+
+export class ProductosModuloProductos implements ProductosParaPedidos {
+  constructor(private readonly productos: ProductosServicio) {}
+
+  async buscarPorIds(ids: readonly string[]): Promise<ProductoParaPedido[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    return (await this.productos.buscarPorIds(ids)).map((p) => ({
+      id: p.id,
+      idVendedor: p.idVendedor,
+      nombre: p.nombre,
+      marcaId: p.marcaId,
+      precio: p.precio,
+    }));
+  }
+}
+
+export class MarcasModuloMarcas implements MarcasParaPedidos {
+  constructor(private readonly marcas: MarcasServicio) {}
+
+  async activas(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    return new Set((await this.marcas.buscarPorIds(ids)).filter((m) => m.activa).map((m) => m.id));
+  }
+}
+
+export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
+  constructor(private readonly catalogos: CatalogosServicio) {}
+
+  async codigosParaPedido(
+    catalogoId: string,
+    codigos: readonly string[],
+  ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null> {
+    const encontrado = await this.catalogos.codigosParaPedido(catalogoId, codigos);
+    if (encontrado === null) {
+      return null;
+    }
+    return {
+      idVendedor: encontrado.idVendedor,
+      codigos: encontrado.codigos.flatMap((c) =>
+        c.precio === null
+          ? []
+          : [{ codigo: c.codigo, nombre: c.nombre, precio: Dinero.desdeTexto(c.precio), combinacion: c.combinacion }],
+      ),
+    };
+  }
+}
+
+export class InventarioModuloInventario implements InventarioParaPedidos {
+  constructor(private readonly inventario: InventarioServicio) {}
+
+  reservar(datos: MovimientoReserva): Promise<number> {
+    return this.inventario.reservar(datos);
+  }
+
+  liberar(datos: MovimientoReserva): Promise<void> {
+    return this.inventario.liberar(datos);
+  }
+}
+
+export class UsuariosModuloUsuarios implements UsuariosParaPedidos {
+  constructor(private readonly resumenes: ConsultarResumenesUsuariosCasoUso) {}
+
+  async nombres(ids: readonly string[]): Promise<Map<string, string>> {
+    return new Map((await this.resumenes.ejecutar(ids)).map((u) => [u.id, u.nombre]));
+  }
+}

@@ -24,6 +24,7 @@ import {
   UsuariosModule,
 } from '../usuarios/index.js';
 import { AjustarStockCasoUso } from './aplicacion/casos-uso/ajustar-stock.caso-uso.js';
+import { InventarioServicio } from './aplicacion/inventario.servicio.js';
 import { ListarInventarioCasoUso } from './aplicacion/casos-uso/listar-inventario.caso-uso.js';
 import { ConsultarDisponibilidadCasoUso } from './aplicacion/casos-uso/consultar-disponibilidad.caso-uso.js';
 import { ListarMovimientosCasoUso } from './aplicacion/casos-uso/listar-movimientos.caso-uso.js';
@@ -67,7 +68,19 @@ import { InventarioController } from './presentacion/http/inventario.controller.
     UsuariosModule,
   ],
   controllers: [InventarioController],
+  // F6: los pedidos reservan y devuelven stock con este servicio, nunca con las tablas.
+  exports: [InventarioServicio],
   providers: [
+    {
+      provide: InventarioServicio,
+      inject: [EXISTENCIA_REPOSITORIO, CATALOGO_PRODUCTOS, GENERADOR_ID, RELOJ],
+      useFactory: (
+        existencias: ExistenciaRepositorio,
+        productos: CatalogoProductos,
+        generadorId: GeneradorId,
+        reloj: Reloj,
+      ) => new InventarioServicio(existencias, productos, generadorId, reloj),
+    },
     { provide: EXISTENCIA_REPOSITORIO, useClass: ExistenciaRepositorioTypeorm },
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },

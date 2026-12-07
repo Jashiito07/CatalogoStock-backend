@@ -27,6 +27,14 @@ export const MOTIVOS_AJUSTE = [
 ] as const;
 export type MotivoAjuste = (typeof MOTIVOS_AJUSTE)[number];
 
+/**
+ * Motivos de los movimientos que deja un pedido (F6, D-118): reservar al recibirlo (PA-02) y
+ * devolver al cancelarlo o bajar su cantidad (CA-22). No se eligen a mano en el ajuste.
+ */
+export const MOTIVOS_PEDIDO = ['RESERVA_PEDIDO', 'LIBERACION_PEDIDO'] as const;
+export type MotivoPedido = (typeof MOTIVOS_PEDIDO)[number];
+export type MotivoMovimiento = MotivoAjuste | MotivoPedido;
+
 export const CANTIDAD_MAXIMA = 99_999;
 export const NOTA_MINIMA = 3;
 export const NOTA_MAXIMA = 200;
@@ -162,10 +170,19 @@ export interface Movimiento {
   idProducto: string;
   cantidadAnterior: number | null;
   cantidadNueva: number;
-  motivo: MotivoAjuste;
+  motivo: MotivoMovimiento;
   nota: string | null;
   idUsuario: string;
   creadoEn: Date;
+}
+
+/** Datos de un movimiento que deja un pedido (F6). */
+export interface DatosMovimientoPedido {
+  idMovimiento: string;
+  idUsuario: string;
+  /** «Pedido P-000123». */
+  nota: string;
+  ahora: Date;
 }
 
 export interface DatosAjuste {
@@ -246,6 +263,54 @@ export class Existencia {
         cantidadNueva: cantidad,
         motivo,
         nota,
+        idUsuario: datos.idUsuario,
+        creadoEn: datos.ahora,
+      },
+    };
+  }
+
+  /**
+   * F6 / PA-02 / D-113: reserva hasta `solicitada` unidades para un pedido, por orden de llegada.
+   * Baja el stock con el movimiento `RESERVA_PEDIDO` y devuelve cuántas reservó; con stock en
+   * cero no reserva nada (devuelve `null`). Si llega a cero, el producto queda Agotado (D-47).
+   */
+  reservar(
+    solicitada: number,
+    datos: DatosMovimientoPedido,
+  ): { existencia: Existencia; movimiento: Movimiento; reservada: number } | null {
+    const reservada = Math.min(Math.max(0, Math.trunc(solicitada)), this.datos.cantidad);
+    if (reservada === 0) {
+      return null;
+    }
+    return { ...this.moverPorPedido(this.datos.cantidad - reservada, 'RESERVA_PEDIDO', datos), reservada };
+  }
+
+  /** F6 / CA-22: devuelve unidades reservadas con el movimiento `LIBERACION_PEDIDO`. */
+  liberar(
+    cantidad: number,
+    datos: DatosMovimientoPedido,
+  ): { existencia: Existencia; movimiento: Movimiento } | null {
+    const devueltas = Math.max(0, Math.trunc(cantidad));
+    if (devueltas === 0) {
+      return null;
+    }
+    return this.moverPorPedido(this.datos.cantidad + devueltas, 'LIBERACION_PEDIDO', datos);
+  }
+
+  private moverPorPedido(
+    cantidadNueva: number,
+    motivo: MotivoPedido,
+    datos: DatosMovimientoPedido,
+  ): { existencia: Existencia; movimiento: Movimiento } {
+    return {
+      existencia: new Existencia({ ...this.datos, cantidad: cantidadNueva, actualizadoEn: datos.ahora }),
+      movimiento: {
+        id: datos.idMovimiento,
+        idProducto: this.datos.idProducto,
+        cantidadAnterior: this.datos.cantidad,
+        cantidadNueva,
+        motivo,
+        nota: datos.nota,
         idUsuario: datos.idUsuario,
         creadoEn: datos.ahora,
       },
