@@ -18,6 +18,7 @@ import {
   ListarConflictosCasoUso,
 } from './aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import { CrearPedidoCasoUso } from './aplicacion/casos-uso/crear-pedido.caso-uso.js';
+import { PedidosServicio } from './aplicacion/pedidos.servicio.js';
 import {
   CAMBIOS_PROCESADOS,
   type CambiosProcesados,
@@ -72,6 +73,8 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
     UsuariosModule,
   ],
   controllers: [PedidosController],
+  // F7: el módulo `pagos` cambia el estado del pedido con este servicio (contrato pagos.md).
+  exports: [PedidosServicio],
   providers: [
     { provide: PEDIDO_REPOSITORIO, useClass: PedidoRepositorioTypeorm },
     { provide: CAMBIOS_PROCESADOS, useClass: CambiosProcesadosTypeorm },
@@ -168,6 +171,12 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
       ) => new CambiarPedidoCasoUso(pedidos, cambios, conflictos, inventario, generadorId, reloj, unidadTrabajo, auditoria),
+    },
+    {
+      provide: PedidosServicio,
+      inject: [PEDIDO_REPOSITORIO, RELOJ, SERVICIO_AUDITORIA],
+      useFactory: (pedidos: PedidoRepositorio, reloj: Reloj, auditoria: ServicioAuditoria) =>
+        new PedidosServicio(pedidos, reloj, auditoria),
     },
     {
       provide: ConsultarPedidosCasoUso,

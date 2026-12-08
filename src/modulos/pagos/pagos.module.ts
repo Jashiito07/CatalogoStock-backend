@@ -1,0 +1,92 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { GENERADOR_ID, type GeneradorId } from '../../compartido/aplicacion/generador-id.puerto.js';
+import { RELOJ, type Reloj } from '../../compartido/aplicacion/reloj.puerto.js';
+import { UNIDAD_DE_TRABAJO, type UnidadDeTrabajo } from '../../compartido/aplicacion/unidad-trabajo.puerto.js';
+import { GeneradorIdUuid } from '../../compartido/infraestructura/generador-id-uuid.js';
+import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js';
+import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-trabajo.typeorm.js';
+import type { VariablesEntorno } from '../../configuracion/variables-entorno.js';
+import { AuditoriaModule, SERVICIO_AUDITORIA, type ServicioAuditoria } from '../auditoria/index.js';
+import { PedidosModule, PedidosServicio } from '../pedidos/index.js';
+import { UsuariosModule } from '../usuarios/index.js';
+import { CuentasBancariasCasoUso } from './aplicacion/casos-uso/cuentas-bancarias.caso-uso.js';
+import { PagosCasoUso } from './aplicacion/casos-uso/pagos.caso-uso.js';
+import {
+  ALMACEN_COMPROBANTES,
+  type AlmacenComprobantes,
+  CUENTAS_BANCARIAS_REPOSITORIO,
+  type CuentasBancariasRepositorio,
+  PAGO_REPOSITORIO,
+  type PagoRepositorio,
+  PEDIDOS_PARA_PAGOS,
+  type PedidosParaPagos,
+} from './aplicacion/puertos/pagos.puertos.js';
+import { AlmacenComprobantesDisco } from './infraestructura/almacenamiento/almacen-comprobantes.disco.js';
+import { CuentaBancariaOrmEntity, PagoOrmEntity } from './infraestructura/persistencia/pagos.orm-entity.js';
+import {
+  CuentasBancariasRepositorioTypeorm,
+  PagoRepositorioTypeorm,
+} from './infraestructura/persistencia/pagos.repositorios.typeorm.js';
+import { PagosController } from './presentacion/http/pagos.controller.js';
+
+/** Pagos por transferencia (F7; contrato pagos.md; D-120 a D-124). */
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([CuentaBancariaOrmEntity, PagoOrmEntity]),
+    AuditoriaModule,
+    PedidosModule,
+    UsuariosModule,
+  ],
+  controllers: [PagosController],
+  providers: [
+    { provide: CUENTAS_BANCARIAS_REPOSITORIO, useClass: CuentasBancariasRepositorioTypeorm },
+    { provide: PAGO_REPOSITORIO, useClass: PagoRepositorioTypeorm },
+    { provide: PEDIDOS_PARA_PAGOS, useExisting: PedidosServicio },
+    {
+      // PA-13 / RNF-04: carpeta privada del servidor, fuera de Git (RUTA_ALMACENAMIENTO).
+      provide: ALMACEN_COMPROBANTES,
+      inject: [ConfigService],
+      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) =>
+        new AlmacenComprobantesDisco(configuracion.get('RUTA_ALMACENAMIENTO', { infer: true })),
+    },
+    { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
+    { provide: RELOJ, useClass: RelojSistema },
+    { provide: UNIDAD_DE_TRABAJO, useClass: UnidadDeTrabajoTypeorm },
+    {
+      provide: CuentasBancariasCasoUso,
+      inject: [CUENTAS_BANCARIAS_REPOSITORIO, GENERADOR_ID, UNIDAD_DE_TRABAJO, SERVICIO_AUDITORIA],
+      useFactory: (
+        cuentas: CuentasBancariasRepositorio,
+        generadorId: GeneradorId,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) => new CuentasBancariasCasoUso(cuentas, generadorId, unidadTrabajo, auditoria),
+    },
+    {
+      provide: PagosCasoUso,
+      inject: [
+        PEDIDOS_PARA_PAGOS,
+        PAGO_REPOSITORIO,
+        CUENTAS_BANCARIAS_REPOSITORIO,
+        ALMACEN_COMPROBANTES,
+        GENERADOR_ID,
+        RELOJ,
+        UNIDAD_DE_TRABAJO,
+        SERVICIO_AUDITORIA,
+      ],
+      useFactory: (
+        pedidos: PedidosParaPagos,
+        pagos: PagoRepositorio,
+        cuentas: CuentasBancariasRepositorio,
+        almacen: AlmacenComprobantes,
+        generadorId: GeneradorId,
+        reloj: Reloj,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) => new PagosCasoUso(pedidos, pagos, cuentas, almacen, generadorId, reloj, unidadTrabajo, auditoria),
+    },
+  ],
+})
+export class PagosModule {}

@@ -6,7 +6,7 @@ import {
   type EstadoPedido,
   type ResponsableTransicion,
 } from './estado-pedido.js';
-import { PedidoNoModificableError, PedidoSinRevisionError } from './errores-pedidos.js';
+import { PedidoEnRevisionError, PedidoNoModificableError, PedidoSinRevisionError } from './errores-pedidos.js';
 
 /**
  * Pedido del Cliente (F6; contrato pedidos.md). Dominio puro: sin NestJS ni TypeORM.
@@ -354,6 +354,22 @@ export class Pedido {
       enRevision: this.datos.enRevision || lineas.some((l) => l.senal !== null),
       actualizadoEn: ahora,
     });
+  }
+
+  /**
+   * F7: cambia de estado según la tabla única del DERCA (pagos y cierre del ciclo). Cualquier
+   * transición que no esté en la tabla falla con 409 `TRANSICION_NO_PERMITIDA` (RNF-15).
+   */
+  transicionar(hacia: EstadoPedido, responsable: ResponsableTransicion, ahora: Date): Pedido {
+    exigirTransicion(this.datos.estado, hacia, responsable);
+    return Pedido.reconstituir({ ...this.datos, estado: hacia, actualizadoEn: ahora });
+  }
+
+  /** D-124: con el pedido en revisión no se elige método de pago. */
+  exigirSinRevision(): void {
+    if (this.datos.enRevision) {
+      throw new PedidoEnRevisionError();
+    }
   }
 
   /** RF-PED-08: el Vendedor propone una alternativa o una fecha y quita la marca. */

@@ -5,7 +5,12 @@ import { errorDeCampo } from '../../../../compartido/dominio/error-campo.js';
 import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructura/errores-base-datos.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import type { ActorAutenticado } from '../../../usuarios/index.js';
-import { CambioDuplicadoError, PedidoNoEncontradoError } from '../../dominio/errores-pedidos.js';
+import type { EstadoPedido } from '../../dominio/estado-pedido.js';
+import {
+  CambioDuplicadoError,
+  PedidoEnRevisionError,
+  PedidoNoEncontradoError,
+} from '../../dominio/errores-pedidos.js';
 import {
   type LineaPedido,
   MENSAJE_CAMBIOS,
@@ -25,6 +30,18 @@ import type {
   TipoCambio,
 } from '../puertos/pedidos.puertos.js';
 import { puedeVer } from './consultar-pedidos.caso-uso.js';
+
+/** RF-PED-06: los estados a los que el Vendedor avanza el pedido, en orden (CA-21). */
+export const ESTADOS_AVANCE = ['CONFIRMADO', 'PREPARADO', 'ENTREGADO'] as const satisfies readonly EstadoPedido[];
+export type EstadoAvance = (typeof ESTADOS_AVANCE)[number];
+export const MENSAJE_ESTADO_AVANCE = 'El estado debe ser CONFIRMADO, PREPARADO o ENTREGADO.';
+
+function validarEstadoAvance(valor: unknown): EstadoAvance {
+  if (typeof valor !== 'string' || !(ESTADOS_AVANCE as readonly string[]).includes(valor)) {
+    throw errorDeCampo('estado', MENSAJE_ESTADO_AVANCE);
+  }
+  return valor as EstadoAvance;
+}
 
 /**
  * Cambios del pedido ya recibido (contrato pedidos.md): modificar (RF-PED-03, D-116), cancelar
@@ -146,6 +163,34 @@ export class CambiarPedidoCasoUso {
         detalle: { estadoAnterior: pedido.estado, estadoNuevo: pedido.estado, revisionResuelta: true },
       });
       return resuelto;
+    });
+  }
+
+  /**
+   * RF-PED-06 / CA-21: el Vendedor avanza al siguiente estado (Pago confirmado → Confirmado →
+   * Preparado → Entregado), sin saltar ninguno. Confirmado exige el pago validado (la máquina de
+   * estados) y la disponibilidad confirmada: sin revisión pendiente (RN-17, D-94).
+   */
+  async avanzar(actor: ActorAutenticado, idPedido: string, estadoEntrada: unknown): Promise<Pedido> {
+    const hacia = validarEstadoAvance(estadoEntrada);
+    return this.unidadTrabajo.ejecutar(async () => {
+      const pedido = await this.pedidos.bloquearPorId(idPedido);
+      if (pedido === null || actor.rol !== 'VENDEDOR' || pedido.idVendedor !== actor.id) {
+        throw new PedidoNoEncontradoError();
+      }
+      if (hacia === 'CONFIRMADO' && pedido.enRevision) {
+        throw new PedidoEnRevisionError('Primero resuelve la revisión del pedido.');
+      }
+      const nuevo = pedido.transicionar(hacia, 'VENDEDOR', this.reloj.ahora());
+      await this.pedidos.guardar(nuevo);
+      await this.auditoria.registrar({
+        accion: 'PEDIDO_ESTADO_CAMBIADO',
+        idUsuario: actor.id,
+        entidad: 'PEDIDO',
+        idEntidad: pedido.id,
+        detalle: { estadoAnterior: pedido.estado, estadoNuevo: hacia },
+      });
+      return nuevo;
     });
   }
 
