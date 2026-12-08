@@ -36,6 +36,13 @@ export class CambioDuplicadoError extends ConflictoError {
   }
 }
 
+/** 409: con el pedido en revisión no se elige método de pago (D-124). */
+export class PedidoEnRevisionError extends ConflictoError {
+  constructor(mensaje = 'Tu vendedor está revisando tu pedido; podrás pagar cuando responda.') {
+    super('PEDIDO_EN_REVISION', mensaje);
+  }
+}
+
 /** 409: el pedido no tiene una revisión pendiente (RF-PED-08). */
 export class PedidoSinRevisionError extends ConflictoError {
   constructor() {

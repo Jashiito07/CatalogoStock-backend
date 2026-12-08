@@ -9,6 +9,7 @@ import { validarVariablesEntorno } from './configuracion/variables-entorno.js';
 import { ConsultaBitacoraModule } from './modulos/auditoria/consulta-bitacora.module.js';
 import { CatalogosModule } from './modulos/catalogos/index.js';
 import { InventarioModule } from './modulos/inventario/index.js';
+import { PagosModule } from './modulos/pagos/index.js';
 import { PedidosModule } from './modulos/pedidos/index.js';
 import { MarcasModule } from './modulos/marcas/index.js';
 import { PoliticasModule } from './modulos/politicas/index.js';
@@ -39,6 +40,7 @@ import { UsuariosModule } from './modulos/usuarios/index.js';
     CatalogosModule,
     InventarioModule,
     PedidosModule,
+    PagosModule,
   ],
 })
 export class AppModule {}

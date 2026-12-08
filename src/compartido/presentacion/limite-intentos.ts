@@ -45,6 +45,8 @@ export const GRUPOS_LIMITE_INTENTOS = {
   // RF-CAT-01 (contrato de catálogos, D-65): 10 PDF de campaña por hora y por
   // IP (D-17); cada archivo puede pesar hasta 60 MB.
   SUBIDA_CATALOGOS: { limite: 10, ventanaMs: 3_600_000 },
+  // F7 (contrato pagos.md, PA-13): 10 comprobantes de hasta 5 MB por hora.
+  SUBIDA_COMPROBANTES: { limite: 10, ventanaMs: 3_600_000 },
 } as const;
 
 export type GrupoLimiteIntentos = keyof typeof GRUPOS_LIMITE_INTENTOS;

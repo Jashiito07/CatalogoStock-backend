@@ -22,6 +22,7 @@ import {
 } from '../../aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import { CrearPedidoCasoUso } from '../../aplicacion/casos-uso/crear-pedido.caso-uso.js';
 import {
+  AvanzarPedidoDto,
   CancelarPedidoDto,
   CrearPedidoDto,
   ListarConflictosDto,
@@ -123,6 +124,18 @@ export class PedidosController {
     @Body() cuerpo: CancelarPedidoDto,
   ): Promise<RespuestaPedido> {
     return aRespuestaPedido(await this.cambiar.cancelar(actor, id, cuerpo.idCambio, cuerpo.motivo));
+  }
+
+  /** RF-PED-06 / CA-21: Pago confirmado → Confirmado → Preparado → Entregado (contrato pagos.md). */
+  @Post(':id/avanzar')
+  @Roles('VENDEDOR')
+  @HttpCode(HttpStatus.OK)
+  async avanzar(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Body() cuerpo: AvanzarPedidoDto,
+  ): Promise<RespuestaPedido> {
+    return aRespuestaPedido(await this.cambiar.avanzar(actor, id, cuerpo.estado));
   }
 
   /** RF-PED-08. */

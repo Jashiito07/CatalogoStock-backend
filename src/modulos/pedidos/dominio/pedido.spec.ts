@@ -144,4 +144,34 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
     expect(resuelto).toMatchObject({ enRevision: false, notaRevision: 'Te ofrezco el tono 2' });
     expect(() => resuelto.resolverRevision('otra', AHORA)).toThrow('no está en revisión');
   });
+
+  it('F7 / CA-21: transiciona solo por la tabla del DERCA, sin saltar estados', () => {
+    const pendiente = recibido().transicionar('PENDIENTE_PAGO', 'CLIENTE', AHORA);
+    expect(pendiente.estado).toBe('PENDIENTE_PAGO');
+    const enRevisionPago = pendiente.transicionar('PAGO_EN_REVISION', 'CLIENTE', AHORA);
+    // RN-01 / RN-02: el Cliente nunca confirma un pago.
+    expect(() => enRevisionPago.transicionar('PAGO_CONFIRMADO', 'CLIENTE', AHORA)).toThrow(
+      'El pedido no puede pasar a ese estado desde su estado actual.',
+    );
+    const pagado = enRevisionPago.transicionar('PAGO_CONFIRMADO', 'VENDEDOR', AHORA);
+    expect(() => pagado.transicionar('PREPARADO', 'VENDEDOR', AHORA)).toThrow(
+      'El pedido no puede pasar a ese estado desde su estado actual.',
+    );
+    const entregado = pagado
+      .transicionar('CONFIRMADO', 'VENDEDOR', AHORA)
+      .transicionar('PREPARADO', 'VENDEDOR', AHORA)
+      .transicionar('ENTREGADO', 'VENDEDOR', AHORA);
+    expect(entregado.estado).toBe('ENTREGADO');
+    // RN-17: Confirmado exige el pago confirmado.
+    expect(() => recibido().transicionar('CONFIRMADO', 'VENDEDOR', AHORA)).toThrow(
+      'El pedido no puede pasar a ese estado desde su estado actual.',
+    );
+  });
+
+  it('D-124: con el pedido en revisión no se elige método de pago', () => {
+    expect(() => recibido().exigirSinRevision()).not.toThrow();
+    expect(() => recibido([linea({ senal: 'SIN_STOCK', cantidadReservada: 0 })]).exigirSinRevision()).toThrow(
+      'podrás pagar cuando responda',
+    );
+  });
 });

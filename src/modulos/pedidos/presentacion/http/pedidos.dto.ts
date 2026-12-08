@@ -37,6 +37,12 @@ export class CancelarPedidoDto {
   motivo?: unknown;
 }
 
+/** RF-PED-06: el estado lo valida el caso de uso (CONFIRMADO, PREPARADO o ENTREGADO). */
+export class AvanzarPedidoDto {
+  @Allow()
+  estado: unknown;
+}
+
 export class ResolverRevisionDto {
   @Allow()
   nota: unknown;
