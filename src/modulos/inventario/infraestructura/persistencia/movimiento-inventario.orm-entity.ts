@@ -6,14 +6,14 @@ import {
   Index,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import type { MotivoAjuste } from '../../dominio/existencia.js';
+import type { MotivoMovimiento } from '../../dominio/existencia.js';
 
 /**
  * Tabla `movimientos_inventario` (RF-INV-05, CA-08, D-76, D-77). Migración:
  * CrearTablasInventario. Nunca se edita ni se borra una fila.
  *
  * - `cantidad_anterior` es nula en el primer registro del stock.
- * - `motivo` de la lista fija de D-76; `nota` obligatoria con `OTRO`.
+ * - `motivo` de la lista fija de D-76 o de un pedido (D-118); `nota` obligatoria con `OTRO`.
  * - Claves foráneas a `productos` y `usuarios` por nombre de tabla.
  */
 @Entity('movimientos_inventario')
@@ -30,7 +30,7 @@ import type { MotivoAjuste } from '../../dominio/existencia.js';
 )
 @Check(
   'ck_movimientos_inventario_motivo',
-  `motivo IN ('REPOSICION', 'CORRECCION_CONTEO', 'DANADO_VENCIDO', 'OTRO')`,
+  `motivo IN ('REPOSICION', 'CORRECCION_CONTEO', 'DANADO_VENCIDO', 'OTRO', 'RESERVA_PEDIDO', 'LIBERACION_PEDIDO')`,
 )
 @Check('ck_movimientos_inventario_nota', `motivo <> 'OTRO' OR nota IS NOT NULL`)
 export class MovimientoInventarioOrmEntity {
@@ -50,7 +50,7 @@ export class MovimientoInventarioOrmEntity {
   cantidadNueva: number;
 
   @Column({ type: 'varchar', length: 20 })
-  motivo: MotivoAjuste;
+  motivo: MotivoMovimiento;
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   nota: string | null;

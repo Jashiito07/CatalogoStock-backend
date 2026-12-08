@@ -1,0 +1,366 @@
+import { Dinero } from '../../../compartido/dominio/dinero.js';
+import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
+import {
+  ESTADOS_MODIFICABLES,
+  exigirTransicion,
+  type EstadoPedido,
+  type ResponsableTransicion,
+} from './estado-pedido.js';
+import { PedidoNoModificableError, PedidoSinRevisionError } from './errores-pedidos.js';
+
+/**
+ * Pedido del Cliente (F6; contrato pedidos.md). Dominio puro: sin NestJS ni TypeORM.
+ * Cada línea guarda el nombre y el precio **del servidor** al recibir (PA-07, RN-07).
+ */
+
+export type TipoLinea = 'INMEDIATA' | 'ENCARGO';
+/** D-113 / D-114: por qué una línea necesita la revisión del Vendedor. */
+export type SenalLinea = 'SIN_STOCK' | 'CODIGO_NO_VIGENTE';
+export type CanceladoPor = 'CLIENTE' | 'VENDEDOR';
+
+export const LINEAS_MAXIMAS = 50;
+export const CANTIDAD_MINIMA = 1;
+export const CANTIDAD_MAXIMA = 99;
+export const NOTA_MAXIMA = 300;
+export const NOTA_REVISION_MINIMA = 3;
+
+const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const FORMATO_CODIGO = /^[A-Z0-9]{1,20}$/;
+
+export const MENSAJE_ID_CAMBIO = 'Envía el identificador del cambio (UUID) generado en el celular.';
+export const MENSAJE_FECHA_DISPOSITIVO = 'Envía la fecha de creación en el celular (ISO 8601).';
+export const MENSAJE_NOTA = `La nota puede tener hasta ${NOTA_MAXIMA} caracteres.`;
+export const MENSAJE_NOTA_REVISION = `Escribe la alternativa o la fecha propuesta (de ${NOTA_REVISION_MINIMA} a ${NOTA_MAXIMA} caracteres).`;
+export const MENSAJE_LINEAS = `El pedido debe tener de 1 a ${LINEAS_MAXIMAS} productos.`;
+export const MENSAJE_LINEA = 'Cada producto necesita su tipo, su identificador o códigos, la cantidad (1 a 99) y el precio que viste.';
+export const MENSAJE_REPETIDA = 'Hay un producto repetido en el pedido.';
+export const MENSAJE_CAMBIOS = 'Envía las líneas a cambiar con su cantidad (0 a 99); el pedido debe quedar con al menos un producto.';
+
+/** Una línea tal como la envía el celular, ya validada. */
+export type LineaEntrada =
+  | {
+      readonly tipo: 'INMEDIATA';
+      readonly productoId: string;
+      readonly cantidad: number;
+      readonly precioVisto: Dinero;
+    }
+  | {
+      readonly tipo: 'ENCARGO';
+      readonly catalogoId: string;
+      /** Uno, o dos en un SET de combinación (D-111). */
+      readonly codigos: readonly string[];
+      readonly cantidad: number;
+      readonly precioVisto: Dinero;
+    };
+
+export function validarIdCambio(entrada: unknown, campo = 'idCambio'): string {
+  if (typeof entrada !== 'string' || !FORMATO_UUID.test(entrada)) {
+    throw errorDeCampo(campo, MENSAJE_ID_CAMBIO);
+  }
+  return entrada.toLowerCase();
+}
+
+/** Fecha del celular; si viene del futuro (reloj adelantado) se usa la del servidor. */
+export function validarFechaDispositivo(entrada: unknown, ahora: Date): Date {
+  if (typeof entrada !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(entrada)) {
+    throw errorDeCampo('creadoEnDispositivo', MENSAJE_FECHA_DISPOSITIVO);
+  }
+  const fecha = new Date(entrada);
+  if (Number.isNaN(fecha.getTime())) {
+    throw errorDeCampo('creadoEnDispositivo', MENSAJE_FECHA_DISPOSITIVO);
+  }
+  return fecha.getTime() > ahora.getTime() ? ahora : fecha;
+}
+
+/** Nota opcional (D-117): vacía → `null`; hasta 300 caracteres. */
+export function validarNota(entrada: unknown, campo = 'nota'): string | null {
+  if (entrada === undefined || entrada === null) {
+    return null;
+  }
+  if (typeof entrada !== 'string') {
+    throw errorDeCampo(campo, MENSAJE_NOTA);
+  }
+  const recortada = entrada.trim().replace(/\s+/g, ' ');
+  if ([...recortada].length > NOTA_MAXIMA) {
+    throw errorDeCampo(campo, MENSAJE_NOTA);
+  }
+  return recortada === '' ? null : recortada;
+}
+
+export function validarNotaRevision(entrada: unknown): string {
+  const nota = typeof entrada === 'string' ? validarNota(entrada) : null;
+  if (nota === null || [...nota].length < NOTA_REVISION_MINIMA) {
+    throw errorDeCampo('nota', MENSAJE_NOTA_REVISION);
+  }
+  return nota;
+}
+
+function esCantidad(valor: unknown): valor is number {
+  return Number.isInteger(valor) && (valor as number) >= CANTIDAD_MINIMA && (valor as number) <= CANTIDAD_MAXIMA;
+}
+
+function precioDe(valor: unknown): Dinero | null {
+  if (typeof valor !== 'string') {
+    return null;
+  }
+  try {
+    const dinero = Dinero.desdeTexto(valor);
+    return dinero.esMayorQue(Dinero.CERO) ? dinero : null;
+  } catch {
+    return null;
+  }
+}
+
+function lineaDe(entrada: unknown): LineaEntrada {
+  if (typeof entrada !== 'object' || entrada === null) {
+    throw errorDeCampo('lineas', MENSAJE_LINEA);
+  }
+  const l = entrada as Record<string, unknown>;
+  const precioVisto = precioDe(l['precioVisto']);
+  if (!esCantidad(l['cantidad']) || precioVisto === null) {
+    throw errorDeCampo('lineas', MENSAJE_LINEA);
+  }
+  const cantidad = l['cantidad'];
+  if (l['tipo'] === 'INMEDIATA' && typeof l['productoId'] === 'string' && FORMATO_UUID.test(l['productoId'])) {
+    return { tipo: 'INMEDIATA', productoId: l['productoId'].toLowerCase(), cantidad, precioVisto };
+  }
+  const codigos = l['codigos'];
+  if (
+    l['tipo'] === 'ENCARGO' &&
+    typeof l['catalogoId'] === 'string' &&
+    FORMATO_UUID.test(l['catalogoId']) &&
+    Array.isArray(codigos) &&
+    codigos.length >= 1 &&
+    codigos.length <= 2
+  ) {
+    const normalizados = codigos.map((c) => (typeof c === 'string' ? c.replace(/\s+/g, '').toUpperCase() : ''));
+    if (normalizados.every((c) => FORMATO_CODIGO.test(c)) && new Set(normalizados).size === normalizados.length) {
+      return {
+        tipo: 'ENCARGO',
+        catalogoId: l['catalogoId'].toLowerCase(),
+        codigos: normalizados,
+        cantidad,
+        precioVisto,
+      };
+    }
+  }
+  throw errorDeCampo('lineas', MENSAJE_LINEA);
+}
+
+/** Clave para detectar líneas repetidas (el mismo producto o los mismos códigos). */
+export function claveLinea(linea: LineaEntrada): string {
+  return linea.tipo === 'INMEDIATA'
+    ? `P:${linea.productoId}`
+    : `E:${linea.catalogoId}:${[...linea.codigos].toSorted().join('+')}`;
+}
+
+export function validarLineas(entrada: unknown): LineaEntrada[] {
+  if (!Array.isArray(entrada) || entrada.length === 0 || entrada.length > LINEAS_MAXIMAS) {
+    throw errorDeCampo('lineas', MENSAJE_LINEAS);
+  }
+  const lineas = entrada.map(lineaDe);
+  if (new Set(lineas.map(claveLinea)).size !== lineas.length) {
+    throw errorDeCampo('lineas', MENSAJE_REPETIDA);
+  }
+  return lineas;
+}
+
+/** Cambios de cantidad de un pedido (D-116): `[{ id, cantidad 0..99 }]`, sin repetir líneas. */
+export function validarCambiosLineas(entrada: unknown): { id: string; cantidad: number }[] {
+  if (!Array.isArray(entrada) || entrada.length === 0 || entrada.length > LINEAS_MAXIMAS) {
+    throw errorDeCampo('lineas', MENSAJE_CAMBIOS);
+  }
+  const cambios = entrada.map((c: unknown) => {
+    const cambio = (typeof c === 'object' && c !== null ? c : {}) as Record<string, unknown>;
+    const cantidad = cambio['cantidad'];
+    if (
+      typeof cambio['id'] !== 'string' ||
+      !FORMATO_UUID.test(cambio['id']) ||
+      !Number.isInteger(cantidad) ||
+      (cantidad as number) < 0 ||
+      (cantidad as number) > CANTIDAD_MAXIMA
+    ) {
+      throw errorDeCampo('lineas', MENSAJE_CAMBIOS);
+    }
+    return { id: cambio['id'].toLowerCase(), cantidad: cantidad as number };
+  });
+  if (new Set(cambios.map((c) => c.id)).size !== cambios.length) {
+    throw errorDeCampo('lineas', MENSAJE_CAMBIOS);
+  }
+  return cambios;
+}
+
+export interface LineaPedido {
+  readonly id: string;
+  readonly posicion: number;
+  readonly tipo: TipoLinea;
+  readonly productoId: string | null;
+  readonly catalogoId: string | null;
+  readonly codigos: readonly string[];
+  /** Copia del servidor al recibir (PA-07). */
+  readonly nombre: string;
+  /** Precio del servidor; `null` en una línea `CODIGO_NO_VIGENTE` (no suma al total). */
+  readonly precioUnitario: Dinero | null;
+  readonly cantidad: number;
+  /** Unidades reservadas del stock (solo entrega inmediata; 0 en encargo). */
+  readonly cantidadReservada: number;
+  readonly senal: SenalLinea | null;
+  /** PA-08: el precio que vio el Cliente si el del servidor es otro. */
+  readonly precioAnterior: Dinero | null;
+}
+
+function totalDe(montos: readonly Dinero[]): Dinero {
+  return montos.reduce((suma, monto) => suma.sumar(monto), Dinero.CERO);
+}
+
+export function totalDeLinea(linea: LineaPedido): Dinero {
+  return linea.precioUnitario === null ? Dinero.CERO : linea.precioUnitario.multiplicar(linea.cantidad);
+}
+
+export interface Cancelacion {
+  readonly por: CanceladoPor;
+  readonly motivo: string | null;
+  readonly en: Date;
+}
+
+export interface DatosPedido {
+  id: string;
+  numero: number;
+  idCliente: string;
+  idVendedor: string;
+  estado: EstadoPedido;
+  enRevision: boolean;
+  nota: string | null;
+  notaRevision: string | null;
+  creadoEnDispositivo: Date;
+  creadoEn: Date;
+  actualizadoEn: Date;
+  cancelacion: Cancelacion | null;
+  lineas: LineaPedido[];
+}
+
+/** «P-000123». */
+export function numeroLegible(numero: number): string {
+  return `P-${String(numero).padStart(6, '0')}`;
+}
+
+export class Pedido {
+  private constructor(private readonly datos: DatosPedido) {}
+
+  static reconstituir(datos: DatosPedido): Pedido {
+    return new Pedido({ ...datos, lineas: datos.lineas.map((l) => ({ ...l, codigos: [...l.codigos] })) });
+  }
+
+  /**
+   * El servidor recibe un pedido nuevo (DERCA: «nuevo, con conexión» o «Pendiente de
+   * sincronización» → Recibido). Queda en revisión si alguna línea tiene señal (PA-03).
+   */
+  static recibir(datos: Omit<DatosPedido, 'estado' | 'enRevision' | 'cancelacion' | 'notaRevision' | 'actualizadoEn'>): Pedido {
+    exigirTransicion(null, 'RECIBIDO', 'SISTEMA');
+    return Pedido.reconstituir({
+      ...datos,
+      estado: 'RECIBIDO',
+      enRevision: datos.lineas.some((l) => l.senal !== null),
+      cancelacion: null,
+      notaRevision: null,
+      actualizadoEn: datos.creadoEn,
+    });
+  }
+
+  get id(): string {
+    return this.datos.id;
+  }
+  get numero(): number {
+    return this.datos.numero;
+  }
+  get idCliente(): string {
+    return this.datos.idCliente;
+  }
+  get idVendedor(): string {
+    return this.datos.idVendedor;
+  }
+  get estado(): EstadoPedido {
+    return this.datos.estado;
+  }
+  get enRevision(): boolean {
+    return this.datos.enRevision;
+  }
+  get nota(): string | null {
+    return this.datos.nota;
+  }
+  get notaRevision(): string | null {
+    return this.datos.notaRevision;
+  }
+  get creadoEnDispositivo(): Date {
+    return this.datos.creadoEnDispositivo;
+  }
+  get creadoEn(): Date {
+    return this.datos.creadoEn;
+  }
+  get actualizadoEn(): Date {
+    return this.datos.actualizadoEn;
+  }
+  get cancelacion(): Cancelacion | null {
+    return this.datos.cancelacion;
+  }
+  get lineas(): readonly LineaPedido[] {
+    return this.datos.lineas;
+  }
+  /** D-95: subtotal de la sección «Entrega inmediata». */
+  get subtotalInmediata(): Dinero {
+    return totalDe(this.datos.lineas.filter((l) => l.tipo === 'INMEDIATA').map(totalDeLinea));
+  }
+  /** D-95: subtotal de la sección «Por encargo». */
+  get subtotalEncargo(): Dinero {
+    return totalDe(this.datos.lineas.filter((l) => l.tipo === 'ENCARGO').map(totalDeLinea));
+  }
+  get total(): Dinero {
+    return this.subtotalInmediata.sumar(this.subtotalEncargo);
+  }
+
+  esDe(idUsuario: string): boolean {
+    return this.datos.idCliente === idUsuario;
+  }
+
+  /**
+   * RF-PED-07 / PA-04 / D-115: pasa a Cancelado (desde cualquier estado menos Entregado y
+   * Cancelado). Las reservas las devuelve la aplicación con el inventario (CA-22).
+   */
+  cancelar(por: CanceladoPor, motivo: string | null, ahora: Date): Pedido {
+    exigirTransicion(this.datos.estado, 'CANCELADO', por as ResponsableTransicion);
+    return Pedido.reconstituir({
+      ...this.datos,
+      estado: 'CANCELADO',
+      cancelacion: { por, motivo, en: ahora },
+      actualizadoEn: ahora,
+    });
+  }
+
+  /** D-116 / PA-06: el Cliente modifica solo en Recibido o Pendiente de pago (en el servidor). */
+  exigirModificable(): void {
+    if (this.datos.estado === 'PENDIENTE_SINCRONIZACION' || !ESTADOS_MODIFICABLES.includes(this.datos.estado)) {
+      throw new PedidoNoModificableError();
+    }
+  }
+
+  /**
+   * Reemplaza las líneas tras una modificación (la aplicación ya ajustó las reservas). Si queda
+   * alguna línea con señal, el pedido sigue o entra en revisión.
+   */
+  conLineas(lineas: LineaPedido[], ahora: Date): Pedido {
+    return Pedido.reconstituir({
+      ...this.datos,
+      lineas,
+      enRevision: this.datos.enRevision || lineas.some((l) => l.senal !== null),
+      actualizadoEn: ahora,
+    });
+  }
+
+  /** RF-PED-08: el Vendedor propone una alternativa o una fecha y quita la marca. */
+  resolverRevision(nota: string, ahora: Date): Pedido {
+    if (!this.datos.enRevision) {
+      throw new PedidoSinRevisionError();
+    }
+    return Pedido.reconstituir({ ...this.datos, enRevision: false, notaRevision: nota, actualizadoEn: ahora });
+  }
+}
