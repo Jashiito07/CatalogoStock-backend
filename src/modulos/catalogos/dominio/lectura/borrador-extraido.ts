@@ -3,6 +3,7 @@ import {
   type AdvertenciaBorrador,
   calcularAdvertencias,
 } from './advertencias.js';
+import type { ZonaPagina } from './texto-pagina.js';
 
 /** Perfil de lectura de un catálogo (contrato de importación, «Extracción»). */
 export type PerfilCatalogo = 'YANBAL' | 'LEONISA';
@@ -23,6 +24,8 @@ export interface BorradorExtraido {
   advertencias: AdvertenciaBorrador[];
   /** D-111: parte de un SET de combinación (grupo dentro del catálogo y parte 1 o 2). */
   combinacion?: { grupo: string; parte: 1 | 2 };
+  /** D-119: dónde está impreso el producto en la página (código y nombre), en % de la página. */
+  zona?: ZonaPagina | null;
 }
 
 /** Calcula las advertencias de un borrador extraído con textos de dinero. */

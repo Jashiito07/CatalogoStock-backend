@@ -1,6 +1,7 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
 import type { BorradorExtraido } from './lectura/borrador-extraido.js';
+import type { ZonaPagina } from './lectura/texto-pagina.js';
 
 /**
  * Código del PDF de una campaña (D-91 a D-93): lo que el Cliente pide **por encargo**
@@ -102,6 +103,8 @@ export interface CodigoCatalogoPublico {
   corregido: boolean;
   /** D-111: se pide junto con un código de la otra parte del mismo grupo, al precio del SET. */
   combinacion: CombinacionCodigo | null;
+  /** D-119: dónde está impreso en la página (en %), para el botón «Pedir» de la revista. */
+  zona: ZonaPagina | null;
 }
 
 export interface DatosCodigoCatalogo {
@@ -115,6 +118,8 @@ export interface DatosCodigoCatalogo {
   advertencias: AdvertenciaCodigo[];
   corregido: boolean;
   combinacion?: CombinacionCodigo | null;
+  /** D-119: `null` si el lector no la obtuvo (catálogos leídos antes de esta versión). */
+  zona?: ZonaPagina | null;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -171,6 +176,9 @@ export class CodigoCatalogo {
   get corregido(): boolean {
     return this.datos.corregido;
   }
+  get zona(): ZonaPagina | null {
+    return this.datos.zona ? { ...this.datos.zona } : null;
+  }
   get combinacion(): CombinacionCodigo | null {
     return this.datos.combinacion ? { ...this.datos.combinacion } : null;
   }
@@ -215,6 +223,7 @@ export class CodigoCatalogo {
       ...this.datos,
       advertencias: [...this.datos.advertencias],
       combinacion: this.combinacion,
+      zona: this.zona,
     };
   }
 }
@@ -290,6 +299,7 @@ export function codigosDesdeLectura(
         advertencias: [...advertencias],
         corregido: false,
         combinacion: borrador.combinacion ? { ...borrador.combinacion } : null,
+        zona: borrador.zona ? { ...borrador.zona } : null,
       });
     });
 }

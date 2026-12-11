@@ -12,7 +12,7 @@ import {
   partirNombreLargo,
 } from './nombre-borrador.js';
 import { normalizarPrecio } from './precio-catalogo.js';
-import type { BloqueTexto, PaginaTexto } from './texto-pagina.js';
+import { type BloqueTexto, type PaginaTexto, zonaDeLineas } from './texto-pagina.js';
 
 /**
  * Lector del catálogo (RF-PRO-01, D-49): convierte el texto con posición de
@@ -1626,6 +1626,8 @@ export function extraerBorradoresYanbal(
         ...(candidato.combinacion
           ? { combinacion: { grupo: candidato.combinacion.grupo, parte: candidato.combinacion.parte } }
           : {}),
+        // D-119: el botón «Pedir» de la revista va sobre el código y su nombre.
+        zona: zonaDeLineas([candidato.ancla, ...candidato.pila.lineas], pagina),
       });
     });
   }

@@ -7,7 +7,7 @@ import {
   partirNombreLargo,
 } from './nombre-borrador.js';
 import { normalizarPrecio } from './precio-catalogo.js';
-import type { BloqueTexto, PaginaTexto } from './texto-pagina.js';
+import { type BloqueTexto, type PaginaTexto, zonaDeLineas } from './texto-pagina.js';
 
 /**
  * Perfil Leonisa (RF-PRO-01, D-49, D-55): catálogos con productos como
@@ -412,6 +412,8 @@ export function extraerBorradoresLeonisa(
         producto.nombre.replace(/\s+/g, ' ').trim(),
       );
       const codigo = producto.referencias[0]?.codigo ?? null;
+      // D-119: la zona del producto en la página; la comparten sus colores y tallas.
+      const zona = zonaDeLineas([producto.ancla], pagina);
       const nombre = nombreDeBorrador(textoNombre, codigo);
       const varias = producto.referencias.length > 1;
       const partesDescripcion = [
@@ -436,6 +438,7 @@ export function extraerBorradoresLeonisa(
           pagina: pagina.numero,
           posicion,
           codigo: codigoExtra,
+          zona,
           nombre: nombreExtra,
           descripcion: null,
           precio: producto.precio,
@@ -467,6 +470,7 @@ export function extraerBorradoresLeonisa(
         pagina: pagina.numero,
         posicion,
         codigo,
+        zona,
         nombre,
         descripcion:
           descripcion === ''

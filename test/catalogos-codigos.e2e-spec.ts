@@ -171,8 +171,20 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         pagina: 1,
         dosPorUno: false,
         combinacion: null,
+        // D-119: dónde está impreso en la página, en %.
+        zona: {
+          x: expect.any(Number) as number,
+          y: expect.any(Number) as number,
+          ancho: expect.any(Number) as number,
+          alto: expect.any(Number) as number,
+        },
       },
     ]);
+    const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;
+    expect(zona.ancho).toBeGreaterThan(0);
+    expect(zona.alto).toBeGreaterThan(0);
+    expect(zona.x + zona.ancho).toBeLessThanOrEqual(100);
+    expect(zona.y + zona.alto).toBeLessThanOrEqual(100);
   });
 
   it('D-111: las partes de un SET de combinación llegan con su grupo, su parte y el precio del SET', async () => {
