@@ -30,6 +30,10 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
       fila.grupoCombinacion !== null && (fila.parteCombinacion === 1 || fila.parteCombinacion === 2)
         ? { grupo: fila.grupoCombinacion, parte: fila.parteCombinacion }
         : null,
+    zona:
+      fila.zonaX !== null && fila.zonaY !== null && fila.zonaAncho !== null && fila.zonaAlto !== null
+        ? { x: Number(fila.zonaX), y: Number(fila.zonaY), ancho: Number(fila.zonaAncho), alto: Number(fila.zonaAlto) }
+        : null,
   });
 }
 
@@ -46,6 +50,11 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.corregido = codigo.corregido;
   fila.grupoCombinacion = codigo.combinacion?.grupo ?? null;
   fila.parteCombinacion = codigo.combinacion?.parte ?? null;
+  const zona = codigo.zona;
+  fila.zonaX = zona === null ? null : zona.x.toFixed(2);
+  fila.zonaY = zona === null ? null : zona.y.toFixed(2);
+  fila.zonaAncho = zona === null ? null : zona.ancho.toFixed(2);
+  fila.zonaAlto = zona === null ? null : zona.alto.toFixed(2);
   return fila;
 }
 

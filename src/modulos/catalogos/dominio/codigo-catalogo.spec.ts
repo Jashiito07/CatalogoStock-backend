@@ -79,6 +79,21 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect(indice.every((c) => c.idCatalogo === ID_CATALOGO && !c.corregido)).toBe(true);
     });
 
+    it('D-119: conserva la zona de la página de la lectura elegida; sin zona queda null', () => {
+      const zona = { x: 10, y: 20, ancho: 30, alto: 4.5 };
+      const [conZona, sinZona] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ zona }), borrador({ codigo: '43873', pagina: 2 })],
+        idsSecuenciales(),
+      );
+      expect(conZona?.zona).toEqual(zona);
+      expect(conZona?.aPublico().zona).toEqual(zona);
+      expect(sinZona?.zona).toBeNull();
+      // Corregir el precio no pierde la zona.
+      expect(conZona?.corregir({ precio: '12.00' }).zona).toEqual(zona);
+      expect(base().zona).toBeNull();
+    });
+
     it('descarta lo que no tiene código válido', () => {
       const indice = codigosDesdeLectura(
         ID_CATALOGO,

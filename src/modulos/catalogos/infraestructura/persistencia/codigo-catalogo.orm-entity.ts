@@ -33,6 +33,10 @@ import {
   'ck_catalogo_codigos_combinacion',
   '(grupo_combinacion IS NULL AND parte_combinacion IS NULL) OR (grupo_combinacion IS NOT NULL AND parte_combinacion IN (1, 2))',
 )
+@Check(
+  'ck_catalogo_codigos_zona',
+  '(zona_x IS NULL AND zona_y IS NULL AND zona_ancho IS NULL AND zona_alto IS NULL) OR (zona_x BETWEEN 0 AND 100 AND zona_y BETWEEN 0 AND 100 AND zona_ancho > 0 AND zona_alto > 0 AND zona_x + zona_ancho <= 100.01 AND zona_y + zona_alto <= 100.01)',
+)
 export class CodigoCatalogoOrmEntity {
   /** El id lo genera la aplicación. */
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'pk_catalogo_codigos' })
@@ -70,4 +74,17 @@ export class CodigoCatalogoOrmEntity {
   /** D-111: parte 1 o 2 del SET de combinación, o `null`. */
   @Column({ name: 'parte_combinacion', type: 'smallint', nullable: true })
   parteCombinacion: number | null;
+
+  /** D-119: zona del producto en la página, en % (las cuatro juntas o ninguna). Migración: AgregarZonaCodigos. */
+  @Column({ name: 'zona_x', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  zonaX: string | null;
+
+  @Column({ name: 'zona_y', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  zonaY: string | null;
+
+  @Column({ name: 'zona_ancho', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  zonaAncho: string | null;
+
+  @Column({ name: 'zona_alto', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  zonaAlto: string | null;
 }

@@ -55,6 +55,15 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
       precioNormal: '82.00',
       advertencias: ['PRECIO_EN_OFERTA'],
     });
+    // D-119: la zona encierra el código y su nombre (en % de la página de 510 × 708).
+    const zona = borrador?.zona;
+    if (!zona) throw new Error('Falta la zona');
+    expect(zona.x).toBeLessThanOrEqual((357 / 510) * 100 + 0.01);
+    expect(zona.y).toBeLessThanOrEqual((95 / 708) * 100 + 0.01);
+    expect(zona.x + zona.ancho).toBeGreaterThanOrEqual((389 / 510) * 100 - 0.01);
+    expect(zona.y + zona.alto).toBeGreaterThanOrEqual((136 / 708) * 100 - 0.01);
+    // No llega a los productos de más abajo («¡GRATIS!» empieza en y = 152).
+    expect(zona.y + zona.alto).toBeLessThan((152 / 708) * 100);
   });
 
   it('el diámetro y el contenido pegado al nombre pasan a la descripción, no al nombre (catálogo real, campaña 12)', () => {
@@ -245,7 +254,11 @@ describe('RF-PRO-01: perfil Leonisa (páginas de referencia)', () => {
       precio: '48.99',
       precioNormal: null,
       advertencias: ['VARIAS_REFERENCIAS'],
+      // D-119: la zona es la del ítem «A. Cover Bra» (309, 545)–(369, 555) en la página de 510 × 708.
+      zona: { x: 60.59, y: 76.98, ancho: 11.76, alto: 1.41 },
     });
+    // Sus colores y tallas comparten la zona del producto.
+    expect(new Set(resto.map((b) => JSON.stringify(b.zona)))).toEqual(new Set([JSON.stringify(borrador.zona)]));
     expect(borrador.descripcion).toBe(
       'Con arco. Varillas laterales. PowerSlim en sisa y en la base del busto para mayor control. ' +
         'Multiusos: convencional y cruzado. 3 broches, 4 ajustes. ' +

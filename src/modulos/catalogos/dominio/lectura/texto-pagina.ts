@@ -24,3 +24,39 @@ export interface PaginaTexto {
   alto: number;
   bloques: readonly BloqueTexto[];
 }
+
+/**
+ * D-119 (revista interactiva): zona de la página donde está impreso un producto, en
+ * **porcentaje** del ancho y del alto (0 a 100, con dos decimales), con el origen arriba a la
+ * izquierda. Así sirve para la imagen de la página a cualquier tamaño.
+ */
+export interface ZonaPagina {
+  x: number;
+  y: number;
+  ancho: number;
+  alto: number;
+}
+
+const redondear = (valor: number): number => Math.round(valor * 100) / 100;
+const acotar = (valor: number): number => Math.min(100, Math.max(0, valor));
+
+/**
+ * La zona que encierra las líneas dadas (el código y su nombre), o `null` si no hay líneas o la
+ * página no tiene tamaño. Se recorta a los bordes de la página.
+ */
+export function zonaDeLineas(
+  lineas: readonly Pick<BloqueTexto, 'x0' | 'y0' | 'x1' | 'y1'>[],
+  pagina: Pick<PaginaTexto, 'ancho' | 'alto'>,
+): ZonaPagina | null {
+  if (lineas.length === 0 || !(pagina.ancho > 0) || !(pagina.alto > 0)) {
+    return null;
+  }
+  const x0 = acotar((Math.min(...lineas.map((l) => l.x0)) / pagina.ancho) * 100);
+  const y0 = acotar((Math.min(...lineas.map((l) => l.y0)) / pagina.alto) * 100);
+  const x1 = acotar((Math.max(...lineas.map((l) => l.x1)) / pagina.ancho) * 100);
+  const y1 = acotar((Math.max(...lineas.map((l) => l.y1)) / pagina.alto) * 100);
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+  return { x: redondear(x0), y: redondear(y0), ancho: redondear(x1 - x0), alto: redondear(y1 - y0) };
+}

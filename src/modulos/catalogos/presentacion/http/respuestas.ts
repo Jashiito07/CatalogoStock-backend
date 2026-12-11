@@ -4,6 +4,7 @@ import type { IndiceCatalogo } from '../../aplicacion/casos-uso/listar-codigos-c
 import type { VistaCatalogo } from '../../aplicacion/vista-catalogo.js';
 import type { EstadoCatalogo, EstadoLectura } from '../../dominio/catalogo.js';
 import type { CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
+import type { ZonaPagina } from '../../dominio/lectura/texto-pagina.js';
 
 /** Ruta de los catálogos (sin el servidor ni rutas de disco). */
 export const RUTA_CATALOGOS = `/${PREFIJO_API}/catalogos`;
@@ -77,6 +78,8 @@ export interface RespuestaCodigoCliente {
    * mismo `grupo`; los dos van en una sola línea al `precio` del SET.
    */
   combinacion: { grupo: string; parte: 1 | 2 } | null;
+  /** D-119: dónde está impreso en la página, en % (`null` si no se obtuvo). */
+  zona: ZonaPagina | null;
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -90,6 +93,7 @@ export interface RespuestaCodigoVendedor {
   advertencias: string[];
   corregido: boolean;
   combinacion: { grupo: string; parte: 1 | 2 } | null;
+  zona: ZonaPagina | null;
 }
 
 export interface RespuestaIndiceCodigos {
@@ -112,6 +116,7 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     pagina: codigo.pagina,
     dosPorUno: codigo.advertencias.includes('OFERTA_DOS_POR_UNO'),
     combinacion: codigo.combinacion,
+    zona: codigo.zona,
   };
 }
 
@@ -126,6 +131,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     advertencias: codigo.advertencias,
     corregido: codigo.corregido,
     combinacion: codigo.combinacion,
+    zona: codigo.zona,
   };
 }
 
