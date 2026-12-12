@@ -22,6 +22,7 @@ import {
 } from '../auditoria/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
 import { BuscarCodigoCatalogoCasoUso } from './aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
+import { AjustarZonasCatalogoCasoUso } from './aplicacion/casos-uso/ajustar-zonas-catalogo.caso-uso.js';
 import { CorregirCodigoCatalogoCasoUso } from './aplicacion/casos-uso/corregir-codigo-catalogo.caso-uso.js';
 import { EliminarCatalogoCasoUso } from './aplicacion/casos-uso/eliminar-catalogo.caso-uso.js';
 import { LeerCodigosCatalogoCasoUso } from './aplicacion/casos-uso/leer-codigos-catalogo.caso-uso.js';
@@ -168,6 +169,22 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
         codigos: CodigoCatalogoRepositorio,
         marcas: DirectorioMarcasCatalogos,
       ) => new BuscarCodigoCatalogoCasoUso(catalogos, codigos, marcas),
+    },
+    {
+      // D-119, parte F: mover o quitar botones «Pedir» de la revista.
+      provide: AjustarZonasCatalogoCasoUso,
+      inject: [
+        CATALOGO_REPOSITORIO,
+        CODIGO_CATALOGO_REPOSITORIO,
+        UNIDAD_DE_TRABAJO,
+        SERVICIO_AUDITORIA,
+      ],
+      useFactory: (
+        catalogos: CatalogoRepositorio,
+        codigos: CodigoCatalogoRepositorio,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) => new AjustarZonasCatalogoCasoUso(catalogos, codigos, unidadTrabajo, auditoria),
     },
     {
       provide: CorregirCodigoCatalogoCasoUso,

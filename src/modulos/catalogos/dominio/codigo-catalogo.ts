@@ -29,6 +29,40 @@ export const MENSAJE_PRECIO_CODIGO_INVALIDO =
   'El precio debe ser un texto decimal mayor que 0, hasta 99999.99 y con 2 decimales como máximo (ej.: "12.50").';
 export const MENSAJE_PRECIO_NORMAL_INVALIDO =
   'El precio normal debe ser mayor que el precio de oferta, o vacío si no hay oferta.';
+export const MENSAJE_ZONA_INVALIDA =
+  'La zona debe ser { x, y, ancho, alto } en porcentaje de la página (0 a 100), con ancho y alto mayores que 0 y dentro de la página, o null para quitar el botón.';
+
+const redondearZona = (valor: number): number => Math.round(valor * 100) / 100;
+const esNumeroFinito = (valor: unknown): valor is number =>
+  typeof valor === 'number' && Number.isFinite(valor);
+
+/**
+ * D-119, parte F: zona del botón «Pedir» que el Vendedor ajusta en el panel. Porcentaje de la
+ * página (origen arriba a la izquierda) con dos decimales; debe quedar dentro de la página (la
+ * misma regla que el CHECK `ck_catalogo_codigos_zona`).
+ */
+export function validarZona(entrada: unknown): ZonaPagina {
+  if (typeof entrada !== 'object' || entrada === null || Array.isArray(entrada)) {
+    throw errorDeCampo('zona', MENSAJE_ZONA_INVALIDA);
+  }
+  const z = entrada as Record<string, unknown>;
+  const valores = [z['x'], z['y'], z['ancho'], z['alto']];
+  if (!valores.every(esNumeroFinito)) {
+    throw errorDeCampo('zona', MENSAJE_ZONA_INVALIDA);
+  }
+  const [x, y, ancho, alto] = valores.map(redondearZona);
+  const dentro =
+    x >= 0 && y >= 0 && ancho > 0 && alto > 0 && x + ancho <= 100.01 && y + alto <= 100.01;
+  if (!dentro) {
+    throw errorDeCampo('zona', MENSAJE_ZONA_INVALIDA);
+  }
+  return { x, y, ancho, alto };
+}
+
+/** Zona para la bitácora: «x,y,ancho,alto» o «sin zona». */
+export function zonaEnTexto(zona: ZonaPagina | null): string {
+  return zona === null ? 'sin zona' : `${zona.x},${zona.y},${zona.ancho},${zona.alto}`;
+}
 
 /** Advertencias que el Vendedor revisa en el panel (salen del lector del PDF). */
 export type AdvertenciaCodigo = string;
@@ -215,6 +249,18 @@ export class CodigoCatalogo {
       precioNormal: precioNormalCoherente(precio, precioNormal),
       advertencias: this.datos.advertencias.filter((a) => NOTAS_DE_OFERTA.has(a)),
       corregido: true,
+    });
+  }
+
+  /**
+   * D-119, parte F: el Vendedor mueve o quita (`null`) el botón «Pedir» de este código en la
+   * revista. No toca nombre, precios ni advertencias: no cuenta como revisión. Instancia nueva.
+   */
+  conZona(zona: unknown): CodigoCatalogo {
+    return new CodigoCatalogo({
+      ...this.datos,
+      advertencias: [...this.datos.advertencias],
+      zona: zona === null ? null : validarZona(zona),
     });
   }
 

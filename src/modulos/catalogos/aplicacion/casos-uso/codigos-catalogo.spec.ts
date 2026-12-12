@@ -1,6 +1,7 @@
 import { Catalogo } from '../../dominio/catalogo.js';
 import { CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
 import { PdfIlegibleError } from '../../dominio/errores-catalogo.js';
+import { AjustarZonasCatalogoCasoUso, MAXIMO_CAMBIOS_ZONA } from './ajustar-zonas-catalogo.caso-uso.js';
 import { BuscarCodigoCatalogoCasoUso } from './buscar-codigo-catalogo.caso-uso.js';
 import { CorregirCodigoCatalogoCasoUso } from './corregir-codigo-catalogo.caso-uso.js';
 import {
@@ -274,6 +275,119 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
         }),
       ).rejects.toMatchObject({ codigo: 'CODIGO_NO_ENCONTRADO' });
       expect(auditoria.registradas).toEqual([]);
+    });
+  });
+  describe('ajustar zonas de la revista (D-119, parte F)', () => {
+    let ajustar: AjustarZonasCatalogoCasoUso;
+    let perfume: CodigoCatalogo;
+    let labial: CodigoCatalogo;
+    const intentar = (cambios: unknown) =>
+      ajustar.ejecutar({ idVendedor: ID_VENDEDOR, idCatalogo: ID_CAT_YANBAL, cambios });
+
+    beforeEach(async () => {
+      ajustar = new AjustarZonasCatalogoCasoUso(catalogos, codigos, unidad, auditoria);
+      catalogo(ID_CAT_YANBAL, ID_YANBAL);
+      await leer.ejecutar(ID_CAT_YANBAL);
+      perfume = codigos.codigos.find((c) => c.codigo === '2037')!;
+      labial = codigos.codigos.find((c) => c.codigo === '51234')!;
+    });
+
+    it('mueve un botón y quita otro, sin marcarlos como revisados, con un solo registro', async () => {
+      const ajustados = await ajustar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        cambios: [
+          { idCodigo: perfume.id, zona: { x: 12.345, y: 40, ancho: 20, alto: 5 } },
+          { idCodigo: labial.id, zona: null },
+        ],
+      });
+
+      expect(ajustados.map((c) => c.zona)).toEqual([{ x: 12.35, y: 40, ancho: 20, alto: 5 }, null]);
+      const guardado = codigos.codigos.find((c) => c.id === perfume.id)!;
+      expect(guardado.zona).toEqual({ x: 12.35, y: 40, ancho: 20, alto: 5 });
+      expect(guardado.corregido).toBe(false);
+      expect(guardado.advertencias).toEqual(perfume.advertencias);
+      expect(guardado.nombre).toBe(perfume.nombre);
+      expect(auditoria.registradas).toHaveLength(1);
+      expect(auditoria.registradas[0]).toMatchObject({
+        actividad: {
+          accion: 'CODIGO_CATALOGO_CORREGIDO',
+          entidad: 'CATALOGO',
+          idEntidad: ID_CAT_YANBAL,
+          detalle: {
+            ajuste: 'ZONA',
+            codigos: ['2037', '51234'],
+            zonasNuevas: ['12.35,40,20,5', 'sin zona'],
+          },
+        },
+        enTransaccion: true,
+      });
+    });
+
+    it('todo o nada: una zona fuera de la página no guarda ningún cambio', async () => {
+      const antes = codigos.codigos.find((c) => c.id === perfume.id)!.zona;
+      await expect(
+        ajustar.ejecutar({
+          idVendedor: ID_VENDEDOR,
+          idCatalogo: ID_CAT_YANBAL,
+          cambios: [
+            { idCodigo: perfume.id, zona: { x: 1, y: 1, ancho: 5, alto: 5 } },
+            { idCodigo: labial.id, zona: { x: 90, y: 10, ancho: 20, alto: 5 } },
+          ],
+        }),
+      ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      expect(codigos.codigos.find((c) => c.id === perfume.id)!.zona).toEqual(antes);
+      expect(auditoria.registradas).toEqual([]);
+    });
+
+    it('rechaza listas vacías, repetidas, demasiado largas o con zonas mal formadas', async () => {
+      const zona = { x: 1, y: 1, ancho: 5, alto: 5 };
+      await expect(intentar([])).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      await expect(intentar('x')).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      await expect(
+        intentar([
+          { idCodigo: perfume.id, zona },
+          { idCodigo: perfume.id.toUpperCase(), zona },
+        ]),
+      ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      await expect(
+        intentar(Array.from({ length: MAXIMO_CAMBIOS_ZONA + 1 }, () => ({ idCodigo: perfume.id, zona }))),
+      ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      await expect(intentar([{ idCodigo: 'no-uuid', zona }])).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      await expect(intentar([{ idCodigo: perfume.id }])).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      for (const mala of [{ x: '1', y: 1, ancho: 5, alto: 5 }, { x: 1, y: 1, ancho: 0, alto: 5 }, { x: -1, y: 1, ancho: 5, alto: 5 }, [1, 2, 3, 4]]) {
+        await expect(intentar([{ idCodigo: perfume.id, zona: mala }])).rejects.toMatchObject({
+          codigo: 'DATOS_INVALIDOS',
+        });
+      }
+      expect(auditoria.registradas).toEqual([]);
+    });
+
+    it('otro Vendedor o un código de otro catálogo: 404', async () => {
+      const cambios = [{ idCodigo: perfume.id, zona: null }];
+      await expect(
+        ajustar.ejecutar({ idVendedor: ID_OTRO_VENDEDOR, idCatalogo: ID_CAT_YANBAL, cambios }),
+      ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
+      catalogo(ID_CAT_AVON, ID_AVON);
+      await expect(
+        ajustar.ejecutar({ idVendedor: ID_VENDEDOR, idCatalogo: ID_CAT_AVON, cambios }),
+      ).rejects.toMatchObject({ codigo: 'CODIGO_NO_ENCONTRADO' });
+      expect(auditoria.registradas).toEqual([]);
+    });
+
+    it('corregir el nombre después conserva la zona ajustada', async () => {
+      await ajustar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        cambios: [{ idCodigo: perfume.id, zona: { x: 5, y: 5, ancho: 10, alto: 3 } }],
+      });
+      const corregido = await corregir.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        idCodigo: perfume.id,
+        cambios: { nombre: 'Ohm Now' },
+      });
+      expect(corregido.zona).toEqual({ x: 5, y: 5, ancho: 10, alto: 3 });
     });
   });
 });

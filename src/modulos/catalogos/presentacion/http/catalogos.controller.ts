@@ -27,6 +27,7 @@ import {
   UsuarioActual,
 } from '../../../usuarios/index.js';
 import { BuscarCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
+import { AjustarZonasCatalogoCasoUso } from '../../aplicacion/casos-uso/ajustar-zonas-catalogo.caso-uso.js';
 import { CorregirCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/corregir-codigo-catalogo.caso-uso.js';
 import { EliminarCatalogoCasoUso } from '../../aplicacion/casos-uso/eliminar-catalogo.caso-uso.js';
 import { ListarCodigosCatalogoCasoUso } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
@@ -36,7 +37,7 @@ import { ObtenerPaginaCatalogoCasoUso } from '../../aplicacion/casos-uso/paginas
 import { PublicarCatalogoCasoUso } from '../../aplicacion/casos-uso/publicar-catalogo.caso-uso.js';
 import { esTamanioPagina, TAMANIO_MAXIMO_CATALOGO_BYTES } from '../../dominio/catalogo.js';
 import { PublicarCatalogoDto } from './dto/catalogo.dto.js';
-import { BuscarCodigoDto, CorregirCodigoDto } from './dto/codigo-catalogo.dto.js';
+import { AjustarZonasDto, BuscarCodigoDto, CorregirCodigoDto } from './dto/codigo-catalogo.dto.js';
 import {
   aCodigoVendedor,
   aRespuestaCatalogo,
@@ -85,6 +86,7 @@ export class CatalogosController {
     private readonly buscarCodigo: BuscarCodigoCatalogoCasoUso,
     @Inject(CorregirCodigoCatalogoCasoUso)
     private readonly corregirCodigo: CorregirCodigoCatalogoCasoUso,
+    private readonly ajustarZonas: AjustarZonasCatalogoCasoUso,
   ) {}
 
   /**
@@ -130,6 +132,25 @@ export class CatalogosController {
         cambios: cuerpo,
       }),
     );
+  }
+
+  /**
+   * PATCH /api/v1/catalogos/{id}/zonas — solo el Vendedor (D-119, parte F). Mueve o quita los
+   * botones «Pedir» de la revista; todo o nada.
+   */
+  @Patch(':id/zonas')
+  @Roles('VENDEDOR')
+  async zonas(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+    @Body() cuerpo: AjustarZonasDto,
+  ): Promise<{ elementos: RespuestaCodigoVendedor[] }> {
+    const codigos = await this.ajustarZonas.ejecutar({
+      idVendedor: actor.id,
+      idCatalogo,
+      cambios: cuerpo.cambios,
+    });
+    return { elementos: codigos.map(aCodigoVendedor) };
   }
 
   /** GET /api/v1/catalogos — autenticado; sin paginación (son pocos). */

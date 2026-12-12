@@ -10,6 +10,10 @@ import {
   validarPrecioCodigo,
 } from '../../../dominio/codigo-catalogo.js';
 import {
+  MENSAJE_CAMBIOS_ZONA_INVALIDOS,
+  validarCambiosZona,
+} from '../../../aplicacion/casos-uso/ajustar-zonas-catalogo.caso-uso.js';
+import {
   MENSAJE_MARCA_ID_INVALIDO,
   validarMarcaIdCatalogo,
 } from '../../../dominio/catalogo.js';
@@ -46,4 +50,13 @@ export class CorregirCodigoDto {
     MENSAJE_PRECIO_NORMAL_INVALIDO,
   )
   precioNormal?: string | null;
+}
+
+/**
+ * Cuerpo de `PATCH /api/v1/catalogos/{id}/zonas` (D-119, parte F): mueve o quita (`zona: null`)
+ * los botones «Pedir» de la revista. La zona la valida el dominio.
+ */
+export class AjustarZonasDto {
+  @CumpleReglaDominio(validarCambiosZona, MENSAJE_CAMBIOS_ZONA_INVALIDOS)
+  cambios: unknown[];
 }

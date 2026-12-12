@@ -107,6 +107,11 @@ export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositor
         precioNormal: codigo.precioNormal,
         advertencias: codigo.advertencias,
         corregido: codigo.corregido,
+        // D-119, parte F: el Vendedor puede mover o quitar el botón «Pedir».
+        zonaX: codigo.zona === null ? null : codigo.zona.x.toFixed(2),
+        zonaY: codigo.zona === null ? null : codigo.zona.y.toFixed(2),
+        zonaAncho: codigo.zona === null ? null : codigo.zona.ancho.toFixed(2),
+        zonaAlto: codigo.zona === null ? null : codigo.zona.alto.toFixed(2),
       },
     );
   }
