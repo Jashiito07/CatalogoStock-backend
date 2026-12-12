@@ -20,6 +20,14 @@ export interface AlmacenCatalogos {
 
   /** Abre el archivo para leerlo por partes, o `null` si no existe. */
   abrir(nombreArchivo: string): Promise<ArchivoCatalogo | null>;
+
+  /** D-119: guarda la imagen de una página en la carpeta del catálogo (la reemplaza si existe). */
+  guardarPagina(carpeta: string, nombreArchivo: string, contenido: Uint8Array): Promise<void>;
+
+  abrirPagina(carpeta: string, nombreArchivo: string): Promise<ArchivoCatalogo | null>;
+
+  /** Borra la carpeta de páginas del catálogo (al eliminarlo o antes de volver a dibujarlas). */
+  eliminarPaginas(carpeta: string): Promise<void>;
 }
 
 export const ALMACEN_CATALOGOS = Symbol('ALMACEN_CATALOGOS');

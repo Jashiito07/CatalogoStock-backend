@@ -22,7 +22,23 @@ import {
 import { EliminarCatalogoCasoUso } from './eliminar-catalogo.caso-uso.js';
 import { ListarCatalogosCasoUso } from './listar-catalogos.caso-uso.js';
 import { ObtenerArchivoCatalogoCasoUso } from './obtener-archivo-catalogo.caso-uso.js';
+import { GenerarPaginasCatalogoCasoUso, ObtenerPaginaCatalogoCasoUso } from './paginas-catalogo.caso-uso.js';
+import type { ImagenesPagina, RenderizadorPaginas } from '../puertos/renderizador-paginas.puerto.js';
 import { PublicarCatalogoCasoUso } from './publicar-catalogo.caso-uso.js';
+
+/** D-119: imágenes falsas de una página (grande y miniatura). */
+const imagenes = (n: number): ImagenesPagina => ({ grande: new Uint8Array([n, 1]), miniatura: new Uint8Array([n]) });
+
+/** D-119: dibuja `total` páginas falsas; con `falloEn`, esa página falla. */
+const renderizador = (total: number, falloEn?: number): RenderizadorPaginas => ({
+  async dibujar(_pdf, alDibujar) {
+    for (let n = 1; n <= total; n++) {
+      if (n === falloEn) throw new Error('Página dañada');
+      await alDibujar(n, imagenes(n));
+    }
+    return total;
+  },
+});
 
 describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
   let catalogos: CatalogoRepositorioEnMemoria;
@@ -229,10 +245,13 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
       const archivado = await nuevo(ID_YANBAL, 'Campaña 11');
       const vigente = await nuevo(ID_YANBAL, 'Campaña 12');
 
+      await almacen.guardarPagina(vigente.catalogo.id, '1.webp', new Uint8Array([1]));
       await eliminar.ejecutar({
         idVendedor: ID_VENDEDOR,
         idCatalogo: vigente.catalogo.id,
       });
+      // D-119: también se borran las imágenes de sus páginas.
+      expect(almacen.paginas.size).toBe(0);
 
       expect(catalogos.catalogos.map((c) => [c.id, c.estado])).toEqual([
         [archivado.catalogo.id, 'ARCHIVADO'],
@@ -268,6 +287,55 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
       ).rejects.toMatchObject({ codigo: 'CATALOGO_NO_ENCONTRADO' });
       expect(catalogos.catalogos).toHaveLength(1);
       expect(almacen.archivos.size).toBe(1);
+    });
+  });
+
+  describe('D-119: páginas de la revista', () => {
+
+    it('dibuja y guarda cada página (grande y miniatura) y marca LISTA con el total', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      const resultado = await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(3)).ejecutar(catalogo.id);
+      expect(resultado).toEqual({ estado: 'LISTA', paginas: 3 });
+      expect([...almacen.paginas.keys()].toSorted()).toEqual(
+        ['1-m.webp', '1.webp', '2-m.webp', '2.webp', '3-m.webp', '3.webp'].map((n) => `${catalogo.id}/${n}`),
+      );
+      expect(catalogos.catalogos.find((c) => c.id === catalogo.id)).toMatchObject({ estadoPaginas: 'LISTA', totalPaginas: 3 });
+    });
+
+    it('si falta el PDF o falla una página marca FALLIDA y no deja páginas a medias', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      const fallo = await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(3, 2)).ejecutar(catalogo.id);
+      expect(fallo).toMatchObject({ estado: 'FALLIDA', motivo: 'Página dañada' });
+      expect(almacen.paginas.size).toBe(0);
+      expect(catalogos.catalogos.find((c) => c.id === catalogo.id)?.estadoPaginas).toBe('FALLIDA');
+
+      await almacen.eliminar(`${catalogo.id}.pdf`);
+      expect(await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(1)).ejecutar(catalogo.id)).toMatchObject({
+        estado: 'FALLIDA',
+        motivo: 'Falta el archivo PDF en el almacenamiento.',
+      });
+      expect(await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(1)).ejecutar('no-existe')).toEqual({
+        estado: 'OMITIDA',
+      });
+    });
+
+    it('entrega una página con las reglas del PDF: Cliente en VIGENTE de marca activa, Vendedor dueño', async () => {
+      const archivado = await nuevo(ID_YANBAL, 'Campaña 11');
+      const vigente = await nuevo(ID_YANBAL, 'Campaña 12');
+      for (const { catalogo } of [archivado, vigente]) {
+        await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(2)).ejecutar(catalogo.id);
+      }
+      const obtenerPagina = new ObtenerPaginaCatalogoCasoUso(catalogos, marcas, almacen);
+
+      const imagen = await obtenerPagina.ejecutar(CLIENTE, vigente.catalogo.id, 2, 'miniatura');
+      expect(imagen).toMatchObject({ idCatalogo: vigente.catalogo.id, numero: 2, tamanioBytes: 1 });
+      await expect(obtenerPagina.ejecutar(CLIENTE, archivado.catalogo.id, 1, 'grande')).rejects.toMatchObject({
+        codigo: 'CATALOGO_NO_ENCONTRADO',
+      });
+      await expect(obtenerPagina.ejecutar(VENDEDOR, archivado.catalogo.id, 1, 'grande')).resolves.toMatchObject({ numero: 1 });
+      await expect(obtenerPagina.ejecutar(CLIENTE, vigente.catalogo.id, 3, 'grande')).rejects.toMatchObject({
+        codigo: 'CATALOGO_NO_ENCONTRADO',
+      });
     });
   });
 });

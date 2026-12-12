@@ -1,6 +1,6 @@
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import request from 'supertest';
 import { PlanificadorLecturasEnMemoria } from '../src/modulos/catalogos/infraestructura/lectura/planificador-lecturas.en-memoria.js';
 import {
@@ -289,6 +289,49 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         }) as Record<string, unknown>,
       },
     ]);
+  });
+
+  it('D-119: dibuja las páginas en WebP después de leer y las entrega con sesión y las reglas del PDF', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const lista = (await comoCliente(http().get(RUTA)).expect(200)).body as {
+      elementos: { id: string; paginas: { estado: string; total: number | null; url: string } }[];
+    };
+    const paginas = lista.elementos.find((c) => c.id === id)?.paginas;
+    expect(paginas?.estado).toBe('LISTA');
+    const total = paginas?.total ?? 0;
+    expect(total).toBeGreaterThan(0);
+
+    const indicePaginas = (await comoCliente(http().get(`${RUTA}/${id}/paginas`)).expect(200)).body as {
+      estado: string;
+      total: number;
+      paginas: { numero: number; url: string; urlMiniatura: string }[];
+    };
+    expect(indicePaginas.paginas[0]).toEqual({
+      numero: 1,
+      url: `${RUTA}/${id}/paginas/1`,
+      urlMiniatura: `${RUTA}/${id}/paginas/1?tamanio=miniatura`,
+    });
+    expect(indicePaginas.paginas).toHaveLength(total);
+
+    const grande = await comoCliente(http().get(`${RUTA}/${id}/paginas/1`)).buffer(true).expect(200);
+    expect(grande.headers['content-type']).toBe('image/webp');
+    expect(grande.headers['cache-control']).toBe('private, max-age=604800, immutable');
+    expect(grande.headers['x-content-type-options']).toBe('nosniff');
+    const bytes = Buffer.from(grande.body as Buffer);
+    expect(bytes.subarray(0, 4).toString('latin1')).toBe('RIFF');
+    expect(bytes.subarray(8, 12).toString('latin1')).toBe('WEBP');
+    const mini = await comoCliente(http().get(`${RUTA}/${id}/paginas/1?tamanio=miniatura`)).buffer(true).expect(200);
+    expect(Buffer.from(mini.body as Buffer).length).toBeLessThan(bytes.length);
+
+    await comoVendedor(http().get(`${RUTA}/${id}/paginas/1`)).expect(200);
+    await comoCliente(http().get(`${RUTA}/${id}/paginas/${total + 1}`)).expect(404);
+    await comoCliente(http().get(`${RUTA}/${id}/paginas/0`)).expect(400);
+    await comoCliente(http().get(`${RUTA}/${id}/paginas/1?tamanio=enorme`)).expect(400);
+    await http().get(`${RUTA}/${id}/paginas/1`).expect(401);
+
+    // Al eliminar el catálogo se borran también sus páginas.
+    await comoVendedor(http().delete(`${RUTA}/${id}`)).expect(204);
+    expect(await readdir(join(RAIZ_ALMACENAMIENTO, 'catalogos', 'paginas'))).toEqual([]);
   });
 
   it('un PDF sin texto queda con la lectura FALLIDA y sin índice', async () => {

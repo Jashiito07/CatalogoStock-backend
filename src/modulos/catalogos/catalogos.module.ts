@@ -28,6 +28,15 @@ import { LeerCodigosCatalogoCasoUso } from './aplicacion/casos-uso/leer-codigos-
 import { ListarCatalogosCasoUso } from './aplicacion/casos-uso/listar-catalogos.caso-uso.js';
 import { ListarCodigosCatalogoCasoUso } from './aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
 import { ObtenerArchivoCatalogoCasoUso } from './aplicacion/casos-uso/obtener-archivo-catalogo.caso-uso.js';
+import {
+  GenerarPaginasCatalogoCasoUso,
+  ObtenerPaginaCatalogoCasoUso,
+} from './aplicacion/casos-uso/paginas-catalogo.caso-uso.js';
+import {
+  RENDERIZADOR_PAGINAS,
+  type RenderizadorPaginas,
+} from './aplicacion/puertos/renderizador-paginas.puerto.js';
+import { RenderizadorPaginasPdfjs } from './infraestructura/pdf/renderizador-paginas.pdfjs.js';
 import { PublicarCatalogoCasoUso } from './aplicacion/casos-uso/publicar-catalogo.caso-uso.js';
 import {
   ALMACEN_CATALOGOS,
@@ -91,6 +100,20 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
       useClass: CodigoCatalogoRepositorioTypeorm,
     },
     { provide: LECTOR_PDF, useFactory: () => new LectorPdfPdfjs() },
+    // D-119: páginas del PDF como imágenes para la revista.
+    { provide: RENDERIZADOR_PAGINAS, useFactory: () => new RenderizadorPaginasPdfjs() },
+    {
+      provide: GenerarPaginasCatalogoCasoUso,
+      inject: [CATALOGO_REPOSITORIO, ALMACEN_CATALOGOS, RENDERIZADOR_PAGINAS],
+      useFactory: (catalogos: CatalogoRepositorio, almacen: AlmacenCatalogos, renderizador: RenderizadorPaginas) =>
+        new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador),
+    },
+    {
+      provide: ObtenerPaginaCatalogoCasoUso,
+      inject: [CATALOGO_REPOSITORIO, DIRECTORIO_MARCAS_CATALOGOS, ALMACEN_CATALOGOS],
+      useFactory: (catalogos: CatalogoRepositorio, marcas: DirectorioMarcasCatalogos, almacen: AlmacenCatalogos) =>
+        new ObtenerPaginaCatalogoCasoUso(catalogos, marcas, almacen),
+    },
     {
       provide: LeerCodigosCatalogoCasoUso,
       inject: [

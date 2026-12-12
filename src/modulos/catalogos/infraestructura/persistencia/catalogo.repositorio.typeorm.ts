@@ -78,6 +78,22 @@ export class CatalogoRepositorioTypeorm implements CatalogoRepositorio {
     await this.filas.update({ id: catalogo.id }, { estadoLectura: catalogo.estadoLectura });
   }
 
+  async actualizarPaginas(catalogo: Catalogo): Promise<void> {
+    await this.filas.update(
+      { id: catalogo.id },
+      { estadoPaginas: catalogo.estadoPaginas, totalPaginas: catalogo.totalPaginas },
+    );
+  }
+
+  /** D-119: catálogos VIGENTE con las páginas sin dibujar (al arrancar se retoman). */
+  async listarConPaginasPendientes(): Promise<Catalogo[]> {
+    const filas = await this.filas.find({
+      where: { estado: 'VIGENTE', estadoPaginas: In(['PENDIENTE', 'PROCESANDO']) },
+      order: { creadoEn: 'ASC', id: 'ASC' },
+    });
+    return filas.map((fila) => CatalogoMapeador.aDominio(fila));
+  }
+
   async listarConLecturaPendiente(): Promise<Catalogo[]> {
     const filas = await this.filas.find({
       where: { estadoLectura: In(['PENDIENTE', 'PROCESANDO']) },

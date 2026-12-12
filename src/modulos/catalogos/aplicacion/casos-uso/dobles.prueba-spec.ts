@@ -150,6 +150,21 @@ export class CatalogoRepositorioEnMemoria implements CatalogoRepositorio {
     return Promise.resolve();
   }
 
+  actualizarPaginas(catalogo: Catalogo): Promise<void> {
+    this.catalogos = this.catalogos.map((c) =>
+      c.id === catalogo.id ? c.conPaginas(catalogo.estadoPaginas, catalogo.totalPaginas) : c,
+    );
+    return Promise.resolve();
+  }
+
+  listarConPaginasPendientes(): Promise<Catalogo[]> {
+    return Promise.resolve(
+      this.catalogos.filter(
+        (c) => c.vigente && (c.estadoPaginas === 'PENDIENTE' || c.estadoPaginas === 'PROCESANDO'),
+      ),
+    );
+  }
+
   listarConLecturaPendiente(): Promise<Catalogo[]> {
     return Promise.resolve(
       this.catalogos.filter(
@@ -183,6 +198,30 @@ export class AlmacenEnMemoria implements AlmacenCatalogos {
 
   eliminar(nombreArchivo: string): Promise<void> {
     this.archivos.delete(nombreArchivo);
+    return Promise.resolve();
+  }
+
+  /** D-119: páginas por carpeta (`<uuid>/<n>.webp`). */
+  readonly paginas = new Map<string, Uint8Array>();
+
+  guardarPagina(carpeta: string, nombreArchivo: string, contenido: Uint8Array): Promise<void> {
+    this.paginas.set(`${carpeta}/${nombreArchivo}`, contenido);
+    return Promise.resolve();
+  }
+
+  abrirPagina(carpeta: string, nombreArchivo: string): Promise<ArchivoCatalogo | null> {
+    const contenido = this.paginas.get(`${carpeta}/${nombreArchivo}`);
+    return Promise.resolve(
+      contenido === undefined ? null : { contenido: Readable.from([contenido]), tamanioBytes: contenido.length },
+    );
+  }
+
+  eliminarPaginas(carpeta: string): Promise<void> {
+    for (const clave of this.paginas.keys()) {
+      if (clave.startsWith(`${carpeta}/`)) {
+        this.paginas.delete(clave);
+      }
+    }
     return Promise.resolve();
   }
 

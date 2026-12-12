@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { errorDeCampo } from '../../../../compartido/dominio/error-campo.js';
 import { DatosInvalidosError } from '../../../../compartido/dominio/errores.js';
 import { idUuid } from '../../../../compartido/presentacion/id-uuid.js';
 import { LimiteIntentos } from '../../../../compartido/presentacion/limite-intentos.js';
@@ -31,13 +32,16 @@ import { EliminarCatalogoCasoUso } from '../../aplicacion/casos-uso/eliminar-cat
 import { ListarCodigosCatalogoCasoUso } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
 import { ListarCatalogosCasoUso } from '../../aplicacion/casos-uso/listar-catalogos.caso-uso.js';
 import { ObtenerArchivoCatalogoCasoUso } from '../../aplicacion/casos-uso/obtener-archivo-catalogo.caso-uso.js';
+import { ObtenerPaginaCatalogoCasoUso } from '../../aplicacion/casos-uso/paginas-catalogo.caso-uso.js';
 import { PublicarCatalogoCasoUso } from '../../aplicacion/casos-uso/publicar-catalogo.caso-uso.js';
-import { TAMANIO_MAXIMO_CATALOGO_BYTES } from '../../dominio/catalogo.js';
+import { esTamanioPagina, TAMANIO_MAXIMO_CATALOGO_BYTES } from '../../dominio/catalogo.js';
 import { PublicarCatalogoDto } from './dto/catalogo.dto.js';
 import { BuscarCodigoDto, CorregirCodigoDto } from './dto/codigo-catalogo.dto.js';
 import {
   aCodigoVendedor,
   aRespuestaCatalogo,
+  aRespuestaPaginas,
+  type RespuestaPaginas,
   aRespuestaCodigoEncontrado,
   aRespuestaIndice,
   type RespuestaCatalogo,
@@ -51,6 +55,10 @@ import {
 interface ArchivoSubido {
   buffer?: Uint8Array;
 }
+
+/** D-119: mensajes de las rutas de páginas. */
+export const MENSAJE_NUMERO_PAGINA = 'El número de página debe ser un entero desde 1.';
+export const MENSAJE_TAMANIO_PAGINA = 'El tamaño debe ser grande o miniatura.';
 
 /**
  * Rutas de los catálogos en PDF (RF-CAT-01, D-65; contrato `catalogos`). Listar
@@ -67,6 +75,8 @@ export class CatalogosController {
     private readonly listarCatalogos: ListarCatalogosCasoUso,
     @Inject(ObtenerArchivoCatalogoCasoUso)
     private readonly obtenerArchivo: ObtenerArchivoCatalogoCasoUso,
+    @Inject(ObtenerPaginaCatalogoCasoUso)
+    private readonly obtenerPagina: ObtenerPaginaCatalogoCasoUso,
     @Inject(EliminarCatalogoCasoUso)
     private readonly eliminarCatalogo: EliminarCatalogoCasoUso,
     @Inject(ListarCodigosCatalogoCasoUso)
@@ -193,6 +203,49 @@ export class CatalogosController {
       type: 'application/pdf',
       length: archivo.tamanioBytes,
       disposition: `inline; filename="catalogo-${archivo.id}.pdf"`,
+    });
+  }
+
+  /** GET /api/v1/catalogos/{id}/paginas — D-119: estado y lista de páginas de la revista. */
+  @Get(':id/paginas')
+  async paginas(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+  ): Promise<RespuestaPaginas> {
+    const catalogo = await this.obtenerPagina.catalogoVisible(actor, idCatalogo);
+    return aRespuestaPaginas(catalogo.id, catalogo.estadoPaginas, catalogo.totalPaginas);
+  }
+
+  /**
+   * GET /api/v1/catalogos/{id}/paginas/{numero}?tamanio=grande|miniatura — D-119: la imagen
+   * WebP de una página, con sesión y las mismas reglas que el PDF. No cambia mientras el catálogo
+   * exista, así que se guarda en la caché privada del celular.
+   */
+  @Get(':id/paginas/:numero')
+  async pagina(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+    @Param('numero') numeroTexto: string,
+    @Query('tamanio') tamanioTexto: string | undefined,
+    @Res({ passthrough: true }) respuesta: Response,
+  ): Promise<StreamableFile> {
+    const numero = /^[1-9]\d{0,3}$/.test(numeroTexto) ? Number(numeroTexto) : NaN;
+    if (Number.isNaN(numero)) {
+      throw errorDeCampo('numero', MENSAJE_NUMERO_PAGINA);
+    }
+    const tamanio = tamanioTexto ?? 'grande';
+    if (!esTamanioPagina(tamanio)) {
+      throw errorDeCampo('tamanio', MENSAJE_TAMANIO_PAGINA);
+    }
+    const imagen = await this.obtenerPagina.ejecutar(actor, idCatalogo, numero, tamanio);
+    respuesta.set({
+      'Cache-Control': 'private, max-age=604800, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return new StreamableFile(imagen.contenido, {
+      type: 'image/webp',
+      length: imagen.tamanioBytes,
+      disposition: `inline; filename="catalogo-${imagen.idCatalogo}-p${numero}.webp"`,
     });
   }
 

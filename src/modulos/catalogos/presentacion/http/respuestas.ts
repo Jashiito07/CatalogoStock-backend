@@ -21,6 +21,8 @@ export interface RespuestaCatalogo {
   };
   tamanioBytes: number;
   estado: EstadoCatalogo;
+  /** D-119: páginas del PDF como imágenes para la revista (`total` solo cuando están listas). */
+  paginas: { estado: EstadoLectura; total: number | null; url: string };
   /** Lectura del PDF para el pedido por encargo (D-91). */
   lectura: {
     estado: EstadoLectura;
@@ -50,6 +52,11 @@ export function aRespuestaCatalogo(vista: VistaCatalogo): RespuestaCatalogo {
     },
     tamanioBytes: catalogo.tamanioBytes,
     estado: catalogo.estado,
+    paginas: {
+      estado: catalogo.estadoPaginas,
+      total: catalogo.totalPaginas,
+      url: `${RUTA_CATALOGOS}/${catalogo.id}/paginas`,
+    },
     lectura: {
       estado: catalogo.estadoLectura,
       codigos: vista.conteo?.codigos ?? 0,
@@ -161,5 +168,30 @@ export function aRespuestaCodigoEncontrado(
       nombre: encontrado.catalogo.nombre,
       marcaId: encontrado.catalogo.marcaId,
     },
+  };
+}
+
+
+/** D-119: las páginas de un catálogo para la revista. */
+export interface RespuestaPaginas {
+  estado: EstadoLectura;
+  total: number | null;
+  /** Vacío mientras no estén listas. Cada imagen se pide con sesión. */
+  paginas: { numero: number; url: string; urlMiniatura: string }[];
+}
+
+export function aRespuestaPaginas(id: string, estado: EstadoLectura, total: number | null): RespuestaPaginas {
+  const base = `${RUTA_CATALOGOS}/${id}/paginas`;
+  return {
+    estado,
+    total,
+    paginas:
+      estado === 'LISTA' && total !== null
+        ? Array.from({ length: total }, (_, i) => ({
+            numero: i + 1,
+            url: `${base}/${i + 1}`,
+            urlMiniatura: `${base}/${i + 1}?tamanio=miniatura`,
+          }))
+        : [],
   };
 }

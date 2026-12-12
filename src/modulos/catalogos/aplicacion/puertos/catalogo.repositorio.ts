@@ -34,6 +34,10 @@ export interface CatalogoRepositorio {
 
   /** Los catálogos cuya lectura quedó `PENDIENTE` o `PROCESANDO` (p. ej., tras reiniciar). */
   listarConLecturaPendiente(): Promise<Catalogo[]>;
+  /** D-119: guarda solo el estado y el total de las páginas. */
+  actualizarPaginas(catalogo: Catalogo): Promise<void>;
+  /** D-119: catálogos VIGENTE con las páginas pendientes o a medias. */
+  listarConPaginasPendientes(): Promise<Catalogo[]>;
 
   /** Borra la fila; `false` si ya no existía. */
   eliminar(id: string): Promise<boolean>;

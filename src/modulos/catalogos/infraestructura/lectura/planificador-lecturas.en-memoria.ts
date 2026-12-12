@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { LeerCodigosCatalogoCasoUso } from '../../aplicacion/casos-uso/leer-codigos-catalogo.caso-uso.js';
+import { GenerarPaginasCatalogoCasoUso } from '../../aplicacion/casos-uso/paginas-catalogo.caso-uso.js';
 import {
   CATALOGO_REPOSITORIO,
   type CatalogoRepositorio,
@@ -26,7 +27,8 @@ export class PlanificadorLecturasEnMemoria
   implements PlanificadorLecturas, OnApplicationBootstrap, OnApplicationShutdown
 {
   private readonly logger = new Logger('LecturaCatalogos');
-  private readonly cola: string[] = [];
+  /** Tareas en orden: leer los códigos y luego dibujar las páginas (D-119). */
+  private readonly cola: { id: string; tarea: 'lectura' | 'paginas' }[] = [];
   private enCurso: Promise<void> | null = null;
   private temporizador: NodeJS.Timeout | undefined;
   private cerrado = false;
@@ -34,6 +36,8 @@ export class PlanificadorLecturasEnMemoria
   constructor(
     @Inject(LeerCodigosCatalogoCasoUso)
     private readonly leer: LeerCodigosCatalogoCasoUso,
+    @Inject(GenerarPaginasCatalogoCasoUso)
+    private readonly paginas: GenerarPaginasCatalogoCasoUso,
     @Inject(CATALOGO_REPOSITORIO)
     private readonly catalogos: CatalogoRepositorio,
   ) {}
@@ -49,11 +53,22 @@ export class PlanificadorLecturasEnMemoria
     this.cola.length = 0;
   }
 
+  /** Lee los códigos del catálogo y después dibuja sus páginas para la revista (D-119). */
   programar(idCatalogo: string): void {
-    if (this.cerrado || this.cola.includes(idCatalogo)) {
+    this.encolar(idCatalogo, 'lectura');
+    this.encolar(idCatalogo, 'paginas');
+  }
+
+  /** D-119: solo dibujar las páginas (catálogos ya leídos antes de esta versión). */
+  programarPaginas(idCatalogo: string): void {
+    this.encolar(idCatalogo, 'paginas');
+  }
+
+  private encolar(id: string, tarea: 'lectura' | 'paginas'): void {
+    if (this.cerrado || this.cola.some((t) => t.id === id && t.tarea === tarea)) {
       return;
     }
-    this.cola.push(idCatalogo);
+    this.cola.push({ id, tarea });
     this.enCurso ??= this.procesar().finally(() => {
       this.enCurso = null;
     });
@@ -69,8 +84,12 @@ export class PlanificadorLecturasEnMemoria
   /** Pone en cola los catálogos que quedaron sin leer. Público para las pruebas. */
   async retomarPendientes(): Promise<void> {
     try {
-      for (const catalogo of await this.catalogos.listarConLecturaPendiente()) {
+      const conLectura = await this.catalogos.listarConLecturaPendiente();
+      for (const catalogo of conLectura) {
         this.programar(catalogo.id);
+      }
+      for (const catalogo of await this.catalogos.listarConPaginasPendientes()) {
+        this.programarPaginas(catalogo.id);
       }
     } catch (error) {
       const clase = error instanceof Error ? error.name : typeof error;
@@ -79,20 +98,30 @@ export class PlanificadorLecturasEnMemoria
   }
 
   private async procesar(): Promise<void> {
-    let id = this.cola.shift();
-    while (id !== undefined && !this.cerrado) {
+    let siguiente = this.cola.shift();
+    while (siguiente !== undefined && !this.cerrado) {
+      const { id, tarea } = siguiente;
       try {
-        const resultado = await this.leer.ejecutar(id);
-        if (resultado.estado === 'LISTA') {
-          this.logger.log(`Catálogo ${id}: ${resultado.codigos} códigos leídos.`);
-        } else if (resultado.estado === 'FALLIDA') {
-          this.logger.warn(`Catálogo ${id}: lectura fallida (${resultado.motivo}).`);
+        if (tarea === 'lectura') {
+          const resultado = await this.leer.ejecutar(id);
+          if (resultado.estado === 'LISTA') {
+            this.logger.log(`Catálogo ${id}: ${resultado.codigos} códigos leídos.`);
+          } else if (resultado.estado === 'FALLIDA') {
+            this.logger.warn(`Catálogo ${id}: lectura fallida (${resultado.motivo}).`);
+          }
+        } else {
+          const resultado = await this.paginas.ejecutar(id);
+          if (resultado.estado === 'LISTA') {
+            this.logger.log(`Catálogo ${id}: ${resultado.paginas} páginas dibujadas.`);
+          } else if (resultado.estado === 'FALLIDA') {
+            this.logger.warn(`Catálogo ${id}: páginas fallidas (${resultado.motivo}).`);
+          }
         }
       } catch (error) {
         const clase = error instanceof Error ? error.name : typeof error;
-        this.logger.warn(`Catálogo ${id}: la lectura no terminó (${clase}).`);
+        this.logger.warn(`Catálogo ${id}: la tarea ${tarea} no terminó (${clase}).`);
       }
-      id = this.cola.shift();
+      siguiente = this.cola.shift();
     }
   }
 }

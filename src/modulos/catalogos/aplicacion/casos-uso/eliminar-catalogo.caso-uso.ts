@@ -28,7 +28,7 @@ export class EliminarCatalogoCasoUso {
   ) {}
 
   async ejecutar(datos: DatosEliminarCatalogo): Promise<void> {
-    const nombreArchivo = await this.unidadTrabajo.ejecutar(async () => {
+    const { nombreArchivo, carpetaPaginas } = await this.unidadTrabajo.ejecutar(async () => {
       const catalogo = await this.catalogos.buscarPorId(
         datos.idCatalogo.toLowerCase(),
       );
@@ -46,8 +46,10 @@ export class EliminarCatalogoCasoUso {
         idEntidad: catalogo.id,
         detalle: {},
       });
-      return catalogo.nombreArchivo;
+      return { nombreArchivo: catalogo.nombreArchivo, carpetaPaginas: catalogo.carpetaPaginas };
     });
     await this.almacen.eliminar(nombreArchivo);
+    // D-119: también las imágenes de sus páginas.
+    await this.almacen.eliminarPaginas(carpetaPaginas);
   }
 }

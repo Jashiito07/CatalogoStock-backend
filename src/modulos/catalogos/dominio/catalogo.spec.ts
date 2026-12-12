@@ -6,6 +6,8 @@ import {
   validarArchivoCatalogo,
   validarMarcaIdCatalogo,
   validarNombreCatalogo,
+  esTamanioPagina,
+  nombreArchivoPagina,
 } from './catalogo.js';
 
 const AHORA = new Date('2026-12-01T15:00:00.000Z');
@@ -45,6 +47,8 @@ describe('Catalogo (D-65, RF-CAT-01)', () => {
       estado: 'VIGENTE',
       // D-91: la lectura del PDF empieza pendiente.
       estadoLectura: 'PENDIENTE',
+      estadoPaginas: 'PENDIENTE',
+      totalPaginas: null,
       creadoEn: AHORA,
       archivadoEn: null,
     });
@@ -127,5 +131,36 @@ describe('Catalogo (D-65, RF-CAT-01)', () => {
     ]) {
       expect(esNombreArchivoCatalogo(malo)).toBe(false);
     }
+  });
+
+  describe('D-119: páginas como imágenes para la revista', () => {
+    it('empiezan PENDIENTE y el total solo existe cuando están LISTA', () => {
+      const catalogo = nuevo();
+      expect(catalogo.estadoPaginas).toBe('PENDIENTE');
+      expect(catalogo.totalPaginas).toBeNull();
+      expect(catalogo.conPaginas('PROCESANDO', 12).totalPaginas).toBeNull();
+      const lista = catalogo.conPaginas('LISTA', 12);
+      expect(lista).toMatchObject({ estadoPaginas: 'LISTA', totalPaginas: 12 });
+      expect(lista.aPublico()).toMatchObject({ estadoPaginas: 'LISTA', totalPaginas: 12 });
+      expect(lista.conPaginas('FALLIDA').totalPaginas).toBeNull();
+    });
+
+    it('una página existe solo si está dentro del total y las páginas están listas', () => {
+      const lista = nuevo().conPaginas('LISTA', 3);
+      expect(lista.tienePagina(1)).toBe(true);
+      expect(lista.tienePagina(3)).toBe(true);
+      expect(lista.tienePagina(0)).toBe(false);
+      expect(lista.tienePagina(4)).toBe(false);
+      expect(lista.tienePagina(1.5)).toBe(false);
+      expect(nuevo().tienePagina(1)).toBe(false);
+    });
+
+    it('nombres de archivo y tamaños de página', () => {
+      expect(nombreArchivoPagina(7, 'grande')).toBe('7.webp');
+      expect(nombreArchivoPagina(7, 'miniatura')).toBe('7-m.webp');
+      expect(esTamanioPagina('miniatura')).toBe(true);
+      expect(esTamanioPagina('mediana')).toBe(false);
+      expect(nuevo().carpetaPaginas).toBe(ID);
+    });
   });
 });
