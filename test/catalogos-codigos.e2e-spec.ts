@@ -291,6 +291,49 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
     ]);
   });
 
+  it('D-119, parte F: el Vendedor mueve o quita botones de la revista; queda en la bitácora', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const elementos = (await indice(vendedor, id)).elementos;
+    const [primero, segundo] = elementos;
+    const zona = { x: 10.5, y: 20, ancho: 15, alto: 4 };
+
+    await comoCliente(http().patch(`${RUTA}/${id}/zonas`))
+      .send({ cambios: [{ idCodigo: primero?.id, zona }] })
+      .expect(403);
+    await comoVendedor(http().patch(`${RUTA}/${id}/zonas`))
+      .send({ cambios: [{ idCodigo: primero?.id, zona: { ...zona, x: 95 } }] })
+      .expect(400);
+    await comoVendedor(http().patch(`${RUTA}/${id}/zonas`)).send({ cambios: [] }).expect(400);
+
+    const respuesta = await comoVendedor(http().patch(`${RUTA}/${id}/zonas`))
+      .send({
+        cambios: [
+          { idCodigo: primero?.id, zona },
+          { idCodigo: segundo?.id, zona: null },
+        ],
+      })
+      .expect(200);
+    expect((respuesta.body as { elementos: { zona: unknown; corregido: boolean }[] }).elementos).toEqual([
+      expect.objectContaining({ zona, corregido: false }),
+      expect.objectContaining({ zona: null, corregido: false }),
+    ]);
+    const despues = (await indice(vendedor, id)).elementos as unknown as { id: string; zona: unknown }[];
+    expect(despues.find((c) => c.id === primero?.id)?.zona).toEqual(zona);
+    expect(despues.find((c) => c.id === segundo?.id)?.zona).toBeNull();
+
+    const registros = await contexto.fuente.query<{ detalle: Record<string, unknown> }[]>(
+      `SELECT detalle FROM auditoria WHERE accion = 'CODIGO_CATALOGO_CORREGIDO'`,
+    );
+    expect(registros).toEqual([
+      {
+        detalle: expect.objectContaining({
+          ajuste: 'ZONA',
+          zonasNuevas: ['10.5,20,15,4', 'sin zona'],
+        }) as Record<string, unknown>,
+      },
+    ]);
+  });
+
   it('D-119: dibuja las páginas en WebP después de leer y las entrega con sesión y las reglas del PDF', async () => {
     const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
     const lista = (await comoCliente(http().get(RUTA)).expect(200)).body as {

@@ -23,7 +23,7 @@ export interface CodigoCatalogoRepositorio {
   /** El código con ese id dentro del catálogo, o `null`. */
   buscarPorId(idCatalogo: string, id: string): Promise<CodigoCatalogo | null>;
 
-  /** Guarda nombre, precios, advertencias y `corregido`. */
+  /** Guarda nombre, precios, advertencias, `corregido` y la zona del botón «Pedir». */
   actualizar(codigo: CodigoCatalogo): Promise<void>;
 
   /** Conteos por catálogo; un catálogo sin índice no aparece en el mapa. */
