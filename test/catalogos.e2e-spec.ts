@@ -66,7 +66,8 @@ function pdf(texto = 'Campaña de prueba', relleno = 0): Buffer {
 
 async function archivosEnDisco(): Promise<string[]> {
   try {
-    return (await readdir(CARPETA_CATALOGOS)).toSorted();
+    // Solo los PDF: las páginas de la revista (D-119) van en la subcarpeta `paginas/`.
+    return (await readdir(CARPETA_CATALOGOS)).filter((nombre) => nombre.endsWith('.pdf')).toSorted();
   } catch {
     return [];
   }
@@ -230,6 +231,8 @@ describe('Catálogos en PDF (e2e): RF-CAT-01, D-65', () => {
         },
         tamanioBytes: contenido.length,
         estado: 'VIGENTE',
+        // D-119: las páginas se dibujan después de leer, también en segundo plano.
+        paginas: { estado: 'PENDIENTE', total: null, url: `${RUTA}/${cuerpo.id}/paginas` },
         // D-91: la lectura del PDF corre después, en segundo plano.
         lectura: { estado: 'PENDIENTE', codigos: 0, sinPrecio: 0 },
         urlArchivo: `${RUTA}/${cuerpo.id}/archivo`,

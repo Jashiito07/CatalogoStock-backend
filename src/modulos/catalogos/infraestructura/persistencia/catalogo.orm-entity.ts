@@ -24,10 +24,16 @@ import {
  * - `archivado_en` tiene fecha si y solo si el estado es `ARCHIVADO`.
  * - `estado_lectura`: cómo va la lectura del PDF para el índice de códigos
  *   (D-91; migración CrearIndiceCodigosCatalogo).
+ * - `estado_paginas` y `total_paginas`: las páginas como imágenes para la revista
+ *   (D-119; migración AgregarPaginasCatalogo). Total solo cuando están listas.
  * - Las claves foráneas a `usuarios` y `marcas` se declaran por nombre de
  *   tabla: `catalogos` no importa entidades de otros módulos.
  */
 @Entity('catalogos')
+@Check(
+  'ck_catalogos_paginas',
+  "(estado_paginas = 'LISTA') = (total_paginas IS NOT NULL) AND (total_paginas IS NULL OR total_paginas > 0)",
+)
 @ForeignKey('usuarios', ['idVendedor'], ['id'], {
   name: 'fk_catalogos_vendedor',
 })
@@ -84,6 +90,18 @@ export class CatalogoOrmEntity {
     default: 'PENDIENTE',
   })
   estadoLectura: EstadoLectura;
+
+  @Column({
+    name: 'estado_paginas',
+    type: 'enum',
+    enum: ESTADOS_LECTURA,
+    enumName: 'estado_lectura_catalogo',
+    default: 'PENDIENTE',
+  })
+  estadoPaginas: EstadoLectura;
+
+  @Column({ name: 'total_paginas', type: 'integer', nullable: true })
+  totalPaginas: number | null;
 
   @Column({ name: 'creado_en', type: 'timestamptz', default: () => 'now()' })
   creadoEn: Date;

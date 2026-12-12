@@ -61,4 +61,35 @@ describe('AlmacenCatalogosDisco (D-65)', () => {
       );
     }
   });
+
+  it('D-119: guarda las páginas en catalogos/paginas/<uuid>/, las abre y borra la carpeta', async () => {
+    const imagen = new TextEncoder().encode('RIFF....WEBP');
+    await almacen.guardarPagina(ID, '1.webp', imagen);
+    await almacen.guardarPagina(ID, '1-m.webp', imagen);
+    // Volver a dibujar reemplaza la página.
+    await almacen.guardarPagina(ID, '1.webp', imagen);
+    expect((await readdir(join(raiz, 'catalogos', 'paginas', ID))).toSorted()).toEqual(['1-m.webp', '1.webp']);
+    const archivo = await almacen.abrirPagina(ID, '1.webp');
+    if (archivo === null) {
+      throw new Error('No se abrió la página.');
+    }
+    expect(await leerTodo(archivo.contenido)).toEqual(Buffer.from(imagen));
+    expect(await almacen.abrirPagina(ID, '2.webp')).toBeNull();
+    await almacen.eliminarPaginas(ID);
+    expect(await readdir(join(raiz, 'catalogos', 'paginas'))).toEqual([]);
+    await almacen.eliminarPaginas(ID);
+  });
+
+  it('D-119: rechaza carpetas y nombres de página fuera del formato (sin path traversal)', async () => {
+    const imagen = new Uint8Array([1]);
+    for (const [carpeta, nombre] of [
+      ['..', '1.webp'],
+      [ID, '../1.webp'],
+      [ID, '0.webp'],
+      [ID, '1.png'],
+      [`${ID}/..`, '1.webp'],
+    ]) {
+      await expect(almacen.guardarPagina(carpeta, nombre, imagen)).rejects.toThrow(/no válid/);
+    }
+  });
 });
