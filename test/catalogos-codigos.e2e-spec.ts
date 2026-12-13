@@ -178,6 +178,9 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
           ancho: expect.any(Number) as number,
           alto: expect.any(Number) as number,
         },
+        // REV2: un producto sin tono no lleva color; el recorte de la foto se calcula al dibujar.
+        color: null,
+        recorte: expect.objectContaining({ ancho: expect.any(Number) as number }) as unknown,
       },
     ]);
     const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;
@@ -332,6 +335,35 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         }) as Record<string, unknown>,
       },
     ]);
+  });
+
+  it('REV2 (D-130, D-131): al dibujar las páginas cada código queda con recorte; el Vendedor corrige el color', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const elementos = (await indice(vendedor, id)).elementos as unknown as {
+      id: string;
+      zona: unknown;
+      color: string | null;
+      recorte: { x: number; y: number; ancho: number; alto: number } | null;
+    }[];
+    const conZona = elementos.filter((c) => c.zona !== null);
+    expect(conZona.length).toBeGreaterThan(0);
+    for (const c of conZona) {
+      expect(c.recorte).not.toBeNull();
+      expect((c.recorte?.x ?? 0) + (c.recorte?.ancho ?? 0)).toBeLessThanOrEqual(100.01);
+    }
+    const [primero] = conZona;
+    const respuesta = await comoVendedor(http().patch(`${RUTA}/${id}/zonas`))
+      .send({ cambios: [{ idCodigo: primero?.id, color: '#C0392B' }] })
+      .expect(200);
+    expect((respuesta.body as { elementos: { color: string }[] }).elementos[0]?.color).toBe('#c0392b');
+    await comoVendedor(http().patch(`${RUTA}/${id}/zonas`))
+      .send({ cambios: [{ idCodigo: primero?.id, color: 'rojo' }] })
+      .expect(400);
+    // El Cliente también recibe color y recorte en el índice (para la ficha de la revista).
+    const delCliente = (await comoCliente(http().get(`${RUTA}/${id}/codigos`)).expect(200)).body as {
+      elementos: { id: string; color: string | null; recorte: unknown }[];
+    };
+    expect(delCliente.elementos.find((c) => c.id === primero?.id)?.color).toBe('#c0392b');
   });
 
   it('D-119: dibuja las páginas en WebP después de leer y las entrega con sesión y las reglas del PDF', async () => {

@@ -105,9 +105,13 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     { provide: RENDERIZADOR_PAGINAS, useFactory: () => new RenderizadorPaginasPdfjs() },
     {
       provide: GenerarPaginasCatalogoCasoUso,
-      inject: [CATALOGO_REPOSITORIO, ALMACEN_CATALOGOS, RENDERIZADOR_PAGINAS],
-      useFactory: (catalogos: CatalogoRepositorio, almacen: AlmacenCatalogos, renderizador: RenderizadorPaginas) =>
-        new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador),
+      inject: [CATALOGO_REPOSITORIO, ALMACEN_CATALOGOS, RENDERIZADOR_PAGINAS, CODIGO_CATALOGO_REPOSITORIO],
+      useFactory: (
+        catalogos: CatalogoRepositorio,
+        almacen: AlmacenCatalogos,
+        renderizador: RenderizadorPaginas,
+        codigos: CodigoCatalogoRepositorio,
+      ) => new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador, codigos),
     },
     {
       provide: ObtenerPaginaCatalogoCasoUso,

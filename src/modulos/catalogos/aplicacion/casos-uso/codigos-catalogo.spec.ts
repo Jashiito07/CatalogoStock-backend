@@ -390,4 +390,33 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
       expect(corregido.zona).toEqual({ x: 5, y: 5, ancho: 10, alto: 3 });
     });
   });
+
+  describe('color y recorte de la revista (REV2, D-130, D-131, D-134)', () => {
+    it('el Vendedor corrige el color del tono y el recorte de la foto sin tocar la zona', async () => {
+      const ajustar = new AjustarZonasCatalogoCasoUso(catalogos, codigos, unidad, auditoria);
+      catalogo(ID_CAT_YANBAL, ID_YANBAL);
+      await leer.ejecutar(ID_CAT_YANBAL);
+      const perfume = codigos.codigos.find((c) => c.codigo === '2037')!;
+      const [ajustado] = await ajustar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        cambios: [{ idCodigo: perfume.id, color: '#C0392B', recorte: { x: 10, y: 20, ancho: 30, alto: 25 } }],
+      });
+      expect(ajustado?.color).toBe('#c0392b');
+      expect(ajustado?.recorte).toEqual({ x: 10, y: 20, ancho: 30, alto: 25 });
+      expect(ajustado?.zona).toEqual(perfume.zona);
+      expect(auditoria.registradas.at(-1)?.actividad.detalle).toMatchObject({ colores: ['#c0392b'] });
+
+      await expect(
+        ajustar.ejecutar({ idVendedor: ID_VENDEDOR, idCatalogo: ID_CAT_YANBAL, cambios: [{ idCodigo: perfume.id, color: 'rojo' }] }),
+      ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+      const [sinColor] = await ajustar.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        cambios: [{ idCodigo: perfume.id, color: null }],
+      });
+      expect(sinColor?.color).toBeNull();
+      expect(sinColor?.recorte).toEqual({ x: 10, y: 20, ancho: 30, alto: 25 });
+    });
+  });
 });

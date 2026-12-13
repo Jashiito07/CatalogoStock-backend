@@ -37,6 +37,11 @@ import {
   'ck_catalogo_codigos_zona',
   '(zona_x IS NULL AND zona_y IS NULL AND zona_ancho IS NULL AND zona_alto IS NULL) OR (zona_x BETWEEN 0 AND 100 AND zona_y BETWEEN 0 AND 100 AND zona_ancho > 0 AND zona_alto > 0 AND zona_x + zona_ancho <= 100.01 AND zona_y + zona_alto <= 100.01)',
 )
+@Check('ck_catalogo_codigos_color', "color IS NULL OR color ~ '^#[0-9a-f]{6}$'")
+@Check(
+  'ck_catalogo_codigos_recorte',
+  '(recorte_x IS NULL AND recorte_y IS NULL AND recorte_ancho IS NULL AND recorte_alto IS NULL) OR (recorte_x BETWEEN 0 AND 100 AND recorte_y BETWEEN 0 AND 100 AND recorte_ancho > 0 AND recorte_alto > 0 AND recorte_x + recorte_ancho <= 100.01 AND recorte_y + recorte_alto <= 100.01)',
+)
 export class CodigoCatalogoOrmEntity {
   /** El id lo genera la aplicación. */
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'pk_catalogo_codigos' })
@@ -87,4 +92,21 @@ export class CodigoCatalogoOrmEntity {
 
   @Column({ name: 'zona_alto', type: 'numeric', precision: 5, scale: 2, nullable: true })
   zonaAlto: string | null;
+
+  /** REV2 (D-131): color del tono, #rrggbb en minúsculas. Migración: AgregarColorRecorteCodigos. */
+  @Column({ type: 'varchar', length: 7, nullable: true })
+  color: string | null;
+
+  /** REV2 (D-130): recuadro de la foto del producto en %, las cuatro juntas o ninguna. */
+  @Column({ name: 'recorte_x', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  recorteX: string | null;
+
+  @Column({ name: 'recorte_y', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  recorteY: string | null;
+
+  @Column({ name: 'recorte_ancho', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  recorteAncho: string | null;
+
+  @Column({ name: 'recorte_alto', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  recorteAlto: string | null;
 }

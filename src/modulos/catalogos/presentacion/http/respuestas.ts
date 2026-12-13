@@ -87,6 +87,10 @@ export interface RespuestaCodigoCliente {
   combinacion: { grupo: string; parte: 1 | 2 } | null;
   /** D-119: dónde está impreso en la página, en % (`null` si no se obtuvo). */
   zona: ZonaPagina | null;
+  /** REV2 (D-131): color del tono (#rrggbb) para la cuadrícula de la ficha. */
+  color: string | null;
+  /** REV2 (D-130): recuadro de la foto del producto en la página, en %. */
+  recorte: ZonaPagina | null;
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -101,6 +105,8 @@ export interface RespuestaCodigoVendedor {
   corregido: boolean;
   combinacion: { grupo: string; parte: 1 | 2 } | null;
   zona: ZonaPagina | null;
+  color: string | null;
+  recorte: ZonaPagina | null;
 }
 
 export interface RespuestaIndiceCodigos {
@@ -124,6 +130,8 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     dosPorUno: codigo.advertencias.includes('OFERTA_DOS_POR_UNO'),
     combinacion: codigo.combinacion,
     zona: codigo.zona,
+    color: codigo.color,
+    recorte: codigo.recorte,
   };
 }
 
@@ -139,6 +147,8 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     corregido: codigo.corregido,
     combinacion: codigo.combinacion,
     zona: codigo.zona,
+    color: codigo.color,
+    recorte: codigo.recorte,
   };
 }
 
