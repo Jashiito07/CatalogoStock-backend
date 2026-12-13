@@ -125,3 +125,25 @@ export interface UsuariosParaPedidos {
   nombres(ids: readonly string[]): Promise<Map<string, string>>;
 }
 export const USUARIOS_PARA_PEDIDOS = Symbol('USUARIOS_PARA_PEDIDOS');
+
+/**
+ * FID (contrato fidelidad.md): premios y fichas del módulo `fidelidad`. Se llama dentro de la unidad de
+ * trabajo del pedido.
+ */
+export interface FidelidadParaPedidos {
+  /** Reserva el premio disponible del Cliente para el pedido; `null` si no hay o está apagado (D-128). */
+  reservarPremio(idCliente: string, idVendedor: string, idPedido: string, ahora: Date): Promise<string | null>;
+  /** El pedido se canceló: el premio vuelve al Cliente (D-100). */
+  devolverPremio(idPedido: string, ahora: Date): Promise<void>;
+  /** El pedido se entregó: ficha, premio usado y, si toca, premio nuevo (D-98, D-99, D-127). */
+  alEntregar(idCliente: string, idVendedor: string, idPedido: string, ahora: Date): Promise<void>;
+}
+
+export const FIDELIDAD_PARA_PEDIDOS = Symbol('FIDELIDAD_PARA_PEDIDOS');
+
+/** Sin programa de fidelidad (pruebas de pedidos que no lo usan). */
+export const SIN_FIDELIDAD: FidelidadParaPedidos = {
+  reservarPremio: () => Promise.resolve(null),
+  devolverPremio: () => Promise.resolve(),
+  alEntregar: () => Promise.resolve(),
+};

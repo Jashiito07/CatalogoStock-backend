@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import {
   type LineaPedido,
+  descuentoFidelidad,
   MENSAJE_CAMBIOS,
   MENSAJE_FECHA_DISPOSITIVO,
   MENSAJE_ID_CAMBIO,
@@ -22,6 +23,7 @@ import {
 const UUID = '6f1c8e2a-1b2c-4d3e-8f90-0a1b2c3d4e5f';
 const OTRO = '7a2d9f3b-2c3d-4e4f-9a01-1b2c3d4e5f60';
 const AHORA = new Date('2026-12-07T15:00:00.000Z');
+const precio = (texto: string) => Dinero.desdeTexto(texto);
 
 function linea(parcial: Partial<LineaPedido> = {}): LineaPedido {
   return {
@@ -173,5 +175,56 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
     expect(() => recibido([linea({ senal: 'SIN_STOCK', cantidadReservada: 0 })]).exigirSinRevision()).toThrow(
       'podrás pagar cuando responda',
     );
+  });
+
+  describe('descuento del premio de fidelidad (FID, D-100)', () => {
+    it('con 1 unidad: 35 % de esa unidad', () => {
+      expect(descuentoFidelidad([linea({ cantidad: 1, precioUnitario: precio('19.99') })]).aTexto()).toBe('7.00');
+    });
+
+    it('con 2 o más unidades: 50 % de una unidad del producto más barato (stock y encargo)', () => {
+      const lineas = [
+        linea({ cantidad: 1, precioUnitario: precio('39.00') }),
+        linea({ tipo: 'ENCARGO', cantidad: 3, precioUnitario: precio('19.50'), productoId: null }),
+      ];
+      expect(descuentoFidelidad(lineas).aTexto()).toBe('9.75');
+      // Dos unidades del mismo producto también son «2 o más».
+      expect(descuentoFidelidad([linea({ cantidad: 2, precioUnitario: precio('12.50') })]).aTexto()).toBe('6.25');
+    });
+
+    it('una línea con código no vigente no tiene precio y no cuenta', () => {
+      const lineas = [
+        linea({ cantidad: 1, precioUnitario: precio('10.00') }),
+        linea({ cantidad: 4, precioUnitario: null, senal: 'CODIGO_NO_VIGENTE' }),
+      ];
+      expect(descuentoFidelidad(lineas).aTexto()).toBe('3.50');
+      expect(descuentoFidelidad([linea({ precioUnitario: null })]).aTexto()).toBe('0.00');
+    });
+
+    it('el total del pedido descuenta el premio; sin premio, o al cancelar, no hay descuento', () => {
+      const lineas = [linea({ cantidad: 2, precioUnitario: precio('12.50') })];
+      const sinPremio = recibido(lineas);
+      expect(sinPremio.descuentoFidelidad.aTexto()).toBe('0.00');
+      expect(sinPremio.total.aTexto()).toBe('25.00');
+
+      const conPremio = Pedido.recibir({
+        id: UUID,
+        numero: 8,
+        idCliente: 'cliente',
+        idVendedor: 'vendedor',
+        nota: null,
+        creadoEnDispositivo: AHORA,
+        creadoEn: AHORA,
+        lineas,
+        idPremioFidelidad: OTRO,
+      });
+      expect(conPremio.subtotal.aTexto()).toBe('25.00');
+      expect(conPremio.descuentoFidelidad.aTexto()).toBe('6.25');
+      expect(conPremio.total.aTexto()).toBe('18.75');
+      // Al cambiar las líneas se recalcula (D-116): queda 1 unidad → 35 %.
+      const modificado = conPremio.conLineas([{ ...lineas[0], cantidad: 1 } as LineaPedido], AHORA);
+      expect(modificado.descuentoFidelidad.aTexto()).toBe('4.38');
+      expect(conPremio.sinPremio(AHORA).total.aTexto()).toBe('25.00');
+    });
   });
 });

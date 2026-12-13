@@ -71,6 +71,9 @@ export const ACCIONES_AUDITORIA = [
   // F6/F7: su `detalle` se define en esas fases (CA-03).
   'PAGO_VERIFICADO',
   'PEDIDO_ESTADO_CAMBIADO',
+  // FID (D-102): el Vendedor enciende o apaga el programa de fidelidad (`{ activo }`). Migración
+  // CrearProgramaFidelidad (va al final del tipo).
+  'PROGRAMA_FIDELIDAD_CAMBIADO',
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
@@ -133,6 +136,7 @@ export const ENTIDAD_DE_LA_ACCION: Readonly<
   INVENTARIO_AJUSTADO: 'PRODUCTO',
   PAGO_VERIFICADO: 'PAGO',
   PEDIDO_ESTADO_CAMBIADO: 'PEDIDO',
+  PROGRAMA_FIDELIDAD_CAMBIADO: 'USUARIO',
 };
 
 export function esAccionAuditoria(valor: unknown): valor is AccionAuditoria {

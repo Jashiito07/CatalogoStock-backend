@@ -25,10 +25,12 @@ import type {
   CambiosProcesados,
   Conflicto,
   ConflictosRepositorio,
+  FidelidadParaPedidos,
   InventarioParaPedidos,
   PedidoRepositorio,
   TipoCambio,
 } from '../puertos/pedidos.puertos.js';
+import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
 import { puedeVer } from './consultar-pedidos.caso-uso.js';
 
 /** RF-PED-06: los estados a los que el Vendedor avanza el pedido, en orden (CA-21). */
@@ -58,6 +60,7 @@ export class CambiarPedidoCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly fidelidad: FidelidadParaPedidos = SIN_FIDELIDAD,
   ) {}
 
   /** D-116: cambia cantidades o quita líneas; recalcula total y reservas. Solo el Cliente dueño. */
@@ -129,6 +132,8 @@ export class CambiarPedidoCasoUso {
       for (const linea of pedido.lineas) {
         await this.ajustarReserva(pedido, linea, 0, actor.id, nota);
       }
+      // FID (D-100): si el pedido había reservado el premio, vuelve al Cliente.
+      await this.fidelidad.devolverPremio(pedido.id, ahora);
       await this.auditoria.registrar({
         accion: 'PEDIDO_ESTADO_CAMBIADO',
         idUsuario: actor.id,
@@ -136,10 +141,12 @@ export class CambiarPedidoCasoUso {
         idEntidad: pedido.id,
         detalle: { estadoAnterior: pedido.estado, estadoNuevo: cancelado.estado, por: cancelado.cancelacion?.por ?? null },
       });
-      return cancelado.conLineas(
-        cancelado.lineas.map((l) => ({ ...l, cantidadReservada: 0 })),
-        ahora,
-      );
+      return cancelado
+        .sinPremio(ahora)
+        .conLineas(
+          cancelado.lineas.map((l) => ({ ...l, cantidadReservada: 0 })),
+          ahora,
+        );
     });
   }
 
@@ -181,8 +188,13 @@ export class CambiarPedidoCasoUso {
       if (hacia === 'CONFIRMADO' && pedido.enRevision) {
         throw new PedidoEnRevisionError('Primero resuelve la revisión del pedido.');
       }
-      const nuevo = pedido.transicionar(hacia, 'VENDEDOR', this.reloj.ahora());
+      const ahora = this.reloj.ahora();
+      const nuevo = pedido.transicionar(hacia, 'VENDEDOR', ahora);
       await this.pedidos.guardar(nuevo);
+      if (hacia === 'ENTREGADO') {
+        // FID (D-98): una ficha por pedido entregado; el premio que usó queda usado (D-99).
+        await this.fidelidad.alEntregar(pedido.idCliente, pedido.idVendedor, pedido.id, ahora);
+      }
       await this.auditoria.registrar({
         accion: 'PEDIDO_ESTADO_CAMBIADO',
         idUsuario: actor.id,

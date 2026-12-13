@@ -66,6 +66,7 @@ export class PedidosController {
       creadoEnDispositivo: cuerpo.creadoEnDispositivo,
       nota: cuerpo.nota,
       lineas: cuerpo.lineas,
+      usarPremio: cuerpo.usarPremio,
     });
     respuesta.status(creado ? HttpStatus.CREATED : HttpStatus.OK);
     return aRespuestaPedido(pedido);

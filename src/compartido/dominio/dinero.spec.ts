@@ -119,4 +119,22 @@ describe('Dinero: monto exacto en centavos (backend-typeorm, contrato de API)', 
       expect(String(Dinero.desdeTexto('3'))).toBe('3.00');
     });
   });
+
+  describe('FID (D-100): porcentaje y resta', () => {
+    it('porcentaje redondea al centavo con la mitad hacia arriba, sin punto flotante', () => {
+      expect(Dinero.desdeTexto('19.99').porcentaje(35).aTexto()).toBe('7.00'); // 6.9965
+      expect(Dinero.desdeTexto('19.50').porcentaje(50).aTexto()).toBe('9.75');
+      expect(Dinero.desdeTexto('0.03').porcentaje(50).aTexto()).toBe('0.02'); // 0.015 → 0.02
+      expect(Dinero.desdeTexto('10.00').porcentaje(0).aTexto()).toBe('0.00');
+      expect(Dinero.desdeTexto('10.00').porcentaje(100).aTexto()).toBe('10.00');
+      for (const malo of [-1, 101, 2.5, Number.NaN]) {
+        expect(capturarError(() => Dinero.desdeTexto('1').porcentaje(malo))).toBeInstanceOf(DatosInvalidosError);
+      }
+    });
+
+    it('restarHastaCero nunca deja un monto negativo', () => {
+      expect(Dinero.desdeTexto('10.00').restarHastaCero(Dinero.desdeTexto('2.50')).aTexto()).toBe('7.50');
+      expect(Dinero.desdeTexto('1.00').restarHastaCero(Dinero.desdeTexto('2.50')).aTexto()).toBe('0.00');
+    });
+  });
 });

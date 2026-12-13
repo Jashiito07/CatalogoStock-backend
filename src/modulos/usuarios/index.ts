@@ -9,6 +9,7 @@ export {
   RestablecerClaveVendedorCasoUso,
   type ResultadoRestablecerClaveVendedor,
 } from './aplicacion/casos-uso/restablecer-clave-vendedor.caso-uso.js';
+export { ConsultarVendedorTiendaCasoUso } from './aplicacion/casos-uso/vendedor-tienda.caso-uso.js';
 export {
   ConsultarResumenesUsuariosCasoUso,
   type ResumenUsuario,

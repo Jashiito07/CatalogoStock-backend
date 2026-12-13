@@ -19,6 +19,10 @@ export class CrearPedidoDto {
 
   @Allow()
   lineas: unknown;
+
+  /** FID (D-99): usar el premio de fidelidad (opcional). */
+  @Allow()
+  usarPremio?: unknown;
 }
 
 export class ModificarPedidoDto {

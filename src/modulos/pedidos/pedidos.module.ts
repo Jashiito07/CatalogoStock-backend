@@ -8,6 +8,7 @@ import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js'
 import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import { AuditoriaModule, SERVICIO_AUDITORIA, type ServicioAuditoria } from '../auditoria/index.js';
 import { CatalogosModule, CatalogosServicio } from '../catalogos/index.js';
+import { FidelidadModule, FidelidadServicio } from '../fidelidad/index.js';
 import { InventarioModule, InventarioServicio } from '../inventario/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
 import { ProductosModule, ProductosServicio } from '../productos/index.js';
@@ -26,6 +27,8 @@ import {
   type CatalogosParaPedidos,
   CONFLICTOS_REPOSITORIO,
   type ConflictosRepositorio,
+  FIDELIDAD_PARA_PEDIDOS,
+  type FidelidadParaPedidos,
   INVENTARIO_PARA_PEDIDOS,
   type InventarioParaPedidos,
   MARCAS_PARA_PEDIDOS,
@@ -67,6 +70,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
     TypeOrmModule.forFeature([PedidoOrmEntity, LineaPedidoOrmEntity, ConflictoOrmEntity, CambioProcesadoOrmEntity]),
     AuditoriaModule,
     CatalogosModule,
+    FidelidadModule,
     InventarioModule,
     MarcasModule,
     ProductosModule,
@@ -82,6 +86,8 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },
     { provide: UNIDAD_DE_TRABAJO, useClass: UnidadDeTrabajoTypeorm },
+    // FID: premios y fichas del módulo fidelidad.
+    { provide: FIDELIDAD_PARA_PEDIDOS, useExisting: FidelidadServicio },
     {
       provide: PRODUCTOS_PARA_PEDIDOS,
       inject: [ProductosServicio],
@@ -121,6 +127,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        FIDELIDAD_PARA_PEDIDOS,
       ],
       useFactory: (
         pedidos: PedidoRepositorio,
@@ -134,6 +141,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        fidelidad: FidelidadParaPedidos,
       ) =>
         new CrearPedidoCasoUso(
           pedidos,
@@ -147,6 +155,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
           reloj,
           unidadTrabajo,
           auditoria,
+          fidelidad,
         ),
     },
     {
@@ -160,6 +169,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        FIDELIDAD_PARA_PEDIDOS,
       ],
       useFactory: (
         pedidos: PedidoRepositorio,
@@ -170,7 +180,19 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
-      ) => new CambiarPedidoCasoUso(pedidos, cambios, conflictos, inventario, generadorId, reloj, unidadTrabajo, auditoria),
+        fidelidad: FidelidadParaPedidos,
+      ) =>
+        new CambiarPedidoCasoUso(
+          pedidos,
+          cambios,
+          conflictos,
+          inventario,
+          generadorId,
+          reloj,
+          unidadTrabajo,
+          auditoria,
+          fidelidad,
+        ),
     },
     {
       provide: PedidosServicio,
