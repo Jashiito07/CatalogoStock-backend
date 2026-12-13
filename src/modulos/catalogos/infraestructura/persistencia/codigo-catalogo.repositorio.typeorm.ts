@@ -34,6 +34,16 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
       fila.zonaX !== null && fila.zonaY !== null && fila.zonaAncho !== null && fila.zonaAlto !== null
         ? { x: Number(fila.zonaX), y: Number(fila.zonaY), ancho: Number(fila.zonaAncho), alto: Number(fila.zonaAlto) }
         : null,
+    color: fila.color ?? null,
+    recorte:
+      fila.recorteX !== null && fila.recorteY !== null && fila.recorteAncho !== null && fila.recorteAlto !== null
+        ? {
+            x: Number(fila.recorteX),
+            y: Number(fila.recorteY),
+            ancho: Number(fila.recorteAncho),
+            alto: Number(fila.recorteAlto),
+          }
+        : null,
   });
 }
 
@@ -55,6 +65,12 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.zonaY = zona === null ? null : zona.y.toFixed(2);
   fila.zonaAncho = zona === null ? null : zona.ancho.toFixed(2);
   fila.zonaAlto = zona === null ? null : zona.alto.toFixed(2);
+  fila.color = codigo.color;
+  const recorte = codigo.recorte;
+  fila.recorteX = recorte === null ? null : recorte.x.toFixed(2);
+  fila.recorteY = recorte === null ? null : recorte.y.toFixed(2);
+  fila.recorteAncho = recorte === null ? null : recorte.ancho.toFixed(2);
+  fila.recorteAlto = recorte === null ? null : recorte.alto.toFixed(2);
   return fila;
 }
 
@@ -112,6 +128,12 @@ export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositor
         zonaY: codigo.zona === null ? null : codigo.zona.y.toFixed(2),
         zonaAncho: codigo.zona === null ? null : codigo.zona.ancho.toFixed(2),
         zonaAlto: codigo.zona === null ? null : codigo.zona.alto.toFixed(2),
+        // REV2: color del tono y recorte de la foto (D-130, D-131).
+        color: codigo.color,
+        recorteX: codigo.recorte === null ? null : codigo.recorte.x.toFixed(2),
+        recorteY: codigo.recorte === null ? null : codigo.recorte.y.toFixed(2),
+        recorteAncho: codigo.recorte === null ? null : codigo.recorte.ancho.toFixed(2),
+        recorteAlto: codigo.recorte === null ? null : codigo.recorte.alto.toFixed(2),
       },
     );
   }

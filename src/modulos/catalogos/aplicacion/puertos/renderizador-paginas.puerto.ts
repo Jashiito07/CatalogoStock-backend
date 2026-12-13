@@ -1,4 +1,5 @@
 import type { TamanioPagina } from '../../dominio/catalogo.js';
+import type { PixelesPagina } from '../../dominio/lectura/aspecto-revista.js';
 
 /** Una página ya dibujada, en WebP, en cada tamaño. */
 export type ImagenesPagina = Readonly<Record<TamanioPagina, Uint8Array>>;
@@ -10,7 +11,8 @@ export type ImagenesPagina = Readonly<Record<TamanioPagina, Uint8Array>>;
 export interface RenderizadorPaginas {
   dibujar(
     pdf: Uint8Array,
-    alDibujar: (numero: number, imagenes: ImagenesPagina) => Promise<void>,
+    /** `pixeles`: la página grande en RGBA, para calcular colores y recortes (REV2). */
+    alDibujar: (numero: number, imagenes: ImagenesPagina, pixeles?: PixelesPagina) => Promise<void>,
   ): Promise<number>;
 }
 

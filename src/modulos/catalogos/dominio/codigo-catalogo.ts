@@ -59,6 +59,17 @@ export function validarZona(entrada: unknown): ZonaPagina {
   return { x, y, ancho, alto };
 }
 
+export const MENSAJE_COLOR_INVALIDO = 'El color debe ser #rrggbb (por ejemplo, #C0392B) o null.';
+const FORMATO_COLOR = /^#[0-9a-f]{6}$/i;
+
+/** REV2 (D-131): color de un tono para la cuadrícula de la ficha, en minúsculas. */
+export function validarColor(entrada: unknown): string {
+  if (typeof entrada !== 'string' || !FORMATO_COLOR.test(entrada.trim())) {
+    throw errorDeCampo('color', MENSAJE_COLOR_INVALIDO);
+  }
+  return entrada.trim().toLowerCase();
+}
+
 /** Zona para la bitácora: «x,y,ancho,alto» o «sin zona». */
 export function zonaEnTexto(zona: ZonaPagina | null): string {
   return zona === null ? 'sin zona' : `${zona.x},${zona.y},${zona.ancho},${zona.alto}`;
@@ -139,6 +150,10 @@ export interface CodigoCatalogoPublico {
   combinacion: CombinacionCodigo | null;
   /** D-119: dónde está impreso en la página (en %), para el botón «Pedir» de la revista. */
   zona: ZonaPagina | null;
+  /** REV2 (D-131): color del tono (#rrggbb) para la cuadrícula de la ficha; `null` sin color. */
+  color: string | null;
+  /** REV2 (D-130): recuadro de la foto del producto en la página (en %); `null` sin recorte. */
+  recorte: ZonaPagina | null;
 }
 
 export interface DatosCodigoCatalogo {
@@ -154,6 +169,9 @@ export interface DatosCodigoCatalogo {
   combinacion?: CombinacionCodigo | null;
   /** D-119: `null` si el lector no la obtuvo (catálogos leídos antes de esta versión). */
   zona?: ZonaPagina | null;
+  /** REV2: se calculan al dibujar las páginas y el Vendedor los corrige (D-130, D-131, D-134). */
+  color?: string | null;
+  recorte?: ZonaPagina | null;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -213,6 +231,12 @@ export class CodigoCatalogo {
   get zona(): ZonaPagina | null {
     return this.datos.zona ? { ...this.datos.zona } : null;
   }
+  get color(): string | null {
+    return this.datos.color ?? null;
+  }
+  get recorte(): ZonaPagina | null {
+    return this.datos.recorte ? { ...this.datos.recorte } : null;
+  }
   get combinacion(): CombinacionCodigo | null {
     return this.datos.combinacion ? { ...this.datos.combinacion } : null;
   }
@@ -256,6 +280,25 @@ export class CodigoCatalogo {
    * D-119, parte F: el Vendedor mueve o quita (`null`) el botón «Pedir» de este código en la
    * revista. No toca nombre, precios ni advertencias: no cuenta como revisión. Instancia nueva.
    */
+  /**
+   * REV2: cambia el color del tono y el recorte de la foto (D-130, D-131). `undefined` deja el valor
+   * actual; `null` lo quita. No cuenta como revisión. Instancia nueva.
+   */
+  conAspecto(cambios: { color?: unknown; recorte?: unknown }): CodigoCatalogo {
+    return new CodigoCatalogo({
+      ...this.datos,
+      advertencias: [...this.datos.advertencias],
+      color:
+        cambios.color === undefined ? this.color : cambios.color === null ? null : validarColor(cambios.color),
+      recorte:
+        cambios.recorte === undefined
+          ? this.recorte
+          : cambios.recorte === null
+            ? null
+            : validarZona(cambios.recorte),
+    });
+  }
+
   conZona(zona: unknown): CodigoCatalogo {
     return new CodigoCatalogo({
       ...this.datos,
@@ -270,6 +313,8 @@ export class CodigoCatalogo {
       advertencias: [...this.datos.advertencias],
       combinacion: this.combinacion,
       zona: this.zona,
+      color: this.color,
+      recorte: this.recorte,
     };
   }
 }

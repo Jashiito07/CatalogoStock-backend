@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
+import type { PixelesPagina } from '../../dominio/lectura/aspecto-revista.js';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   ImagenesPagina,
@@ -23,7 +24,7 @@ const aUrl = (carpeta: string): string => `${join(carpetaPdfjs, carpeta).replace
 export class RenderizadorPaginasPdfjs implements RenderizadorPaginas {
   async dibujar(
     pdf: Uint8Array,
-    alDibujar: (numero: number, imagenes: ImagenesPagina) => Promise<void>,
+    alDibujar: (numero: number, imagenes: ImagenesPagina, pixeles?: PixelesPagina) => Promise<void>,
   ): Promise<number> {
     // Mismas opciones seguras que el lector de texto; además, los decodificadores de imágenes.
     const opciones = {
@@ -63,7 +64,13 @@ export class RenderizadorPaginasPdfjs implements RenderizadorPaginas {
             }
             imagenes[tamanio] = new Uint8Array(await destino.encode('webp', CALIDAD_PAGINA[tamanio]));
           }
-          await alDibujar(numero, imagenes as ImagenesPagina);
+          // REV2: los píxeles de la página grande, para el color de los tonos y el recorte de la foto.
+          const pixeles = contexto.getImageData(0, 0, lienzo.width, lienzo.height);
+          await alDibujar(numero, imagenes as ImagenesPagina, {
+            datos: pixeles.data,
+            ancho: lienzo.width,
+            alto: lienzo.height,
+          });
         } finally {
           pagina.cleanup();
         }

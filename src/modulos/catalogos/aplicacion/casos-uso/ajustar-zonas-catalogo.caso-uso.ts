@@ -12,15 +12,21 @@ import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repos
 /** Un botón agrupa los tonos de un producto: se ajustan juntos, hasta este máximo. */
 export const MAXIMO_CAMBIOS_ZONA = 50;
 
-export const MENSAJE_CAMBIOS_ZONA_INVALIDOS = `Envía de 1 a ${MAXIMO_CAMBIOS_ZONA} cambios { idCodigo, zona }, sin repetir códigos.`;
+export const MENSAJE_CAMBIOS_ZONA_INVALIDOS = `Envía de 1 a ${MAXIMO_CAMBIOS_ZONA} cambios { idCodigo, zona?, color?, recorte? } (al menos uno), sin repetir códigos.`;
 
 const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CambioZona {
   idCodigo: string;
-  /** `{ x, y, ancho, alto }` en % de la página, o `null` para quitar el botón. */
-  zona: unknown;
+  /** `{ x, y, ancho, alto }` en % de la página, o `null` para quitar el botón; sin la clave, no cambia. */
+  zona?: unknown;
+  /** REV2 (D-131, D-134): `#rrggbb` o `null`; sin la clave, no cambia. */
+  color?: unknown;
+  /** REV2 (D-130): recuadro de la foto en %, o `null`; sin la clave, no cambia. */
+  recorte?: unknown;
 }
+
+const CLAVES_CAMBIO = ['zona', 'color', 'recorte'] as const;
 
 /** Forma de la lista (la zona la valida el dominio en `conZona`). */
 export function validarCambiosZona(entrada: unknown): CambioZona[] {
@@ -31,11 +37,20 @@ export function validarCambiosZona(entrada: unknown): CambioZona[] {
   return entrada.map((cambio: unknown) => {
     const c = (typeof cambio === 'object' && cambio !== null ? cambio : {}) as Record<string, unknown>;
     const id = c['idCodigo'];
-    if (typeof id !== 'string' || !PATRON_UUID.test(id) || vistos.has(id.toLowerCase()) || !('zona' in c)) {
+    if (
+      typeof id !== 'string' ||
+      !PATRON_UUID.test(id) ||
+      vistos.has(id.toLowerCase()) ||
+      !CLAVES_CAMBIO.some((clave) => clave in c)
+    ) {
       throw errorDeCampo('cambios', MENSAJE_CAMBIOS_ZONA_INVALIDOS);
     }
     vistos.add(id.toLowerCase());
-    return { idCodigo: id, zona: c['zona'] };
+    const cambioValido: CambioZona = { idCodigo: id };
+    for (const clave of CLAVES_CAMBIO) {
+      if (clave in c) cambioValido[clave] = c[clave];
+    }
+    return cambioValido;
   });
 }
 
@@ -74,7 +89,8 @@ export class AjustarZonasCatalogoCasoUso {
           throw new CodigoNoEncontradoError();
         }
         antes.push(actual);
-        despues.push(actual.conZona(cambio.zona));
+        const conZona = 'zona' in cambio ? actual.conZona(cambio.zona) : actual;
+        despues.push(conZona.conAspecto({ color: cambio.color, recorte: cambio.recorte }));
       }
       for (const codigo of despues) {
         await this.codigos.actualizar(codigo);
@@ -89,6 +105,9 @@ export class AjustarZonasCatalogoCasoUso {
           codigos: antes.map((c) => c.codigo),
           zonasAnteriores: antes.map((c) => zonaEnTexto(c.zona)),
           zonasNuevas: despues.map((c) => zonaEnTexto(c.zona)),
+          // REV2: color del tono y recorte de la foto (D-130, D-131).
+          colores: despues.map((c) => c.color ?? 'sin color'),
+          recortes: despues.map((c) => zonaEnTexto(c.recorte)),
         },
       });
       return despues;
