@@ -1,3 +1,4 @@
+import { ConsultarVendedorTiendaCasoUso } from './aplicacion/casos-uso/vendedor-tienda.caso-uso.js';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -481,6 +482,11 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         new ConsultarUsuarioActualCasoUso(usuarios),
     },
     {
+      provide: ConsultarVendedorTiendaCasoUso,
+      inject: [USUARIO_REPOSITORIO],
+      useFactory: (usuarios: UsuarioRepositorio) => new ConsultarVendedorTiendaCasoUso(usuarios),
+    },
+    {
       provide: ConsultarResumenesUsuariosCasoUso,
       inject: [USUARIO_REPOSITORIO],
       useFactory: (usuarios: UsuarioRepositorio) =>
@@ -960,6 +966,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
   // bitácora muestra `{ id, nombre, rol }` (subfase 1.5).
   // RestablecerClaveVendedorCasoUso: para `npm run restablecer-clave-vendedor`.
   exports: [
+    ConsultarVendedorTiendaCasoUso,
     CrearVendedorCasoUso,
     RestablecerClaveVendedorCasoUso,
     EMISOR_TOKEN_ACCESO,

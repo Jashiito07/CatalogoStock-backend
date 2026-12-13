@@ -55,6 +55,22 @@ export class Dinero {
     return new Dinero(this.centavos * BigInt(cantidad));
   }
 
+  /** Resta; nunca baja de cero (un descuento no puede dejar un monto negativo). */
+  restarHastaCero(otro: Dinero): Dinero {
+    return new Dinero(this.centavos > otro.centavos ? this.centavos - otro.centavos : 0n);
+  }
+
+  /**
+   * Porcentaje entero (0 a 100) del monto, redondeado al centavo con la mitad hacia arriba
+   * (D-100: «19.99 al 35 %» = 7.00). Exacto: sin punto flotante.
+   */
+  porcentaje(porcentaje: number): Dinero {
+    if (!Number.isSafeInteger(porcentaje) || porcentaje < 0 || porcentaje > 100) {
+      throw new DatosInvalidosError('El porcentaje debe ser un entero de 0 a 100.', { porcentaje });
+    }
+    return new Dinero((this.centavos * BigInt(porcentaje) + 50n) / 100n);
+  }
+
   /** -1 si es menor, 0 si es igual, 1 si es mayor que `otro`. */
   comparar(otro: Dinero): -1 | 0 | 1 {
     if (this.centavos < otro.centavos) return -1;

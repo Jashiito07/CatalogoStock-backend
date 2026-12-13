@@ -51,6 +51,7 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
       fila.canceladoPor !== null && fila.canceladoEn !== null
         ? { por: fila.canceladoPor as CanceladoPor, motivo: fila.motivoCancelacion, en: fila.canceladoEn }
         : null,
+    idPremioFidelidad: fila.idPremioFidelidad,
     lineas: lineas
       .toSorted((a, b) => a.posicion - b.posicion)
       .map(
@@ -114,6 +115,8 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
         canceladoPor: pedido.cancelacion?.por ?? null,
         motivoCancelacion: pedido.cancelacion?.motivo ?? null,
         canceladoEn: pedido.cancelacion?.en ?? null,
+        idPremioFidelidad: pedido.idPremioFidelidad,
+        descuentoFidelidad: pedido.descuentoFidelidad.aTexto(),
       }),
     );
     await this.lineas.delete({ idPedido: pedido.id });

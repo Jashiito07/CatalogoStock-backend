@@ -35,6 +35,13 @@ export interface RespuestaPedido {
   notaRevision: string | null;
   subtotalInmediata: string;
   subtotalEncargo: string;
+  /** Suma de las líneas, antes del descuento de fidelidad. */
+  subtotal: string;
+  /** FID (D-99): el pedido usa un premio de fidelidad. */
+  premioFidelidad: boolean;
+  /** FID (D-100): descuento del premio («0.00» si no usa ninguno). */
+  descuentoFidelidad: string;
+  /** Lo que paga el Cliente: `subtotal - descuentoFidelidad`. */
   total: string;
   creadoEnDispositivo: string;
   creadoEn: string;
@@ -79,6 +86,9 @@ export function aRespuestaPedido(pedido: Pedido, cliente?: { id: string; nombre:
     notaRevision: pedido.notaRevision,
     subtotalInmediata: pedido.subtotalInmediata.aTexto(),
     subtotalEncargo: pedido.subtotalEncargo.aTexto(),
+    subtotal: pedido.subtotal.aTexto(),
+    premioFidelidad: pedido.idPremioFidelidad !== null,
+    descuentoFidelidad: pedido.descuentoFidelidad.aTexto(),
     total: pedido.total.aTexto(),
     creadoEnDispositivo: pedido.creadoEnDispositivo.toISOString(),
     creadoEn: pedido.creadoEn.toISOString(),

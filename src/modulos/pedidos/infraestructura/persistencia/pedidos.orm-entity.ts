@@ -20,6 +20,10 @@ const ESTADOS =
   "(estado = 'CANCELADO') = (cancelado_por IS NOT NULL AND cancelado_en IS NOT NULL)",
 )
 @Check('ck_pedidos_cancelado_por', "cancelado_por IS NULL OR cancelado_por IN ('CLIENTE', 'VENDEDOR')")
+@Check(
+  'ck_pedidos_descuento_fidelidad',
+  'descuento_fidelidad >= 0 AND (id_premio_fidelidad IS NOT NULL OR descuento_fidelidad = 0)',
+)
 export class PedidoOrmEntity {
   @PrimaryColumn({ type: 'uuid', primaryKeyConstraintName: 'pk_pedidos' })
   id: string;
@@ -62,6 +66,14 @@ export class PedidoOrmEntity {
 
   @Column({ name: 'cancelado_en', type: 'timestamptz', nullable: true })
   canceladoEn: Date | null;
+
+  /** FID (D-126): premio de fidelidad que usa el pedido. Migración: CrearProgramaFidelidad. */
+  @Column({ name: 'id_premio_fidelidad', type: 'uuid', nullable: true })
+  idPremioFidelidad: string | null;
+
+  /** FID (D-100): descuento calculado por el servidor, guardado para consultas e historial. */
+  @Column({ name: 'descuento_fidelidad', type: 'numeric', precision: 9, scale: 2, default: '0' })
+  descuentoFidelidad: string;
 }
 
 /** Tabla `lineas_pedido`: copia del nombre y del precio del servidor al recibir (PA-07). */

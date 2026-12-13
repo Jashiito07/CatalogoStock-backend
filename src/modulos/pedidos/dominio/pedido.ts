@@ -217,6 +217,29 @@ export function totalDeLinea(linea: LineaPedido): Dinero {
   return linea.precioUnitario === null ? Dinero.CERO : linea.precioUnitario.multiplicar(linea.cantidad);
 }
 
+/** D-100: porcentajes fijos del premio de fidelidad (D-102). */
+export const PORCENTAJE_UNA_UNIDAD = 35;
+export const PORCENTAJE_VARIAS_UNIDADES = 50;
+
+/**
+ * D-100: descuento del premio de fidelidad. Se cuentan las unidades de las líneas con precio (una
+ * línea `CODIGO_NO_VIGENTE` no tiene precio y no cuenta): con 1 unidad, 35 % de esa unidad; con 2 o
+ * más, 50 % de una unidad del producto de menor precio unitario. Redondeo al centavo.
+ */
+export function descuentoFidelidad(lineas: readonly LineaPedido[]): Dinero {
+  const conPrecio = lineas.filter(
+    (l): l is LineaPedido & { precioUnitario: Dinero } => l.precioUnitario !== null && l.cantidad > 0,
+  );
+  const unidades = conPrecio.reduce((suma, l) => suma + l.cantidad, 0);
+  if (unidades === 0) {
+    return Dinero.CERO;
+  }
+  const masBarato = conPrecio
+    .map((l) => l.precioUnitario)
+    .reduce((menor, precio) => (precio.esMenorQue(menor) ? precio : menor));
+  return masBarato.porcentaje(unidades === 1 ? PORCENTAJE_UNA_UNIDAD : PORCENTAJE_VARIAS_UNIDADES);
+}
+
 export interface Cancelacion {
   readonly por: CanceladoPor;
   readonly motivo: string | null;
@@ -237,6 +260,8 @@ export interface DatosPedido {
   actualizadoEn: Date;
   cancelacion: Cancelacion | null;
   lineas: LineaPedido[];
+  /** FID (D-99): premio de fidelidad que usa este pedido; `null` si no usa ninguno. */
+  idPremioFidelidad: string | null;
 }
 
 /** «P-000123». */
@@ -255,7 +280,11 @@ export class Pedido {
    * El servidor recibe un pedido nuevo (DERCA: «nuevo, con conexión» o «Pendiente de
    * sincronización» → Recibido). Queda en revisión si alguna línea tiene señal (PA-03).
    */
-  static recibir(datos: Omit<DatosPedido, 'estado' | 'enRevision' | 'cancelacion' | 'notaRevision' | 'actualizadoEn'>): Pedido {
+  static recibir(
+    datos: Omit<DatosPedido, 'estado' | 'enRevision' | 'cancelacion' | 'notaRevision' | 'actualizadoEn' | 'idPremioFidelidad'> & {
+      idPremioFidelidad?: string | null;
+    },
+  ): Pedido {
     exigirTransicion(null, 'RECIBIDO', 'SISTEMA');
     return Pedido.reconstituir({
       ...datos,
@@ -264,6 +293,7 @@ export class Pedido {
       cancelacion: null,
       notaRevision: null,
       actualizadoEn: datos.creadoEn,
+      idPremioFidelidad: datos.idPremioFidelidad ?? null,
     });
   }
 
@@ -314,8 +344,25 @@ export class Pedido {
   get subtotalEncargo(): Dinero {
     return totalDe(this.datos.lineas.filter((l) => l.tipo === 'ENCARGO').map(totalDeLinea));
   }
-  get total(): Dinero {
+  /** Suma de las líneas, antes del descuento de fidelidad. */
+  get subtotal(): Dinero {
     return this.subtotalInmediata.sumar(this.subtotalEncargo);
+  }
+  get idPremioFidelidad(): string | null {
+    return this.datos.idPremioFidelidad;
+  }
+  /** FID (D-100): se recalcula con las líneas actuales; 0 si el pedido no usa un premio. */
+  get descuentoFidelidad(): Dinero {
+    return this.datos.idPremioFidelidad === null ? Dinero.CERO : descuentoFidelidad(this.datos.lineas);
+  }
+  /** Lo que paga el Cliente: subtotal menos el descuento de fidelidad (F7 cobra este total). */
+  get total(): Dinero {
+    return this.subtotal.restarHastaCero(this.descuentoFidelidad);
+  }
+
+  /** FID (D-100): al cancelarse, el premio vuelve al Cliente y el pedido queda sin descuento. */
+  sinPremio(ahora: Date): Pedido {
+    return Pedido.reconstituir({ ...this.datos, idPremioFidelidad: null, actualizadoEn: ahora });
   }
 
   esDe(idUsuario: string): boolean {

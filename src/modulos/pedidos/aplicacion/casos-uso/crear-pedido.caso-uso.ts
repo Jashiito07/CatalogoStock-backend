@@ -21,12 +21,14 @@ import type {
   CodigoParaPedido,
   Conflicto,
   ConflictosRepositorio,
+  FidelidadParaPedidos,
   InventarioParaPedidos,
   MarcasParaPedidos,
   PedidoRepositorio,
   ProductoParaPedido,
   ProductosParaPedidos,
 } from '../puertos/pedidos.puertos.js';
+import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
 
 export interface DatosCrearPedido {
   idCliente: string;
@@ -34,12 +36,26 @@ export interface DatosCrearPedido {
   creadoEnDispositivo: unknown;
   nota?: unknown;
   lineas: unknown;
+  /** FID (D-99): el Cliente quiere usar su premio de fidelidad en este pedido. */
+  usarPremio?: unknown;
 }
 
 export interface ResultadoCrearPedido {
   pedido: Pedido;
   /** `false` si el `idCambio` ya se había procesado (reenvío, RNF-07). */
   creado: boolean;
+}
+
+export const MENSAJE_USAR_PREMIO = 'usarPremio debe ser verdadero o falso.';
+
+function validarUsarPremio(valor: unknown): boolean {
+  if (valor === undefined) {
+    return false;
+  }
+  if (typeof valor !== 'boolean') {
+    throw errorDeCampo('usarPremio', MENSAJE_USAR_PREMIO);
+  }
+  return valor;
 }
 
 export const MENSAJE_VENDEDORES = 'Todos los productos del pedido deben ser del mismo vendedor.';
@@ -90,6 +106,7 @@ export class CrearPedidoCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly fidelidad: FidelidadParaPedidos = SIN_FIDELIDAD,
   ) {}
 
   async ejecutar(datos: DatosCrearPedido): Promise<ResultadoCrearPedido> {
@@ -98,6 +115,7 @@ export class CrearPedidoCasoUso {
     const creadoEnDispositivo = validarFechaDispositivo(datos.creadoEnDispositivo, ahora);
     const nota = validarNota(datos.nota);
     const lineas = validarLineas(datos.lineas);
+    const usarPremio = validarUsarPremio(datos.usarPremio);
 
     const repetido = await this.yaProcesado(idCambio, datos.idCliente);
     if (repetido !== null) {
@@ -115,7 +133,7 @@ export class CrearPedidoCasoUso {
 
     try {
       const pedido = await this.unidadTrabajo.ejecutar(() =>
-        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, nota, resueltas),
+        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, nota, resueltas, usarPremio),
       );
       return { pedido, creado: true };
     } catch (error) {
@@ -195,6 +213,7 @@ export class CrearPedidoCasoUso {
     creadoEnDispositivo: Date,
     nota: string | null,
     resueltas: readonly LineaResuelta[],
+    usarPremio: boolean,
   ): Promise<Pedido> {
     const ahora = this.reloj.ahora();
     const idPedido = this.generadorId.generar();
@@ -253,7 +272,12 @@ export class CrearPedidoCasoUso {
       });
     }
 
+    // FID (D-99, RN-07): el servidor decide si hay un premio que usar; si no, el pedido sigue sin descuento.
+    const idPremioFidelidad = usarPremio
+      ? await this.fidelidad.reservarPremio(idCliente, idVendedor, idPedido, ahora)
+      : null;
     const pedido = Pedido.recibir({
+      idPremioFidelidad,
       id: idPedido,
       numero,
       idCliente,
