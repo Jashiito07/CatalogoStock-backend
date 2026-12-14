@@ -207,6 +207,11 @@ export interface LineaPedido {
   readonly senal: SenalLinea | null;
   /** PA-08: el precio que vio el Cliente si el del servidor es otro. */
   readonly precioAnterior: Dinero | null;
+  /**
+   * D-137: porcentaje de la promoción por productos iguales, fijado al recibir el pedido (20 stock,
+   * 10 revista, 5 revista 2x1 o SET; 0 sin precio o en pedidos anteriores a la promoción).
+   */
+  readonly porcentajePromocion: number;
 }
 
 function totalDe(montos: readonly Dinero[]): Dinero {
@@ -215,6 +220,37 @@ function totalDe(montos: readonly Dinero[]): Dinero {
 
 export function totalDeLinea(linea: LineaPedido): Dinero {
   return linea.precioUnitario === null ? Dinero.CERO : linea.precioUnitario.multiplicar(linea.cantidad);
+}
+
+/** D-137: porcentajes de la promoción por productos iguales (una de cada par de unidades). */
+export const PROMOCION_STOCK = 20;
+export const PROMOCION_REVISTA = 10;
+export const PROMOCION_REVISTA_OFERTA = 5;
+
+/**
+ * D-137: el porcentaje de una línea al recibirla. Stock (entrega inmediata) 20 %; revista 10 %;
+ * revista que ya es oferta 2x1 o SET de combinación 5 %; una línea sin precio no tiene promoción.
+ */
+export function porcentajePromocionDe(tipo: TipoLinea, conPrecio: boolean, esOfertaRevista: boolean): number {
+  if (!conPrecio) {
+    return 0;
+  }
+  if (tipo === 'INMEDIATA') {
+    return PROMOCION_STOCK;
+  }
+  return esOfertaRevista ? PROMOCION_REVISTA_OFERTA : PROMOCION_REVISTA;
+}
+
+/**
+ * D-137: descuento por promoción de una línea. Solo entre unidades del mismo producto (la misma
+ * línea): de cada par, la segunda unidad lleva el porcentaje (2.ª, 4.ª, 6.ª…). Redondeo al centavo.
+ */
+export function descuentoPromocionDe(linea: LineaPedido): Dinero {
+  const pares = Math.floor(linea.cantidad / 2);
+  if (linea.precioUnitario === null || pares === 0 || linea.porcentajePromocion <= 0) {
+    return Dinero.CERO;
+  }
+  return linea.precioUnitario.multiplicar(pares).porcentaje(linea.porcentajePromocion);
 }
 
 /** D-100: porcentajes fijos del premio de fidelidad (D-102). */
@@ -344,20 +380,27 @@ export class Pedido {
   get subtotalEncargo(): Dinero {
     return totalDe(this.datos.lineas.filter((l) => l.tipo === 'ENCARGO').map(totalDeLinea));
   }
-  /** Suma de las líneas, antes del descuento de fidelidad. */
+  /** Suma de las líneas, antes de la promoción y del descuento de fidelidad. */
   get subtotal(): Dinero {
     return this.subtotalInmediata.sumar(this.subtotalEncargo);
   }
   get idPremioFidelidad(): string | null {
     return this.datos.idPremioFidelidad;
   }
+  /** D-137: suma de las promociones por productos iguales (se recalcula si cambia una cantidad). */
+  get descuentoPromociones(): Dinero {
+    return totalDe(this.datos.lineas.map(descuentoPromocionDe));
+  }
   /** FID (D-100): se recalcula con las líneas actuales; 0 si el pedido no usa un premio. */
   get descuentoFidelidad(): Dinero {
     return this.datos.idPremioFidelidad === null ? Dinero.CERO : descuentoFidelidad(this.datos.lineas);
   }
-  /** Lo que paga el Cliente: subtotal menos el descuento de fidelidad (F7 cobra este total). */
+  /**
+   * Lo que paga el Cliente (F7 cobra este total): subtotal, menos la promoción (D-137) y luego el
+   * premio de fidelidad (calculado sobre el precio completo, D-100; D-137).
+   */
   get total(): Dinero {
-    return this.subtotal.restarHastaCero(this.descuentoFidelidad);
+    return this.subtotal.restarHastaCero(this.descuentoPromociones).restarHastaCero(this.descuentoFidelidad);
   }
 
   /** FID (D-100): al cancelarse, el premio vuelve al Cliente y el pedido queda sin descuento. */

@@ -95,6 +95,8 @@ export interface CodigoParaPedido {
   nombre: string;
   precio: Dinero;
   combinacion: { grupo: string; parte: 1 | 2 } | null;
+  /** D-109: oferta 2x1 de la revista (D-137: su promoción es del 5 %). */
+  dosPorUno: boolean;
 }
 
 export interface CatalogosParaPedidos {

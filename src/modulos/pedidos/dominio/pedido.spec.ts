@@ -3,6 +3,8 @@ import { Dinero } from '../../../compartido/dominio/dinero.js';
 import {
   type LineaPedido,
   descuentoFidelidad,
+  descuentoPromocionDe,
+  porcentajePromocionDe,
   MENSAJE_CAMBIOS,
   MENSAJE_FECHA_DISPOSITIVO,
   MENSAJE_ID_CAMBIO,
@@ -39,6 +41,7 @@ function linea(parcial: Partial<LineaPedido> = {}): LineaPedido {
     cantidadReservada: 2,
     senal: null,
     precioAnterior: null,
+    porcentajePromocion: 0,
     ...parcial,
   };
 }
@@ -55,6 +58,11 @@ function recibido(lineas: LineaPedido[] = [linea()]): Pedido {
     lineas,
   });
 }
+
+/** D-137: una línea de stock a 12.50 y una de revista a 19.50 con su promoción. */
+const stock = (cantidad: number) => linea({ cantidad, precioUnitario: precio('12.50'), porcentajePromocion: 20 });
+const revista = (cantidad: number) =>
+  linea({ tipo: 'ENCARGO', productoId: null, cantidad, precioUnitario: precio('19.50'), porcentajePromocion: 10 });
 
 describe('Pedido (F6, contrato pedidos.md)', () => {
   describe('validación de lo que envía el celular', () => {
@@ -225,6 +233,58 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
       const modificado = conPremio.conLineas([{ ...lineas[0], cantidad: 1 } as LineaPedido], AHORA);
       expect(modificado.descuentoFidelidad.aTexto()).toBe('4.38');
       expect(conPremio.sinPremio(AHORA).total.aTexto()).toBe('25.00');
+    });
+  });
+
+  describe('promoción por productos iguales (D-137)', () => {
+    it('stock 20 %, revista 10 %, revista 2x1 o SET 5 %; sin precio, nada', () => {
+      expect(porcentajePromocionDe('INMEDIATA', true, false)).toBe(20);
+      expect(porcentajePromocionDe('ENCARGO', true, false)).toBe(10);
+      expect(porcentajePromocionDe('ENCARGO', true, true)).toBe(5);
+      expect(porcentajePromocionDe('ENCARGO', false, false)).toBe(0);
+    });
+
+    it('con 1 unidad no hay descuento; con 2, la segunda lleva el porcentaje', () => {
+      expect(descuentoPromocionDe(stock(1)).aTexto()).toBe('0.00');
+      expect(descuentoPromocionDe(stock(2)).aTexto()).toBe('2.50');
+    });
+
+    it('una de cada par: con 3 unidades se descuenta 1; con 4, se descuentan 2', () => {
+      expect(descuentoPromocionDe(revista(3)).aTexto()).toBe('1.95');
+      expect(descuentoPromocionDe(revista(4)).aTexto()).toBe('3.90');
+      // SET o 2x1 al 5 %: un SET de 44.50 × 2 → 2.23 (redondeo al centavo).
+      const set = linea({ tipo: 'ENCARGO', productoId: null, cantidad: 2, precioUnitario: precio('44.50'), porcentajePromocion: 5 });
+      expect(descuentoPromocionDe(set).aTexto()).toBe('2.23');
+    });
+
+    it('pedidos anteriores a la promoción (porcentaje 0) o líneas sin precio no descuentan', () => {
+      expect(descuentoPromocionDe(linea({ cantidad: 4 })).aTexto()).toBe('0.00');
+      expect(descuentoPromocionDe(linea({ cantidad: 4, precioUnitario: null, porcentajePromocion: 20 })).aTexto()).toBe('0.00');
+    });
+
+    it('el total resta la promoción y luego el premio de fidelidad; se recalcula al cambiar la cantidad', () => {
+      const lineas = [
+        linea({ cantidad: 2, precioUnitario: precio('12.50'), porcentajePromocion: 20 }),
+        linea({ tipo: 'ENCARGO', productoId: null, cantidad: 1, precioUnitario: precio('10.00'), porcentajePromocion: 10 }),
+      ];
+      const pedido = Pedido.recibir({
+        id: UUID,
+        numero: 9,
+        idCliente: 'cliente',
+        idVendedor: 'vendedor',
+        nota: null,
+        creadoEnDispositivo: AHORA,
+        creadoEn: AHORA,
+        lineas,
+        idPremioFidelidad: OTRO,
+      });
+      expect(pedido.subtotal.aTexto()).toBe('35.00');
+      expect(pedido.descuentoPromociones.aTexto()).toBe('2.50');
+      // Fidelidad con 3 unidades: 50 % de la unidad más barata (10.00) = 5.00.
+      expect(pedido.descuentoFidelidad.aTexto()).toBe('5.00');
+      expect(pedido.total.aTexto()).toBe('27.50');
+      const una = pedido.conLineas([{ ...lineas[0], cantidad: 1 } as LineaPedido, lineas[1] as LineaPedido], AHORA);
+      expect(una.descuentoPromociones.aTexto()).toBe('0.00');
     });
   });
 });
