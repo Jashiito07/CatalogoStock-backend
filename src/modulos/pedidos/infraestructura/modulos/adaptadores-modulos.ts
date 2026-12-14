@@ -61,7 +61,15 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
       codigos: encontrado.codigos.flatMap((c) =>
         c.precio === null
           ? []
-          : [{ codigo: c.codigo, nombre: c.nombre, precio: Dinero.desdeTexto(c.precio), combinacion: c.combinacion }],
+          : [
+              {
+                codigo: c.codigo,
+                nombre: c.nombre,
+                precio: Dinero.desdeTexto(c.precio),
+                combinacion: c.combinacion,
+                dosPorUno: c.advertencias.includes('OFERTA_DOS_POR_UNO'),
+              },
+            ],
       ),
     };
   }

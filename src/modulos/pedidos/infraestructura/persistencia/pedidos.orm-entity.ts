@@ -90,6 +90,7 @@ export class PedidoOrmEntity {
 )
 @Check('ck_lineas_pedido_senal', "senal IS NULL OR senal IN ('SIN_STOCK', 'CODIGO_NO_VIGENTE')")
 @Check('ck_lineas_pedido_precio', 'precio_unitario IS NULL OR precio_unitario > 0')
+@Check('ck_lineas_pedido_promocion', 'porcentaje_promocion BETWEEN 0 AND 100')
 export class LineaPedidoOrmEntity {
   @PrimaryColumn({ type: 'uuid', primaryKeyConstraintName: 'pk_lineas_pedido' })
   id: string;
@@ -124,6 +125,10 @@ export class LineaPedidoOrmEntity {
 
   @Column({ name: 'cantidad_reservada', type: 'smallint', default: 0 })
   cantidadReservada: number;
+
+  /** D-137: porcentaje de la promoción por productos iguales (0 en pedidos anteriores). */
+  @Column({ name: 'porcentaje_promocion', type: 'smallint', default: 0 })
+  porcentajePromocion: number;
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   senal: string | null;

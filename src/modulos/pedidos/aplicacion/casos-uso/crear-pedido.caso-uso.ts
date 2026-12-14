@@ -10,6 +10,7 @@ import {
   type LineaPedido,
   numeroLegible,
   Pedido,
+  porcentajePromocionDe,
   validarFechaDispositivo,
   validarIdCambio,
   validarLineas,
@@ -71,6 +72,8 @@ interface LineaResuelta {
   /** Para reservar (solo inmediata con producto válido). */
   producto: ProductoParaPedido | null;
   codigoNoVigente: boolean;
+  /** D-137: revista en oferta 2x1 o SET de combinación (promoción del 5 %). */
+  esOfertaRevista: boolean;
 }
 
 /** D-111: dos códigos forman un SET de combinación (mismo grupo y partes distintas). */
@@ -177,6 +180,7 @@ export class CrearPedidoCasoUso {
           precio: valido ? producto.precio : null,
           producto: valido ? producto : null,
           codigoNoVigente: false,
+          esOfertaRevista: false,
         });
         continue;
       }
@@ -200,6 +204,7 @@ export class CrearPedidoCasoUso {
         precio: valido ? primero.precio : null,
         producto: null,
         codigoNoVigente: !valido,
+        esOfertaRevista: valido && (ordenados.length > 1 || ordenados.some((c) => c.dosPorUno)),
       });
     }
     return resueltas;
@@ -269,6 +274,7 @@ export class CrearPedidoCasoUso {
         cantidadReservada: reservada,
         senal: linea.codigoNoVigente ? 'CODIGO_NO_VIGENTE' : sinStock ? 'SIN_STOCK' : null,
         precioAnterior: cambioPrecio ? entrada.precioVisto : null,
+        porcentajePromocion: porcentajePromocionDe(entrada.tipo, linea.precio !== null, linea.esOfertaRevista),
       });
     }
 

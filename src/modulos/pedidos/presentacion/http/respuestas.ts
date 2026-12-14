@@ -3,6 +3,7 @@ import type { ConflictoConPedido } from '../../aplicacion/puertos/pedidos.puerto
 import type { PedidoConCliente } from '../../aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
+  descuentoPromocionDe,
   type LineaPedido,
   numeroLegible,
   type Pedido,
@@ -24,6 +25,10 @@ export interface RespuestaLinea {
   cantidadReservada: number | null;
   senal: SenalLinea | null;
   precioAnterior: string | null;
+  /** D-137: porcentaje de la promoción de esta línea (en una de cada par de unidades). */
+  porcentajePromocion: number;
+  /** D-137: lo que descuenta la promoción en esta línea («0.00» con menos de 2 unidades). */
+  descuentoPromocion: string;
 }
 
 export interface RespuestaPedido {
@@ -35,13 +40,15 @@ export interface RespuestaPedido {
   notaRevision: string | null;
   subtotalInmediata: string;
   subtotalEncargo: string;
-  /** Suma de las líneas, antes del descuento de fidelidad. */
+  /** Suma de las líneas, antes de la promoción y del descuento de fidelidad. */
   subtotal: string;
+  /** D-137: suma de las promociones por productos iguales («0.00» si no hay). */
+  descuentoPromociones: string;
   /** FID (D-99): el pedido usa un premio de fidelidad. */
   premioFidelidad: boolean;
   /** FID (D-100): descuento del premio («0.00» si no usa ninguno). */
   descuentoFidelidad: string;
-  /** Lo que paga el Cliente: `subtotal - descuentoFidelidad`. */
+  /** Lo que paga el Cliente: `subtotal - descuentoPromociones - descuentoFidelidad`. */
   total: string;
   creadoEnDispositivo: string;
   creadoEn: string;
@@ -73,6 +80,8 @@ function aLinea(linea: LineaPedido): RespuestaLinea {
     cantidadReservada: linea.tipo === 'INMEDIATA' ? linea.cantidadReservada : null,
     senal: linea.senal,
     precioAnterior: linea.precioAnterior?.aTexto() ?? null,
+    porcentajePromocion: linea.porcentajePromocion,
+    descuentoPromocion: descuentoPromocionDe(linea).aTexto(),
   };
 }
 
@@ -87,6 +96,7 @@ export function aRespuestaPedido(pedido: Pedido, cliente?: { id: string; nombre:
     subtotalInmediata: pedido.subtotalInmediata.aTexto(),
     subtotalEncargo: pedido.subtotalEncargo.aTexto(),
     subtotal: pedido.subtotal.aTexto(),
+    descuentoPromociones: pedido.descuentoPromociones.aTexto(),
     premioFidelidad: pedido.idPremioFidelidad !== null,
     descuentoFidelidad: pedido.descuentoFidelidad.aTexto(),
     total: pedido.total.aTexto(),
