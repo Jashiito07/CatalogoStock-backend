@@ -36,4 +36,13 @@ export class ConsultarResumenesUsuariosCasoUso {
       rol: usuario.rol,
     }));
   }
+
+  /**
+   * F9 (D-144): teléfono (E.164, listo para WhatsApp) de un usuario, para que el Vendedor le avise
+   * por WhatsApp desde el detalle de un pedido suyo. `null` si no existe.
+   */
+  async telefono(id: string): Promise<string | null> {
+    const [usuario] = await this.usuarios.buscarPorIds([id]);
+    return usuario ? usuario.telefono.valor : null;
+  }
 }

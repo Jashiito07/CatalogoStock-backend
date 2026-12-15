@@ -53,7 +53,7 @@ interface CuerpoPedido {
   total: string;
   lineas: Linea[];
   cancelacion: { por: string } | null;
-  cliente?: { id: string; nombre: string | null };
+  cliente?: { id: string; nombre: string | null; telefono?: string | null };
   notaRevision: string | null;
 }
 
@@ -258,6 +258,7 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
     expect(((await con(http().get(`${RUTA}/conflictos`), vendedor).expect(200)).body as { total: number }).total).toBe(0);
   });
 
+
   it('PA-08: si el precio visto es otro, prevalece el del servidor y queda el conflicto', async () => {
     const pedido = (await pedir(ana, [inmediata(crema, 1, '9.50')]).expect(201)).body as CuerpoPedido;
     expect(pedido.lineas[0]).toMatchObject({ precioUnitario: '10.00', precioAnterior: '9.50' });
@@ -359,6 +360,12 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
 
     const delVendedor = (await con(http().get(RUTA), vendedor).expect(200)).body as { elementos: CuerpoPedido[] };
     expect(delVendedor.elementos.map((p) => p.cliente?.nombre).toSorted()).toEqual(['Ana Pedidos', 'Luis Pedidos']);
+    // F9 (D-144): el teléfono del Cliente (E.164) solo va en el detalle para el Vendedor, no en la lista.
+    expect(delVendedor.elementos.every((p) => p.cliente?.telefono === undefined)).toBe(true);
+    const detalle = (await con(http().get(`${RUTA}/${deAna.id}`), vendedor).expect(200)).body as CuerpoPedido;
+    expect(detalle.cliente).toEqual({ id: expect.any(String) as string, nombre: 'Ana Pedidos', telefono: '+593991234567' });
+    const propio = (await con(http().get(`${RUTA}/${deAna.id}`), ana).expect(200)).body as CuerpoPedido;
+    expect(propio.cliente).toBeUndefined();
     const filtrado = (await con(http().get(RUTA).query({ enRevision: 'true' }), vendedor).expect(200)).body as {
       total: number;
     };

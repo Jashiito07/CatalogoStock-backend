@@ -93,4 +93,8 @@ export class UsuariosModuloUsuarios implements UsuariosParaPedidos {
   async nombres(ids: readonly string[]): Promise<Map<string, string>> {
     return new Map((await this.resumenes.ejecutar(ids)).map((u) => [u.id, u.nombre]));
   }
+
+  telefono(id: string): Promise<string | null> {
+    return this.resumenes.telefono(id);
+  }
 }
