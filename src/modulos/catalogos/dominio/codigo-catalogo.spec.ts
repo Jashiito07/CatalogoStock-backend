@@ -94,6 +94,54 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect(base().zona).toBeNull();
     });
 
+    it('D-138: un código repetido guarda las otras páginas donde aparece, con su zona', () => {
+      const [cielo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ pagina: 3, zona: { x: 76, y: 42, ancho: 10, alto: 3 } }),
+          borrador({ pagina: 7, zona: { x: 80, y: 20, ancho: 10, alto: 3 } }),
+          borrador({ pagina: 7, posicion: 5, zona: { x: 1, y: 1, ancho: 5, alto: 2 } }),
+        ],
+        idsSecuenciales(),
+      );
+      expect(cielo?.pagina).toBe(3);
+      expect(cielo?.ubicaciones).toEqual([{ pagina: 7, zona: { x: 80, y: 20, ancho: 10, alto: 3 }, recorte: null }]);
+      expect(cielo?.aPublico().ubicaciones).toHaveLength(1);
+      expect(base().ubicaciones).toEqual([]);
+    });
+
+    it('D-139: con el texto de las páginas, el recorte es el área sin texto en cada página donde aparece', () => {
+      const textos = new Map([
+        [3, [{ x: 0, y: 0, ancho: 100, alto: 30 }]],
+        [7, [{ x: 0, y: 70, ancho: 100, alto: 30 }]],
+      ]);
+      const [cielo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ pagina: 3, zona: { x: 76, y: 20, ancho: 10, alto: 3 } }), borrador({ pagina: 7, zona: { x: 80, y: 80, ancho: 10, alto: 3 } })],
+        idsSecuenciales(),
+        textos,
+      );
+      // Página 3: el texto ocupa arriba; la foto queda abajo. Página 7: al revés.
+      expect(cielo?.recorte?.y).toBeGreaterThanOrEqual(30);
+      const otra = cielo?.ubicaciones[0]?.recorte;
+      expect((otra?.y ?? 100) + (otra?.alto ?? 0)).toBeLessThanOrEqual(70);
+    });
+
+    it('D-139: dos productos con la misma foto se reparten la foto de izquierda a derecha', () => {
+      const textos = new Map([[1, [{ x: 0, y: 80, ancho: 100, alto: 20 }]]]);
+      const [a, b] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ codigo: '2223', nombre: 'Di que Sí', zona: { x: 30, y: 85, ancho: 8, alto: 2 } }),
+          borrador({ codigo: '43559', nombre: 'Aretes', precio: '19.00', zona: { x: 70, y: 85, ancho: 8, alto: 2 } }),
+        ],
+        idsSecuenciales(),
+        textos,
+      );
+      expect(a?.recorte?.x).toBeLessThan(b?.recorte?.x ?? 0);
+      expect((a?.recorte?.x ?? 0) + (a?.recorte?.ancho ?? 0)).toBeLessThanOrEqual(b?.recorte?.x ?? 0);
+    });
+
     it('descarta lo que no tiene código válido', () => {
       const indice = codigosDesdeLectura(
         ID_CATALOGO,

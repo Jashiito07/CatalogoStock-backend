@@ -48,13 +48,22 @@ export class GenerarPaginasCatalogoCasoUso {
     private readonly codigos?: CodigoCatalogoRepositorio,
   ) {}
 
-  /** Los códigos del catálogo agrupados por página (vacío si no se inyectó el repositorio). */
-  private async codigosPorPagina(idCatalogo: string): Promise<Map<number, CodigoCatalogo[]>> {
-    const porPagina = new Map<number, CodigoCatalogo[]>();
+  /**
+   * Los ids de los códigos de cada página, contando también las otras páginas donde aparecen
+   * (D-138), y los códigos por id (vacío si no se inyectó el repositorio).
+   */
+  private async codigosPorPagina(
+    idCatalogo: string,
+  ): Promise<{ porPagina: Map<number, string[]>; actuales: Map<string, CodigoCatalogo> }> {
+    const porPagina = new Map<number, string[]>();
+    const actuales = new Map<string, CodigoCatalogo>();
     for (const codigo of (await this.codigos?.listar(idCatalogo)) ?? []) {
-      porPagina.set(codigo.pagina, [...(porPagina.get(codigo.pagina) ?? []), codigo]);
+      actuales.set(codigo.id, codigo);
+      for (const pagina of [codigo.pagina, ...codigo.ubicaciones.map((u) => u.pagina)]) {
+        porPagina.set(pagina, [...(porPagina.get(pagina) ?? []), codigo.id]);
+      }
     }
-    return porPagina;
+    return { porPagina, actuales };
   }
 
   async ejecutar(idCatalogo: string): Promise<ResultadoPaginas> {
@@ -70,22 +79,27 @@ export class GenerarPaginasCatalogoCasoUso {
         return { estado: 'FALLIDA', motivo: 'Falta el archivo PDF en el almacenamiento.' };
       }
       await this.almacen.eliminarPaginas(catalogo.carpetaPaginas);
-      const porPagina = await this.codigosPorPagina(catalogo.id);
-      const cambiados: CodigoCatalogo[] = [];
+      const { porPagina, actuales } = await this.codigosPorPagina(catalogo.id);
+      const cambiados = new Set<string>();
       const total = await this.renderizador.dibujar(await aBytes(archivo.contenido), async (numero, imagenes, pixeles) => {
         for (const [tamanio, contenido] of Object.entries(imagenes) as [TamanioPagina, Uint8Array][]) {
           await this.almacen.guardarPagina(catalogo.carpetaPaginas, nombreArchivoPagina(numero, tamanio), contenido);
         }
-        const deLaPagina = porPagina.get(numero);
-        if (pixeles !== undefined && deLaPagina !== undefined) {
-          cambiados.push(...aspectosDePagina(deLaPagina, pixeles));
+        const ids = porPagina.get(numero);
+        if (pixeles !== undefined && ids !== undefined) {
+          const deLaPagina = ids.map((id) => actuales.get(id)).filter((c): c is CodigoCatalogo => c !== undefined);
+          for (const codigo of aspectosDePagina(numero, deLaPagina, pixeles)) {
+            actuales.set(codigo.id, codigo);
+            cambiados.add(codigo.id);
+          }
         }
       });
       if (total === 0) {
         throw new Error('El PDF no tiene páginas.');
       }
-      for (const codigo of cambiados) {
-        await this.codigos?.actualizar(codigo);
+      for (const id of cambiados) {
+        const codigo = actuales.get(id);
+        if (codigo !== undefined) await this.codigos?.actualizar(codigo);
       }
       await this.catalogos.actualizarPaginas(catalogo.conPaginas('LISTA', total));
       return { estado: 'LISTA', paginas: total };
@@ -97,33 +111,52 @@ export class GenerarPaginasCatalogoCasoUso {
   }
 }
 
+/** Cómo aparece un código en una página: su zona y su recorte allí (D-138). */
+function aparicion(codigo: CodigoCatalogo, numero: number): { zona: ZonaPagina | null; recorte: ZonaPagina | null; principal: boolean } {
+  if (codigo.pagina === numero) return { zona: codigo.zona, recorte: codigo.recorte, principal: true };
+  const otra = codigo.ubicaciones.find((u) => u.pagina === numero);
+  return { zona: otra?.zona ?? null, recorte: otra?.recorte ?? null, principal: false };
+}
+
 /**
- * REV2 (D-130, D-131): calcula el color de cada tono y el recorte de la foto de cada producto de la
- * página. Solo llena lo que está vacío: así no se pierde lo que el Vendedor corrigió (D-134).
+ * REV2 (D-130, D-131, D-139): calcula el color de cada tono y el recorte de la foto de cada producto
+ * de la página `numero`, también para los códigos que aparecen aquí y tienen su página principal en
+ * otra (D-138). Solo llena lo que
+ * está vacío: así no se pierde lo que el Vendedor corrigió (D-134).
  */
-export function aspectosDePagina(codigos: readonly CodigoCatalogo[], pixeles: PixelesPagina): CodigoCatalogo[] {
-  const conZona = codigos.filter((c) => c.zona !== null);
+export function aspectosDePagina(
+  numero: number,
+  codigos: readonly CodigoCatalogo[],
+  pixeles: PixelesPagina,
+): CodigoCatalogo[] {
+  const conZona = codigos
+    .map((c) => ({ c, ...aparicion(c, numero) }))
+    .filter((a): a is typeof a & { zona: ZonaPagina } => a.zona !== null);
   if (conZona.length === 0) return [];
-  const grupos = new Map<string, CodigoCatalogo[]>();
-  for (const c of conZona) {
-    const clave = `${nombreDelProducto(c.nombre)}|${c.precio ?? ''}`;
-    grupos.set(clave, [...(grupos.get(clave) ?? []), c]);
+  const grupos = new Map<string, typeof conZona>();
+  for (const a of conZona) {
+    const clave = `${nombreDelProducto(a.c.nombre)}|${a.c.precio ?? ''}`;
+    grupos.set(clave, [...(grupos.get(clave) ?? []), a]);
   }
   let generales: ReturnType<typeof coloresDePagina> | null = null;
   const cambiados: CodigoCatalogo[] = [];
   for (const grupo of grupos.values()) {
-    const recorte = recorteSugerido(unirZonas(grupo.map((c) => c.zona as ZonaPagina)));
-    for (const c of grupo) {
-      let color = c.color;
+    // D-139: el recorte se calcula al leer el PDF (área sin texto); esto es solo el respaldo.
+    const recorte = recorteSugerido(unirZonas(grupo.map((a) => a.zona)));
+    for (const a of grupo) {
+      if (!a.principal) {
+        if (a.recorte === null) cambiados.push(a.c.conRecorteEn(numero, recorte));
+        continue;
+      }
+      let color = a.c.color;
       // Un producto con varias opciones (tonos, colores, tallas) lleva muestra en todos sus códigos,
       // también en el que se llama solo como el producto (p. ej. «Hydra-Lip» sin el nombre del tono).
-      if (color === null && (grupo.length > 1 || tieneOpcion(c.nombre))) {
+      if (color === null && (grupo.length > 1 || tieneOpcion(a.c.nombre))) {
         generales ??= coloresDePagina(pixeles);
-        color = colorDeTono(pixeles, c.zona as ZonaPagina, generales);
+        color = colorDeTono(pixeles, a.zona, generales);
       }
-      const nuevoRecorte = c.recorte ?? recorte;
-      if (color !== c.color || c.recorte === null) {
-        cambiados.push(c.conAspecto({ color, recorte: nuevoRecorte }));
+      if (color !== a.c.color || a.c.recorte === null) {
+        cambiados.push(a.c.conAspecto({ color, recorte: a.c.recorte ?? recorte }));
       }
     }
   }

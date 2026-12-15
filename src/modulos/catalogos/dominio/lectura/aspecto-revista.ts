@@ -153,3 +153,72 @@ export function unirZonas(zonas: readonly ZonaPagina[]): ZonaPagina {
     alto: Math.max(...zonas.map((z) => z.y + z.alto)) - y,
   };
 }
+
+/**
+ * D-139: dónde va la foto del producto. En las páginas de catálogo el texto (títulos, precios,
+ * descripciones) rodea a la foto, así que la foto es el **área grande sin texto** cercana a los
+ * códigos del producto. Se divide la página en celdas, se marcan las que tienen texto (con un
+ * pequeño margen) y se busca el rectángulo libre con mejor puntaje: grande y cerca de los códigos.
+ * Funciona aunque el fondo sea otra foto (no mira los píxeles). Devuelve `null` si no hay un área
+ * libre suficiente; el Vendedor corrige lo que quede mal en el panel (D-134).
+ */
+export function zonaSinTexto(
+  textos: readonly ZonaPagina[],
+  cerca: ZonaPagina,
+  columnas = COLUMNAS_SIN_TEXTO,
+  filas = FILAS_SIN_TEXTO,
+): ZonaPagina | null {
+  const ocupada = new Uint8Array(columnas * filas);
+  for (const t of textos) {
+    const c0 = Math.max(0, Math.floor((t.x / 100) * columnas) - 1);
+    const c1 = Math.min(columnas - 1, Math.ceil(((t.x + t.ancho) / 100) * columnas));
+    const f0 = Math.max(0, Math.floor((t.y / 100) * filas) - 1);
+    const f1 = Math.min(filas - 1, Math.ceil(((t.y + t.alto) / 100) * filas));
+    for (let f = f0; f <= f1; f++) for (let c = c0; c <= c1; c++) ocupada[f * columnas + c] = 1;
+  }
+  const cx = cerca.x + cerca.ancho / 2;
+  const cy = cerca.y + cerca.alto / 2;
+  const alturas: number[] = Array.from({ length: columnas }, () => 0);
+  let mejor: { zona: ZonaPagina; puntaje: number } | null = null;
+  // Rectángulos libres máximos por histograma: para cada fila, la altura libre de cada columna.
+  for (let f = 0; f < filas; f++) {
+    for (let c = 0; c < columnas; c++) alturas[c] = ocupada[f * columnas + c] === 1 ? 0 : (alturas[c] ?? 0) + 1;
+    for (let c0 = 0; c0 < columnas; c0++) {
+      let alto = Infinity;
+      for (let c1 = c0; c1 < columnas; c1++) {
+        alto = Math.min(alto, alturas[c1] ?? 0);
+        if (alto === 0) break;
+        const zona = {
+          x: (c0 / columnas) * 100,
+          y: ((f - alto + 1) / filas) * 100,
+          ancho: ((c1 - c0 + 1) / columnas) * 100,
+          alto: (alto / filas) * 100,
+        };
+        if (zona.ancho < LADO_MINIMO_FOTO || zona.alto < LADO_MINIMO_FOTO) continue;
+        const dx = Math.max(zona.x - cx, 0, cx - (zona.x + zona.ancho));
+        const dy = Math.max(zona.y - cy, 0, cy - (zona.y + zona.alto));
+        // Una foto es más bien compacta: una franja muy alargada vale menos.
+        const forma = Math.min(zona.ancho, zona.alto * 1.4) / Math.max(zona.ancho, zona.alto * 1.4);
+        const puntaje = (zona.ancho * zona.alto * Math.sqrt(forma)) / (1 + Math.hypot(dx, dy) / 6) ** 2;
+        if (mejor === null || puntaje > mejor.puntaje) mejor = { zona, puntaje };
+      }
+    }
+  }
+  if (mejor === null) return null;
+  const z = mejor.zona;
+  return { x: redondear(z.x), y: redondear(z.y), ancho: redondear(z.ancho), alto: redondear(z.alto) };
+}
+
+/** Celdas de la búsqueda del área sin texto (proporción de una página vertical). */
+export const COLUMNAS_SIN_TEXTO = 40;
+export const FILAS_SIN_TEXTO = 56;
+/** Un área libre más estrecha que esto (en %) no es una foto. */
+export const LADO_MINIMO_FOTO = 12;
+
+/**
+ * D-139: recorte de la foto del producto cuyos códigos están en `zonaCodigos`, usando el texto de la
+ * página; sin área libre, el recuadro junto al código de antes (`recorteSugerido`).
+ */
+export function recorteDeProducto(zonaCodigos: ZonaPagina, textos: readonly ZonaPagina[]): ZonaPagina {
+  return zonaSinTexto(textos, zonaCodigos) ?? recorteSugerido(zonaCodigos);
+}

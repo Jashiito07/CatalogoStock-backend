@@ -2,6 +2,7 @@ import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
 import type { BorradorExtraido } from './lectura/borrador-extraido.js';
 import type { ZonaPagina } from './lectura/texto-pagina.js';
+import { nombreDelProducto, recorteDeProducto, unirZonas } from './lectura/aspecto-revista.js';
 
 /**
  * Código del PDF de una campaña (D-91 a D-93): lo que el Cliente pide **por encargo**
@@ -130,6 +131,22 @@ export function validarPrecioCodigo(
 }
 
 /** D-111: el código es la parte 1 o 2 de un SET de combinación (`grupo`, único en el catálogo). */
+/**
+ * D-138: otra página donde aparece el mismo código (p. ej. el resumen de ofertas y su página
+ * propia). La aparición principal es `pagina`/`zona`/`recorte` del código.
+ */
+export interface UbicacionCodigo {
+  pagina: number;
+  zona: ZonaPagina | null;
+  recorte: ZonaPagina | null;
+}
+
+const copiarUbicacion = (u: UbicacionCodigo): UbicacionCodigo => ({
+  pagina: u.pagina,
+  zona: u.zona ? { ...u.zona } : null,
+  recorte: u.recorte ? { ...u.recorte } : null,
+});
+
 export interface CombinacionCodigo {
   grupo: string;
   parte: 1 | 2;
@@ -154,6 +171,8 @@ export interface CodigoCatalogoPublico {
   color: string | null;
   /** REV2 (D-130): recuadro de la foto del producto en la página (en %); `null` sin recorte. */
   recorte: ZonaPagina | null;
+  /** D-138: las otras páginas donde aparece (sin la principal). */
+  ubicaciones: UbicacionCodigo[];
 }
 
 export interface DatosCodigoCatalogo {
@@ -172,6 +191,8 @@ export interface DatosCodigoCatalogo {
   /** REV2: se calculan al dibujar las páginas y el Vendedor los corrige (D-130, D-131, D-134). */
   color?: string | null;
   recorte?: ZonaPagina | null;
+  /** D-138: vacío en catálogos leídos antes de esta versión. */
+  ubicaciones?: UbicacionCodigo[];
 }
 
 export interface CambiosCodigoCatalogo {
@@ -198,7 +219,11 @@ export class CodigoCatalogo {
   private constructor(private readonly datos: DatosCodigoCatalogo) {}
 
   static reconstituir(datos: DatosCodigoCatalogo): CodigoCatalogo {
-    return new CodigoCatalogo({ ...datos, advertencias: [...datos.advertencias] });
+    return new CodigoCatalogo({
+      ...datos,
+      advertencias: [...datos.advertencias],
+      ubicaciones: (datos.ubicaciones ?? []).map(copiarUbicacion),
+    });
   }
 
   get id(): string {
@@ -236,6 +261,10 @@ export class CodigoCatalogo {
   }
   get recorte(): ZonaPagina | null {
     return this.datos.recorte ? { ...this.datos.recorte } : null;
+  }
+  /** D-138: las otras páginas donde aparece el código. */
+  get ubicaciones(): UbicacionCodigo[] {
+    return (this.datos.ubicaciones ?? []).map(copiarUbicacion);
   }
   get combinacion(): CombinacionCodigo | null {
     return this.datos.combinacion ? { ...this.datos.combinacion } : null;
@@ -299,6 +328,15 @@ export class CodigoCatalogo {
     });
   }
 
+  /** D-138/D-139: el recorte de la foto en otra página donde aparece. Instancia nueva. */
+  conRecorteEn(pagina: number, recorte: ZonaPagina | null): CodigoCatalogo {
+    return new CodigoCatalogo({
+      ...this.datos,
+      advertencias: [...this.datos.advertencias],
+      ubicaciones: this.ubicaciones.map((u) => (u.pagina === pagina ? { ...u, recorte: recorte ? validarZona(recorte) : null } : u)),
+    });
+  }
+
   conZona(zona: unknown): CodigoCatalogo {
     return new CodigoCatalogo({
       ...this.datos,
@@ -315,6 +353,7 @@ export class CodigoCatalogo {
       zona: this.zona,
       color: this.color,
       recorte: this.recorte,
+      ubicaciones: this.ubicaciones,
     };
   }
 }
@@ -347,14 +386,91 @@ export function codigosDesdeLectura(
   idCatalogo: string,
   borradores: readonly BorradorExtraido[],
   generarId: () => string,
+  /** D-139: zonas de texto de cada página, para ubicar la foto del producto. */
+  textosPorPagina: ReadonlyMap<number, readonly ZonaPagina[]> = new Map(),
+): CodigoCatalogo[] {
+  return conRecortes(indiceDesdeLectura(idCatalogo, borradores, generarId), textosPorPagina);
+}
+
+/**
+ * D-139: el recorte de la foto de cada producto en cada página donde aparece: el área sin texto más
+ * cercana a sus códigos. Los tonos de un producto (mismo nombre y precio) comparten el recorte.
+ */
+function conRecortes(
+  codigos: CodigoCatalogo[],
+  textosPorPagina: ReadonlyMap<number, readonly ZonaPagina[]>,
+): CodigoCatalogo[] {
+  const recortes = new Map<string, ZonaPagina>();
+  const grupos = new Map<string, ZonaPagina[]>();
+  const clave = (pagina: number, c: CodigoCatalogo) => `${pagina}|${nombreDelProducto(c.nombre)}|${c.precio ?? ''}`;
+  const apariciones = (c: CodigoCatalogo) => [
+    { pagina: c.pagina, zona: c.zona },
+    ...c.ubicaciones.map((u) => ({ pagina: u.pagina, zona: u.zona })),
+  ];
+  for (const c of codigos) {
+    for (const a of apariciones(c)) {
+      if (a.zona !== null && textosPorPagina.has(a.pagina)) {
+        grupos.set(clave(a.pagina, c), [...(grupos.get(clave(a.pagina, c)) ?? []), a.zona]);
+      }
+    }
+  }
+  for (const [k, zonas] of grupos) {
+    const pagina = Number(k.slice(0, k.indexOf('|')));
+    recortes.set(k, recorteDeProducto(unirZonas(zonas), textosPorPagina.get(pagina) ?? []));
+  }
+  repartirRecortesCompartidos(recortes, grupos);
+  return codigos.map((c) => {
+    let resultado = c;
+    for (const a of apariciones(c)) {
+      const recorte = recortes.get(clave(a.pagina, c));
+      if (recorte === undefined) continue;
+      resultado = a.pagina === c.pagina ? resultado.conAspecto({ recorte }) : resultado.conRecorteEn(a.pagina, recorte);
+    }
+    return resultado;
+  });
+}
+
+/**
+ * D-139: si varios productos de una página quedaron con la misma área libre (una sola foto con
+ * varios productos), se reparte en franjas verticales en el orden de sus códigos de izquierda a
+ * derecha, para que sus botones no queden uno encima del otro.
+ */
+function repartirRecortesCompartidos(recortes: Map<string, ZonaPagina>, grupos: ReadonlyMap<string, ZonaPagina[]>): void {
+  const compartidos = new Map<string, string[]>();
+  for (const [k, r] of recortes) {
+    const igual = `${k.slice(0, k.indexOf('|'))}|${r.x}|${r.y}|${r.ancho}|${r.alto}`;
+    compartidos.set(igual, [...(compartidos.get(igual) ?? []), k]);
+  }
+  for (const claves of compartidos.values()) {
+    if (claves.length < 2) continue;
+    const centro = (k: string) => {
+      const z = unirZonas(grupos.get(k) ?? []);
+      return z.x + z.ancho / 2;
+    };
+    const ordenadas = claves.toSorted((a, b) => centro(a) - centro(b));
+    ordenadas.forEach((k, i) => {
+      const r = recortes.get(k) as ZonaPagina;
+      const ancho = r.ancho / ordenadas.length;
+      recortes.set(k, { ...r, x: Math.round((r.x + ancho * i) * 100) / 100, ancho: Math.round(ancho * 100) / 100 });
+    });
+  }
+}
+
+function indiceDesdeLectura(
+  idCatalogo: string,
+  borradores: readonly BorradorExtraido[],
+  generarId: () => string,
 ): CodigoCatalogo[] {
   const elegidos = new Map<string, BorradorExtraido>();
   const repetidos = new Set<string>();
+  /** D-138: todas las apariciones de cada código, para el botón en cada página. */
+  const apariciones = new Map<string, BorradorExtraido[]>();
   for (const borrador of borradores) {
     const codigo = normalizarCodigoCatalogo(borrador.codigo);
     if (codigo === null) {
       continue;
     }
+    apariciones.set(codigo, [...(apariciones.get(codigo) ?? []), borrador]);
     const actual = elegidos.get(codigo);
     if (actual === undefined) {
       elegidos.set(codigo, borrador);
@@ -391,6 +507,18 @@ export function codigosDesdeLectura(
         corregido: false,
         combinacion: borrador.combinacion ? { ...borrador.combinacion } : null,
         zona: borrador.zona ? { ...borrador.zona } : null,
+        ubicaciones: otrasUbicaciones(borrador, apariciones.get(codigo) ?? []),
       });
     });
+}
+
+/** D-138: una ubicación por cada otra página donde aparece (la primera aparición de esa página). */
+function otrasUbicaciones(principal: BorradorExtraido, todas: readonly BorradorExtraido[]): UbicacionCodigo[] {
+  const porPagina = new Map<number, UbicacionCodigo>();
+  for (const b of todas) {
+    if (b.pagina !== principal.pagina && !porPagina.has(b.pagina)) {
+      porPagina.set(b.pagina, { pagina: b.pagina, zona: b.zona ? { ...b.zona } : null, recorte: null });
+    }
+  }
+  return [...porPagina.values()].toSorted((a, b) => a.pagina - b.pagina);
 }

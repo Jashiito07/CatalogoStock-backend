@@ -181,6 +181,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         // REV2: un producto sin tono no lleva color; el recorte de la foto se calcula al dibujar.
         color: null,
         recorte: expect.objectContaining({ ancho: expect.any(Number) as number }) as unknown,
+        // D-138: el código aparece en una sola página.
+        ubicaciones: [],
       },
     ]);
     const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;

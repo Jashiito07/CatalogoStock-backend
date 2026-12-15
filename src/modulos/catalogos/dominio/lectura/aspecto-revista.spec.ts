@@ -4,9 +4,11 @@ import {
   coloresDePagina,
   nombreDelProducto,
   type PixelesPagina,
+  recorteDeProducto,
   recorteSugerido,
   tieneOpcion,
   unirZonas,
+  zonaSinTexto,
 } from './aspecto-revista.js';
 
 type Rgb = readonly [number, number, number];
@@ -69,5 +71,32 @@ describe('Color del tono y recorte de la foto (REV2, D-130, D-131)', () => {
       ancho: 25,
       alto: 7,
     });
+  });
+});
+
+describe('zonaSinTexto y recorteDeProducto (D-139)', () => {
+  // Página tipo: título arriba a la izquierda, recuadro de precio arriba a la derecha y descripción
+  // abajo; la foto queda en el medio, sin texto.
+  const textos = [
+    { x: 8, y: 6, ancho: 45, alto: 8 },
+    { x: 72, y: 2, ancho: 26, alto: 24 },
+    { x: 8, y: 78, ancho: 50, alto: 14 },
+    { x: 10, y: 95, ancho: 80, alto: 2 },
+  ];
+  const codigo = { x: 74, y: 22, ancho: 8, alto: 2 };
+
+  it('encuentra el área grande sin texto (la foto del producto), no un recuadro junto al código', () => {
+    const zona = zonaSinTexto(textos, codigo);
+    expect(zona).not.toBeNull();
+    // Entre el texto de arriba (hasta ~26 %) y la descripción (desde ~78 %).
+    expect(zona?.y).toBeGreaterThanOrEqual(14);
+    expect((zona?.y ?? 0) + (zona?.alto ?? 0)).toBeLessThanOrEqual(78);
+    expect(zona?.alto).toBeGreaterThan(30);
+  });
+
+  it('sin área libre suficiente usa el recuadro junto al código', () => {
+    const lleno = [{ x: 0, y: 0, ancho: 100, alto: 100 }];
+    expect(zonaSinTexto(lleno, codigo)).toBeNull();
+    expect(recorteDeProducto(codigo, lleno)).toEqual(recorteSugerido(codigo));
   });
 });

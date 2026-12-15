@@ -60,3 +60,13 @@ export function zonaDeLineas(
   }
   return { x: redondear(x0), y: redondear(y0), ancho: redondear(x1 - x0), alto: redondear(y1 - y0) };
 }
+
+/** D-139: las zonas de texto de cada página (en %), para ubicar la foto del producto. */
+export function textosPorPagina(paginas: readonly PaginaTexto[]): Map<number, ZonaPagina[]> {
+  return new Map(
+    paginas.map((p) => [
+      p.numero,
+      p.bloques.map((b) => zonaDeLineas([b], p)).filter((z): z is ZonaPagina => z !== null),
+    ]),
+  );
+}
