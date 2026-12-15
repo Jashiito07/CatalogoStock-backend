@@ -24,6 +24,7 @@ import {
 @Index('uq_catalogo_codigos_codigo', ['idCatalogo', 'codigo'], { unique: true })
 @Check('ck_catalogo_codigos_codigo', `codigo ~ '^[A-Z0-9]{1,20}$'`)
 @Check('ck_catalogo_codigos_precio', 'precio IS NULL OR precio > 0')
+@Check('ck_catalogo_codigos_ubicaciones', "jsonb_typeof(ubicaciones) = 'array'")
 @Check(
   'ck_catalogo_codigos_precio_normal',
   'precio_normal IS NULL OR (precio IS NOT NULL AND precio_normal > precio)',
@@ -109,4 +110,18 @@ export class CodigoCatalogoOrmEntity {
 
   @Column({ name: 'recorte_alto', type: 'numeric', precision: 5, scale: 2, nullable: true })
   recorteAlto: string | null;
+
+  /**
+   * D-138: otras páginas donde aparece el código, `[{ pagina, zona, recorte }]` (zona y recorte en %
+   * o `null`). Migración: AgregarUbicacionesCodigos.
+   */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  ubicaciones: UbicacionCodigoFila[];
+}
+
+/** Forma guardada en `ubicaciones` (jsonb). */
+export interface UbicacionCodigoFila {
+  pagina: number;
+  zona: { x: number; y: number; ancho: number; alto: number } | null;
+  recorte: { x: number; y: number; ancho: number; alto: number } | null;
 }

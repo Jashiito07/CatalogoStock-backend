@@ -3,7 +3,7 @@ import type { CodigoEncontrado } from '../../aplicacion/casos-uso/buscar-codigo-
 import type { IndiceCatalogo } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
 import type { VistaCatalogo } from '../../aplicacion/vista-catalogo.js';
 import type { EstadoCatalogo, EstadoLectura } from '../../dominio/catalogo.js';
-import type { CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
+import type { CodigoCatalogo, UbicacionCodigo } from '../../dominio/codigo-catalogo.js';
 import type { ZonaPagina } from '../../dominio/lectura/texto-pagina.js';
 
 /** Ruta de los catálogos (sin el servidor ni rutas de disco). */
@@ -91,6 +91,8 @@ export interface RespuestaCodigoCliente {
   color: string | null;
   /** REV2 (D-130): recuadro de la foto del producto en la página, en %. */
   recorte: ZonaPagina | null;
+  /** D-138: otras páginas donde aparece, con su zona y recorte (vacío si solo está en `pagina`). */
+  ubicaciones: UbicacionCodigo[];
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -107,6 +109,7 @@ export interface RespuestaCodigoVendedor {
   zona: ZonaPagina | null;
   color: string | null;
   recorte: ZonaPagina | null;
+  ubicaciones: UbicacionCodigo[];
 }
 
 export interface RespuestaIndiceCodigos {
@@ -132,6 +135,7 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     zona: codigo.zona,
     color: codigo.color,
     recorte: codigo.recorte,
+    ubicaciones: codigo.ubicaciones,
   };
 }
 
@@ -149,6 +153,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     zona: codigo.zona,
     color: codigo.color,
     recorte: codigo.recorte,
+    ubicaciones: codigo.ubicaciones,
   };
 }
 

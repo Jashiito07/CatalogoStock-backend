@@ -3,6 +3,7 @@ import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import { codigosDesdeLectura } from '../../dominio/codigo-catalogo.js';
 import { leerCatalogo } from '../../dominio/lectura/lector-catalogo.js';
+import { textosPorPagina } from '../../dominio/lectura/texto-pagina.js';
 import type { AlmacenCatalogos } from '../puertos/almacen-catalogos.puerto.js';
 import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
@@ -60,6 +61,7 @@ export class LeerCodigosCatalogoCasoUso {
         catalogo.id,
         leerCatalogo(paginas).borradores,
         () => this.generadorId.generar(),
+        textosPorPagina(paginas),
       );
       if (indice.length === 0) {
         await this.catalogos.actualizarLectura(catalogo.conLectura('FALLIDA'));

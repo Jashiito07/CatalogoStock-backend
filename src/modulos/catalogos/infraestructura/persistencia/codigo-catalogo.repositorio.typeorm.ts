@@ -44,6 +44,7 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
             alto: Number(fila.recorteAlto),
           }
         : null,
+    ubicaciones: (fila.ubicaciones ?? []).map((u) => ({ pagina: u.pagina, zona: u.zona ?? null, recorte: u.recorte ?? null })),
   });
 }
 
@@ -71,6 +72,7 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.recorteY = recorte === null ? null : recorte.y.toFixed(2);
   fila.recorteAncho = recorte === null ? null : recorte.ancho.toFixed(2);
   fila.recorteAlto = recorte === null ? null : recorte.alto.toFixed(2);
+  fila.ubicaciones = codigo.ubicaciones;
   return fila;
 }
 
@@ -134,6 +136,8 @@ export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositor
         recorteY: codigo.recorte === null ? null : codigo.recorte.y.toFixed(2),
         recorteAncho: codigo.recorte === null ? null : codigo.recorte.ancho.toFixed(2),
         recorteAlto: codigo.recorte === null ? null : codigo.recorte.alto.toFixed(2),
+        // D-138: recortes de las otras páginas donde aparece.
+        ubicaciones: codigo.ubicaciones,
       },
     );
   }
