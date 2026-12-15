@@ -8,6 +8,7 @@ import type { ActorAutenticado } from '../../../usuarios/index.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
   CambioDuplicadoError,
+  FaltaStockError,
   PedidoEnRevisionError,
   PedidoNoEncontradoError,
 } from '../../dominio/errores-pedidos.js';
@@ -159,7 +160,9 @@ export class CambiarPedidoCasoUso {
         throw new PedidoNoEncontradoError();
       }
       const ahora = this.reloj.ahora();
-      const resuelto = pedido.resolverRevision(nota, ahora);
+      // D-147: antes de responder se vuelve a apartar lo que falta; si alcanza, el aviso se quita.
+      const { lineas } = await this.completarReservas(pedido, actor.id);
+      const resuelto = pedido.conReservas(lineas, ahora).resolverRevision(nota, ahora);
       await this.pedidos.guardar(resuelto);
       await this.conflictos.resolverDelPedido(pedido.id, ahora);
       await this.auditoria.registrar({
@@ -189,7 +192,14 @@ export class CambiarPedidoCasoUso {
         throw new PedidoEnRevisionError('Primero resuelve la revisión del pedido.');
       }
       const ahora = this.reloj.ahora();
-      const nuevo = pedido.transicionar(hacia, 'VENDEDOR', ahora);
+      // Primero la máquina de estados; luego D-147 / RN-17: no se avanza con unidades de entrega
+      // inmediata sin apartar.
+      const avanzado = pedido.transicionar(hacia, 'VENDEDOR', ahora);
+      const { lineas, faltantes } = await this.completarReservas(pedido, actor.id);
+      if (faltantes.length > 0) {
+        throw new FaltaStockError(faltantes);
+      }
+      const nuevo = avanzado.conReservas(lineas, ahora);
       await this.pedidos.guardar(nuevo);
       if (hacia === 'ENTREGADO') {
         // FID (D-98): una ficha por pedido entregado; el premio que usó queda usado (D-99).
@@ -204,6 +214,36 @@ export class CambiarPedidoCasoUso {
       });
       return nuevo;
     });
+  }
+
+  /**
+   * D-147: intenta apartar las unidades que faltan en cada línea de entrega inmediata (por
+   * ejemplo, porque el Vendedor ya repuso el stock). Una línea completa pierde `SIN_STOCK`.
+   */
+  private async completarReservas(
+    pedido: Pedido,
+    idUsuario: string,
+  ): Promise<{ lineas: LineaPedido[]; faltantes: { nombre: string; faltan: number }[] }> {
+    const nota = `Pedido ${numeroLegible(pedido.numero)}`;
+    const lineas: LineaPedido[] = [];
+    const faltantes: { nombre: string; faltan: number }[] = [];
+    for (const linea of pedido.lineas) {
+      if (linea.tipo !== 'INMEDIATA' || linea.cantidadReservada >= linea.cantidad) {
+        lineas.push(linea);
+        continue;
+      }
+      const reservada = await this.ajustarReserva(pedido, linea, linea.cantidad, idUsuario, nota);
+      const completa = reservada >= linea.cantidad;
+      lineas.push({
+        ...linea,
+        cantidadReservada: reservada,
+        senal: completa && linea.senal === 'SIN_STOCK' ? null : linea.senal,
+      });
+      if (!completa) {
+        faltantes.push({ nombre: linea.nombre, faltan: linea.cantidad - reservada });
+      }
+    }
+    return { lineas, faltantes };
   }
 
   /**

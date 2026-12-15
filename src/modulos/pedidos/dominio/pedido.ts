@@ -447,6 +447,14 @@ export class Pedido {
   }
 
   /**
+   * D-147: actualiza lo apartado de cada línea (la aplicación ya reservó con el inventario) sin
+   * tocar la marca de revisión: una línea completa ya no lleva `SIN_STOCK`.
+   */
+  conReservas(lineas: LineaPedido[], ahora: Date): Pedido {
+    return Pedido.reconstituir({ ...this.datos, lineas, actualizadoEn: ahora });
+  }
+
+  /**
    * F7: cambia de estado según la tabla única del DERCA (pagos y cierre del ciclo). Cualquier
    * transición que no esté en la tabla falla con 409 `TRANSICION_NO_PERMITIDA` (RNF-15).
    */

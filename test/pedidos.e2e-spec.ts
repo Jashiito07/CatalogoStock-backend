@@ -255,9 +255,22 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
         .expect(200)
     ).body as CuerpoPedido;
     expect(resuelto).toMatchObject({ enRevision: false, notaRevision: 'Llega el 20 de diciembre' });
+    // D-147: sin stock la línea sigue señalada (el Cliente elige esperar o quitarla).
+    expect(resuelto.lineas[0]).toMatchObject({ senal: 'SIN_STOCK', cantidadReservada: 0 });
     expect(((await con(http().get(`${RUTA}/conflictos`), vendedor).expect(200)).body as { total: number }).total).toBe(0);
   });
 
+  it('D-147: si el Vendedor ya repuso el stock, al resolver se aparta lo que falta y el aviso se quita', async () => {
+    const pedido = (await pedir(ana, [inmediata(labial, 3)]).expect(201)).body as CuerpoPedido;
+    expect(pedido.lineas[0]).toMatchObject({ senal: 'SIN_STOCK', cantidadReservada: 1 });
+    await con(http().put(`/api/v1/inventario/${labial}`), vendedor).send({ cantidad: 5, motivo: 'REPOSICION' }).expect(200);
+    const resuelto = (
+      await con(http().post(`${RUTA}/${pedido.id}/revision`), vendedor).send({ nota: 'Ya está en stock' }).expect(200)
+    ).body as CuerpoPedido;
+    expect(resuelto.enRevision).toBe(false);
+    expect(resuelto.lineas[0]).toMatchObject({ senal: null, cantidadReservada: 3 });
+    expect(await stock(labial)).toBe(3);
+  });
 
   it('PA-08: si el precio visto es otro, prevalece el del servidor y queda el conflicto', async () => {
     const pedido = (await pedir(ana, [inmediata(crema, 1, '9.50')]).expect(201)).body as CuerpoPedido;

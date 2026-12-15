@@ -39,6 +39,7 @@ interface CuerpoPedido {
   estado: string;
   enRevision: boolean;
   total: string;
+  lineas?: { senal: string | null; cantidad: number; cantidadReservada: number }[];
 }
 
 interface CuerpoPago {
@@ -371,5 +372,40 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     // Entregado es final para cancelar (PA-04).
     await con(http().post(`/api/v1/pedidos/${pedido.id}/cancelar`), ana).send({ idCambio: randomUUID() }).expect(409);
     expect(await contar('auditoria', "accion = 'PEDIDO_ESTADO_CAMBIADO' AND id_entidad = $1", [pedido.id])).toBe(7);
+  });
+
+  it('D-147 / RN-17: con unidades sin apartar no hay Confirmado; al reponer, se apartan y el aviso se quita', async () => {
+    await guardarCuentas([CUENTA]).expect(200);
+    // Hay 1 labial y Ana pide 2: queda 1 apartado, la línea sin stock y el pedido en revisión.
+    const pedido = await pedir(ana, labial);
+    expect(pedido.lineas?.[0]).toMatchObject({ senal: 'SIN_STOCK', cantidadReservada: 1 });
+    // El Vendedor propone esperar: no hay stock, así que el aviso sigue y Ana puede pagar.
+    const resuelto = (
+      await con(http().post(`/api/v1/pedidos/${pedido.id}/revision`), vendedor)
+        .send({ nota: 'Llega el 20 de diciembre' })
+        .expect(200)
+    ).body as CuerpoPedido;
+    expect(resuelto.enRevision).toBe(false);
+    expect(resuelto.lineas?.[0]).toMatchObject({ senal: 'SIN_STOCK', cantidadReservada: 1 });
+    await elegir(ana, pedido.id).expect(200);
+    const { pago } = (await registrar(ana, pedido.id).expect(201)).body as { pago: CuerpoPago };
+    await con(http().post(`/api/v1/pagos/${pago.id}/confirmar`), vendedor).send({ verificado: true }).expect(200);
+
+    const avanzar = () =>
+      con(http().post(`/api/v1/pedidos/${pedido.id}/avanzar`), vendedor).send({ estado: 'CONFIRMADO' });
+    const sinStock = await avanzar().expect(409);
+    expect((sinStock.body as { codigo: string; mensaje: string }).codigo).toBe('FALTA_STOCK');
+    expect((sinStock.body as { mensaje: string }).mensaje).toContain('1 de «Labial rojo»');
+
+    // Llega la mercadería: el Vendedor suma 1 y ya puede confirmar; la línea queda completa.
+    await con(http().put(`/api/v1/inventario/${labial}`), vendedor).send({ cantidad: 1, motivo: 'REPOSICION' }).expect(200);
+    const confirmado = (await avanzar().expect(200)).body as CuerpoPedido;
+    expect(confirmado.estado).toBe('CONFIRMADO');
+    expect(confirmado.lineas?.[0]).toMatchObject({ senal: null, cantidadReservada: 2 });
+    const [existencia] = await contexto.fuente.query<{ cantidad: number }[]>(
+      'SELECT cantidad FROM existencias WHERE id_producto = $1',
+      [labial],
+    );
+    expect(Number(existencia?.cantidad)).toBe(0);
   });
 });
