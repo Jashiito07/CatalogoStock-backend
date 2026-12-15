@@ -49,3 +49,18 @@ export class PedidoSinRevisionError extends ConflictoError {
     super('PEDIDO_SIN_REVISION', 'Este pedido no está en revisión.');
   }
 }
+
+/**
+ * 409 `FALTA_STOCK` (D-147, RN-17): no se avanza un pedido con unidades de entrega inmediata sin
+ * apartar. El Vendedor suma el stock en Inventario cuando llega y vuelve a intentarlo.
+ */
+export class FaltaStockError extends ConflictoError {
+  constructor(faltantes: readonly { nombre: string; faltan: number }[]) {
+    const lista = faltantes.map((f) => `${f.faltan} de «${f.nombre}»`).join(', ');
+    super(
+      'FALTA_STOCK',
+      `Faltan ${lista}. Súmalas en Inventario cuando lleguen y vuelve a intentarlo.`,
+      { faltantes },
+    );
+  }
+}
