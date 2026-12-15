@@ -14,6 +14,8 @@ import type {
 export interface PedidoConCliente {
   pedido: Pedido;
   nombreCliente: string | null;
+  /** F9 (D-144): solo en el detalle para el Vendedor, para «Avisar por WhatsApp». */
+  telefonoCliente?: string | null;
 }
 
 /** El actor puede ver el pedido: el Cliente dueño o su Vendedor (CA-19, D-60). */
@@ -57,8 +59,12 @@ export class ConsultarPedidosCasoUso {
     if (pedido === null || !puedeVer(actor, pedido)) {
       throw new PedidoNoEncontradoError();
     }
-    const nombres = actor.rol === 'VENDEDOR' ? await this.usuarios.nombres([pedido.idCliente]) : new Map<string, string>();
-    return { pedido, nombreCliente: nombres.get(pedido.idCliente) ?? null };
+    if (actor.rol !== 'VENDEDOR') return { pedido, nombreCliente: null };
+    const [nombres, telefonoCliente] = await Promise.all([
+      this.usuarios.nombres([pedido.idCliente]),
+      this.usuarios.telefono(pedido.idCliente),
+    ]);
+    return { pedido, nombreCliente: nombres.get(pedido.idCliente) ?? null, telefonoCliente };
   }
 }
 

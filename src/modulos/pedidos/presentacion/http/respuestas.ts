@@ -56,7 +56,8 @@ export interface RespuestaPedido {
   cancelacion: { por: string; motivo: string | null; en: string } | null;
   lineas: RespuestaLinea[];
   /** Solo para el Vendedor. */
-  cliente?: { id: string; nombre: string | null };
+  /** Solo para el Vendedor; `telefono` (E.164) solo en el detalle (F9, D-144). */
+  cliente?: { id: string; nombre: string | null; telefono?: string | null };
 }
 
 export interface RespuestaListaPedidos {
@@ -85,7 +86,10 @@ function aLinea(linea: LineaPedido): RespuestaLinea {
   };
 }
 
-export function aRespuestaPedido(pedido: Pedido, cliente?: { id: string; nombre: string | null }): RespuestaPedido {
+export function aRespuestaPedido(
+  pedido: Pedido,
+  cliente?: { id: string; nombre: string | null; telefono?: string | null },
+): RespuestaPedido {
   return {
     id: pedido.id,
     numero: numeroLegible(pedido.numero),
@@ -120,7 +124,13 @@ export function aRespuestaPedido(pedido: Pedido, cliente?: { id: string; nombre:
 export function aRespuestaConCliente(dato: PedidoConCliente, paraVendedor: boolean): RespuestaPedido {
   return aRespuestaPedido(
     dato.pedido,
-    paraVendedor ? { id: dato.pedido.idCliente, nombre: dato.nombreCliente } : undefined,
+    paraVendedor
+      ? {
+          id: dato.pedido.idCliente,
+          nombre: dato.nombreCliente,
+          ...(dato.telefonoCliente === undefined ? {} : { telefono: dato.telefonoCliente }),
+        }
+      : undefined,
   );
 }
 

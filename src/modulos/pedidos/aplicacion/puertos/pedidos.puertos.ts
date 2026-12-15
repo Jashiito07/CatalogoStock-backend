@@ -125,6 +125,8 @@ export const INVENTARIO_PARA_PEDIDOS = Symbol('INVENTARIO_PARA_PEDIDOS');
 export interface UsuariosParaPedidos {
   /** Nombre de cada usuario (los que no existen se omiten). */
   nombres(ids: readonly string[]): Promise<Map<string, string>>;
+  /** F9 (D-144): teléfono E.164 del Cliente, o `null` si no existe. */
+  telefono(id: string): Promise<string | null>;
 }
 export const USUARIOS_PARA_PEDIDOS = Symbol('USUARIOS_PARA_PEDIDOS');
 
