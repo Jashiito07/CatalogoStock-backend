@@ -34,6 +34,7 @@ import {
   type EnviadorCorreo,
 } from './aplicacion/puertos/enviador-correo.puerto.js';
 import { EnviadorCorreoApagado } from './infraestructura/correo/enviador-correo.apagado.js';
+import { EnviadorCorreoGmailApi } from './infraestructura/correo/enviador-correo.gmail-api.js';
 import { EnviadorCorreoNodemailer } from './infraestructura/correo/enviador-correo.nodemailer.js';
 import { GenerarCodigoRecuperacionCasoUso } from './aplicacion/casos-uso/generar-codigo-recuperacion.caso-uso.js';
 import { ListarClientesCasoUso } from './aplicacion/casos-uso/listar-clientes.caso-uso.js';
@@ -584,17 +585,23 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
       provide: ENVIADOR_CORREO,
       inject: [ConfigService],
       useFactory: (configuracion: Configuracion): EnviadorCorreo =>
-        configuracion.get('CORREO_ACTIVO', { infer: true })
-          ? new EnviadorCorreoNodemailer({
-              servidor: configuracion.get('SMTP_SERVIDOR', { infer: true }),
-              puerto: configuracion.get('SMTP_PUERTO', { infer: true }),
-              usuario: configuracion.get('SMTP_USUARIO', { infer: true }),
-              clave: configuracion.get('SMTP_CLAVE', { infer: true }),
-              remitente: configuracion.get('CORREO_REMITENTE', {
-                infer: true,
+        !configuracion.get('CORREO_ACTIVO', { infer: true })
+          ? new EnviadorCorreoApagado()
+          : configuracion.get('CORREO_MEDIO', { infer: true }) === 'gmail-api'
+            ? // D-151: Railway bloquea el SMTP; en producción se envía por la API de Gmail.
+              new EnviadorCorreoGmailApi({
+                clienteId: configuracion.get('GMAIL_CLIENTE_ID', { infer: true }),
+                clienteSecreto: configuracion.get('GMAIL_CLIENTE_SECRETO', { infer: true }),
+                tokenRenovacion: configuracion.get('GMAIL_TOKEN_RENOVACION', { infer: true }),
+                remitente: configuracion.get('CORREO_REMITENTE', { infer: true }),
+              })
+            : new EnviadorCorreoNodemailer({
+                servidor: configuracion.get('SMTP_SERVIDOR', { infer: true }),
+                puerto: configuracion.get('SMTP_PUERTO', { infer: true }),
+                usuario: configuracion.get('SMTP_USUARIO', { infer: true }),
+                clave: configuracion.get('SMTP_CLAVE', { infer: true }),
+                remitente: configuracion.get('CORREO_REMITENTE', { infer: true }),
               }),
-            })
-          : new EnviadorCorreoApagado(),
     },
     {
       provide: SolicitarVerificacionCorreoCasoUso,

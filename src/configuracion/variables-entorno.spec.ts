@@ -133,6 +133,100 @@ describe('Configuración: validación de variables de entorno al arrancar', () =
     ).toThrow('RUTA_ALMACENAMIENTO');
   });
 
+  describe('D-151: CORREO_MEDIO y GMAIL_*', () => {
+    const GMAIL = {
+      CORREO_ACTIVO: 'true',
+      CORREO_MEDIO: 'gmail-api',
+      CORREO_REMITENTE: 'CatálogoStock <cuenta.falsa@ejemplo.test>',
+      GMAIL_CLIENTE_ID: '000000000000-falso.apps.googleusercontent.com',
+      GMAIL_CLIENTE_SECRETO: 'secreto-de-cliente-falso',
+      GMAIL_TOKEN_RENOVACION: 'token-de-renovacion-falso',
+    };
+
+    it('por defecto es smtp', () => {
+      expect(validarVariablesEntorno({ ...VARIABLES_VALIDAS }).CORREO_MEDIO).toBe('smtp');
+    });
+
+    it('con gmail-api no exige las variables SMTP_* y acepta las GMAIL_*', () => {
+      const variables = validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...GMAIL });
+      expect(variables.CORREO_MEDIO).toBe('gmail-api');
+      expect(variables.GMAIL_CLIENTE_ID).toBe(GMAIL.GMAIL_CLIENTE_ID);
+    });
+
+    it('con smtp y el correo activo sigue exigiendo SMTP_SERVIDOR', () => {
+      expect(() =>
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...GMAIL, CORREO_MEDIO: 'smtp' }),
+      ).toThrow('SMTP_SERVIDOR');
+    });
+
+    it.each([
+      ['GMAIL_CLIENTE_ID', 'no-es-un-id'],
+      ['GMAIL_CLIENTE_SECRETO', ''],
+      ['GMAIL_TOKEN_RENOVACION', ''],
+      ['CORREO_MEDIO', 'sendgrid'],
+    ])('rechaza %s = "%s"', (nombre, valor) => {
+      expect(() =>
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...GMAIL, [nombre]: valor }),
+      ).toThrow(nombre);
+    });
+
+    it('el error no muestra el secreto ni el token', () => {
+      let mensaje = '';
+      try {
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...GMAIL, GMAIL_CLIENTE_ID: 'x' });
+      } catch (error) {
+        mensaje = String(error);
+      }
+      expect(mensaje).not.toContain('secreto-de-cliente-falso');
+      expect(mensaje).not.toContain('token-de-renovacion-falso');
+    });
+  });
+
+  describe('D-150: ALMACENAMIENTO y R2_*', () => {
+    const R2 = {
+      ALMACENAMIENTO: 'r2',
+      R2_CUENTA_ID: '0123456789abcdef0123456789abcdef',
+      R2_LLAVE_ID: 'llave-falsa',
+      R2_LLAVE_SECRETA: 'secreto-falso-de-r2',
+      R2_BUCKET: 'catalogostock-archivos',
+    };
+
+    it('por defecto es disco y no exige las variables R2_*', () => {
+      expect(validarVariablesEntorno({ ...VARIABLES_VALIDAS }).ALMACENAMIENTO).toBe(
+        'disco',
+      );
+    });
+
+    it('con r2 acepta la configuración completa', () => {
+      const variables = validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...R2 });
+      expect(variables.ALMACENAMIENTO).toBe('r2');
+      expect(variables.R2_BUCKET).toBe('catalogostock-archivos');
+    });
+
+    it('rechaza otro tipo de almacenamiento', () => {
+      expect(() =>
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ALMACENAMIENTO: 's3' }),
+      ).toThrow('ALMACENAMIENTO');
+    });
+
+    it.each([
+      ['R2_CUENTA_ID', 'no-es-un-id'],
+      ['R2_LLAVE_ID', ''],
+      ['R2_LLAVE_SECRETA', ''],
+      ['R2_BUCKET', 'Bucket_Con Espacios'],
+    ])('con r2 rechaza %s = "%s"', (nombre, valor) => {
+      expect(() =>
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...R2, [nombre]: valor }),
+      ).toThrow(nombre);
+    });
+
+    it('el error no muestra la llave secreta', () => {
+      expect(() =>
+        validarVariablesEntorno({ ...VARIABLES_VALIDAS, ...R2, R2_BUCKET: '' }),
+      ).not.toThrow('secreto-falso-de-r2');
+    });
+  });
+
   it.each([
     ['JWT_SECRETO', 'corto'],
     ['JWT_VIDA_ACCESO_SEGUNDOS', '30'],

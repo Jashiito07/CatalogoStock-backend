@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -156,6 +157,45 @@ export class VariablesEntorno {
   RUTA_ALMACENAMIENTO: string = RUTA_ALMACENAMIENTO_POR_DEFECTO;
 
   /**
+   * D-148, D-150: dónde se guardan las fotos, los catálogos y los comprobantes. `disco` (por
+   * defecto) usa RUTA_ALMACENAMIENTO; `r2` usa un bucket privado de Cloudflare R2 (producción,
+   * donde el disco del servidor se borra en cada despliegue).
+   */
+  @IsOptional()
+  @IsIn(['disco', 'r2'], { message: 'ALMACENAMIENTO debe ser disco o r2' })
+  ALMACENAMIENTO: 'disco' | 'r2' = 'disco';
+
+  /** ID de la cuenta de Cloudflare (no es secreto). Solo con ALMACENAMIENTO=r2. */
+  @ValidateIf(usaR2)
+  @IsString()
+  @Matches(/^[0-9a-f]{32}$/, {
+    message: 'R2_CUENTA_ID debe ser el ID de cuenta de Cloudflare',
+  })
+  R2_CUENTA_ID!: string;
+
+  /** ID de la llave de acceso de R2. Solo con ALMACENAMIENTO=r2. */
+  @ValidateIf(usaR2)
+  @IsString()
+  @IsNotEmpty({ message: 'R2_LLAVE_ID es obligatoria con ALMACENAMIENTO=r2' })
+  R2_LLAVE_ID!: string;
+
+  /** Llave secreta de R2. Secreto: solo en el entorno, nunca en Git ni en logs. */
+  @ValidateIf(usaR2)
+  @IsString()
+  @IsNotEmpty({
+    message: 'R2_LLAVE_SECRETA es obligatoria con ALMACENAMIENTO=r2',
+  })
+  R2_LLAVE_SECRETA!: string;
+
+  /** Nombre del bucket privado (por ejemplo `catalogostock-archivos`). */
+  @ValidateIf(usaR2)
+  @IsString()
+  @Matches(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, {
+    message: 'R2_BUCKET debe ser un nombre de bucket válido',
+  })
+  R2_BUCKET!: string;
+
+  /**
    * Dirección pública de la API (RF-USU-07): con ella se arman las URL de las
    * políticas (`GET /api/v1/politicas`). Sin barra final. En producción es
    * obligatoria y debe empezar con `https://`; en desarrollo vale
@@ -193,29 +233,57 @@ export class VariablesEntorno {
   @IsBoolean({ message: 'CORREO_ACTIVO debe ser true o false' })
   CORREO_ACTIVO!: boolean;
 
+  /**
+   * D-151: por dónde sale el correo. `smtp` (por defecto) usa SMTP_*; `gmail-api` usa la API de
+   * Gmail por HTTPS (Railway bloquea el SMTP) con las variables GMAIL_*.
+   */
+  @IsOptional()
+  @IsIn(['smtp', 'gmail-api'], { message: 'CORREO_MEDIO debe ser smtp o gmail-api' })
+  CORREO_MEDIO: 'smtp' | 'gmail-api' = 'smtp';
+
+  /** ID del cliente OAuth de Google Cloud para enviar con Gmail (no es secreto). */
+  @ValidateIf(usaGmailApi)
+  @IsString()
+  @Matches(/^[0-9A-Za-z-]+\.apps\.googleusercontent\.com$/, {
+    message: 'GMAIL_CLIENTE_ID debe ser un ID de cliente de Google',
+  })
+  GMAIL_CLIENTE_ID!: string;
+
+  /** Secreto del cliente OAuth. Secreto: solo en el entorno, nunca en Git ni en logs. */
+  @ValidateIf(usaGmailApi)
+  @IsString()
+  @IsNotEmpty({ message: 'GMAIL_CLIENTE_SECRETO es obligatoria con CORREO_MEDIO=gmail-api' })
+  GMAIL_CLIENTE_SECRETO!: string;
+
+  /** Token de renovación (`npm run obtener-token-gmail`). Secreto. */
+  @ValidateIf(usaGmailApi)
+  @IsString()
+  @IsNotEmpty({ message: 'GMAIL_TOKEN_RENOVACION es obligatoria con CORREO_MEDIO=gmail-api' })
+  GMAIL_TOKEN_RENOVACION!: string;
+
   /** Servidor SMTP (por ejemplo `smtp.gmail.com`). Solo con CORREO_ACTIVO=true. */
-  @ValidateIf(correoActivo)
+  @ValidateIf(usaSmtp)
   @IsString()
   @IsNotEmpty({
-    message: 'SMTP_SERVIDOR es obligatoria con CORREO_ACTIVO=true',
+    message: 'SMTP_SERVIDOR es obligatoria con CORREO_ACTIVO=true y CORREO_MEDIO=smtp',
   })
   SMTP_SERVIDOR!: string;
 
   /** Puerto SMTP: 465 usa TLS directo; otro puerto (587) usa STARTTLS. */
-  @ValidateIf(correoActivo)
+  @ValidateIf(usaSmtp)
   @Type(() => Number)
   @IsInt({ message: 'SMTP_PUERTO debe ser un número entero' })
   @Min(1)
   @Max(65535)
   SMTP_PUERTO!: number;
 
-  @ValidateIf(correoActivo)
+  @ValidateIf(usaSmtp)
   @IsString()
   @IsNotEmpty({ message: 'SMTP_USUARIO es obligatoria con CORREO_ACTIVO=true' })
   SMTP_USUARIO!: string;
 
   /** Contraseña de aplicación del correo. Secreto: solo en `.env`, nunca en Git ni en logs. */
-  @ValidateIf(correoActivo)
+  @ValidateIf(usaSmtp)
   @IsString()
   @IsNotEmpty({ message: 'SMTP_CLAVE es obligatoria con CORREO_ACTIVO=true' })
   SMTP_CLAVE!: string;
@@ -227,6 +295,21 @@ export class VariablesEntorno {
     message: 'CORREO_REMITENTE es obligatoria con CORREO_ACTIVO=true',
   })
   CORREO_REMITENTE!: string;
+}
+
+/** Las variables R2_* solo se exigen si los archivos van a Cloudflare R2. */
+function usaR2(variables: VariablesEntorno): boolean {
+  return variables.ALMACENAMIENTO === 'r2';
+}
+
+/** D-151: las variables SMTP_* solo se exigen con el envío activo por SMTP. */
+function usaSmtp(variables: VariablesEntorno): boolean {
+  return variables.CORREO_ACTIVO === true && variables.CORREO_MEDIO !== 'gmail-api';
+}
+
+/** D-151: las variables GMAIL_* solo se exigen con el envío activo por la API de Gmail. */
+function usaGmailApi(variables: VariablesEntorno): boolean {
+  return variables.CORREO_ACTIVO === true && variables.CORREO_MEDIO === 'gmail-api';
 }
 
 /** Las variables SMTP_* y CORREO_REMITENTE solo se exigen con el envío activo. */

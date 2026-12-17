@@ -10,6 +10,7 @@ import {
   UNIDAD_DE_TRABAJO,
   type UnidadDeTrabajo,
 } from '../../compartido/aplicacion/unidad-trabajo.puerto.js';
+import { almacenR2Desde } from '../../configuracion/almacenamiento.js';
 import { type VariablesEntorno } from '../../configuracion/variables-entorno.js';
 import { GeneradorIdUuid } from '../../compartido/infraestructura/generador-id-uuid.js';
 import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js';
@@ -53,6 +54,7 @@ import {
 } from './aplicacion/puertos/producto.repositorio.js';
 import { DirectorioMarcasModuloMarcas } from './infraestructura/marcas/directorio-marcas.modulo-marcas.js';
 import { AlmacenImagenesDisco } from './infraestructura/almacenamiento/almacen-imagenes.disco.js';
+import { AlmacenImagenesR2 } from './infraestructura/almacenamiento/almacen-imagenes.r2.js';
 import { ProcesadorImagenesCanvas } from './infraestructura/imagenes/procesador-imagenes.canvas.js';
 import { ImagenOrmEntity } from './infraestructura/persistencia/imagen.orm-entity.js';
 import { ImagenRepositorioTypeorm } from './infraestructura/persistencia/imagen.repositorio.typeorm.js';
@@ -81,10 +83,13 @@ import { ProductosController } from './presentacion/http/productos.controller.js
       // D-46: carpeta del servidor fuera de Git (RUTA_ALMACENAMIENTO).
       provide: ALMACEN_IMAGENES,
       inject: [ConfigService],
-      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) =>
-        new AlmacenImagenesDisco(
-          configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }),
-        ),
+      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) => {
+        // D-150: en producción, bucket privado de R2; si no, la carpeta del servidor.
+        const r2 = almacenR2Desde(configuracion);
+        return r2 === null
+          ? new AlmacenImagenesDisco(configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }))
+          : new AlmacenImagenesR2(r2);
+      },
     },
     // DEC-06: detalle y miniatura en JPEG, sin EXIF (como máximo 2 a la vez).
     {

@@ -14,6 +14,7 @@ import {
 import { GeneradorIdUuid } from '../../compartido/infraestructura/generador-id-uuid.js';
 import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js';
 import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-trabajo.typeorm.js';
+import { almacenR2Desde } from '../../configuracion/almacenamiento.js';
 import { type VariablesEntorno } from '../../configuracion/variables-entorno.js';
 import {
   AuditoriaModule,
@@ -61,6 +62,7 @@ import {
   type PlanificadorLecturas,
 } from './aplicacion/puertos/planificador-lecturas.puerto.js';
 import { AlmacenCatalogosDisco } from './infraestructura/almacenamiento/almacen-catalogos.disco.js';
+import { AlmacenCatalogosR2 } from './infraestructura/almacenamiento/almacen-catalogos.r2.js';
 import { DirectorioMarcasModuloMarcas } from './infraestructura/marcas/directorio-marcas.modulo-marcas.js';
 import { PlanificadorLecturasEnMemoria } from './infraestructura/lectura/planificador-lecturas.en-memoria.js';
 import { LectorPdfPdfjs } from './infraestructura/pdf/lector-pdf.pdfjs.js';
@@ -210,10 +212,13 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
       // D-65 / D-46: carpeta del servidor fuera de Git (RUTA_ALMACENAMIENTO).
       provide: ALMACEN_CATALOGOS,
       inject: [ConfigService],
-      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) =>
-        new AlmacenCatalogosDisco(
-          configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }),
-        ),
+      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) => {
+        // D-150: en producción, bucket privado de R2; si no, la carpeta del servidor.
+        const r2 = almacenR2Desde(configuracion);
+        return r2 === null
+          ? new AlmacenCatalogosDisco(configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }))
+          : new AlmacenCatalogosR2(r2);
+      },
     },
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },
