@@ -7,6 +7,7 @@ import { UNIDAD_DE_TRABAJO, type UnidadDeTrabajo } from '../../compartido/aplica
 import { GeneradorIdUuid } from '../../compartido/infraestructura/generador-id-uuid.js';
 import { RelojSistema } from '../../compartido/infraestructura/reloj-sistema.js';
 import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-trabajo.typeorm.js';
+import { almacenR2Desde } from '../../configuracion/almacenamiento.js';
 import type { VariablesEntorno } from '../../configuracion/variables-entorno.js';
 import { AuditoriaModule, SERVICIO_AUDITORIA, type ServicioAuditoria } from '../auditoria/index.js';
 import { PedidosModule, PedidosServicio } from '../pedidos/index.js';
@@ -24,6 +25,7 @@ import {
   type PedidosParaPagos,
 } from './aplicacion/puertos/pagos.puertos.js';
 import { AlmacenComprobantesDisco } from './infraestructura/almacenamiento/almacen-comprobantes.disco.js';
+import { AlmacenComprobantesR2 } from './infraestructura/almacenamiento/almacen-comprobantes.r2.js';
 import { CuentaBancariaOrmEntity, PagoOrmEntity } from './infraestructura/persistencia/pagos.orm-entity.js';
 import {
   CuentasBancariasRepositorioTypeorm,
@@ -48,8 +50,13 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
       // PA-13 / RNF-04: carpeta privada del servidor, fuera de Git (RUTA_ALMACENAMIENTO).
       provide: ALMACEN_COMPROBANTES,
       inject: [ConfigService],
-      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) =>
-        new AlmacenComprobantesDisco(configuracion.get('RUTA_ALMACENAMIENTO', { infer: true })),
+      useFactory: (configuracion: ConfigService<VariablesEntorno, true>) => {
+        // D-150: en producción, bucket privado de R2; si no, la carpeta del servidor.
+        const r2 = almacenR2Desde(configuracion);
+        return r2 === null
+          ? new AlmacenComprobantesDisco(configuracion.get('RUTA_ALMACENAMIENTO', { infer: true }))
+          : new AlmacenComprobantesR2(r2);
+      },
     },
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },

@@ -10,11 +10,11 @@ import {
   CARPETA_CATALOGOS,
   esNombreArchivoCatalogo,
 } from '../../dominio/catalogo.js';
-
-/** D-119: subcarpeta de las páginas dentro de `catalogos/`. */
-const CARPETA_PAGINAS = 'paginas';
-const FORMATO_CARPETA_PAGINAS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const FORMATO_NOMBRE_PAGINA = /^[1-9]\d{0,3}(-m)?\.webp$/;
+import {
+  CARPETA_PAGINAS,
+  FORMATO_CARPETA_PAGINAS,
+  FORMATO_NOMBRE_PAGINA,
+} from './nombres-paginas.js';
 
 function esErrorDeSistema(error: unknown, codigo: string): boolean {
   return (
