@@ -8,9 +8,10 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.pruebas.example
 
 # Comprobantes y archivos privados (RNF-04, PA-13)
-almacenamiento/
+/almacenamiento/
 
 # Logs
 logs/

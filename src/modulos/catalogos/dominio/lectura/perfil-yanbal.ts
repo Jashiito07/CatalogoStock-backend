@@ -1,0 +1,1635 @@
+import {
+  advertenciasDe,
+  type BorradorExtraido,
+} from './borrador-extraido.js';
+import {
+  LONGITUD_MAXIMA_NOMBRE_CONFIABLE,
+  PREFIJO_NOMBRE_NO_LEIDO,
+} from './advertencias.js';
+import {
+  LONGITUD_MAXIMA_DESCRIPCION_LECTOR as LONGITUD_MAXIMA_DESCRIPCION,
+  nombreDeBorrador,
+  partirNombreLargo,
+} from './nombre-borrador.js';
+import { normalizarPrecio } from './precio-catalogo.js';
+import { type BloqueTexto, type PaginaTexto, zonaDeLineas } from './texto-pagina.js';
+
+/**
+ * Lector del catálogo (RF-PRO-01, D-49): convierte el texto con posición de
+ * cada página en **borradores** de producto. TypeScript puro, sin pdfjs.
+ *
+ * Es aproximado y conservador (RN-13, RN-14): ante la duda deja el campo
+ * vacío y añade una advertencia; nunca inventa un precio ni un código.
+ *
+ * Reglas (contrato de importación, «Extracción»):
+ * - Un producto se reconoce por una línea con `CÓD.` seguido de dígitos. Los
+ *   productos sin código se reconocen solo por un precio de oferta suelto con
+ *   un nombre pegado encima (advertencia `SIN_CODIGO`).
+ * - El precio es el `US$` más cercano en la misma columna, hacia arriba, sin
+ *   cruzar otro código ni una referencia «Pág.». Si hay `P. Normal US$` se
+ *   guarda como precio normal y el vigente es el otro.
+ * - El nombre es el texto pegado al precio (por encima) o, si no hay, el que
+ *   queda entre el precio y el código; no son nombre los precios, porcentajes,
+ *   «OFERTA», «GRATIS», etiquetas ni números de página.
+ */
+
+/** Hasta dónde (en puntos) se busca el precio por encima del código. */
+const DISTANCIA_MAXIMA_PRECIO = 120;
+/** Un salto entre líneas mayor que este múltiplo de la letra corta una pila de texto. */
+const FACTOR_SALTO = 1.8;
+/** Idem, para el primer salto: del bloque de precio a la primera línea del nombre. */
+const FACTOR_SALTO_INICIAL = 3;
+/** Cuántas líneas de ruido (precio, oferta, etc.) se atraviesan antes del nombre. */
+const RUIDO_MAXIMO_ANTES_NOMBRE = 8;
+
+const PATRON_CODIGO = /C[ÓO]D\.?\s*[:.]?\s*(\d{1,12})(?!\d)/i;
+const PATRON_CODIGOS_TODOS = /C[ÓO]D\.?\s*[:.]?\s*\d{1,12}(?!\d)/gi;
+const PATRON_PRECIO =
+  /(P\.?\s*Normal\s*)?US\$\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{1,5}(?:[.,]\d{1,2})?)/gi;
+const PATRON_PAGINA = /^P[áa]gs?\.?\s*\d/i;
+const PATRON_SOLO_NUMEROS = /^[\d\s.,/+-]*$/;
+const PATRON_ETIQUETA_FICHA = /^[A-Z]?\d{1,2}[A-Z]?$/;
+const PATRON_PORCENTAJE = /^\d{1,3}\s*%/;
+const PATRON_ESPECIFICACION =
+  /^(Cont\.|Largo\b|Ancho\b|Alto\b|Medidas?\b|Di[áa]metro\b|Dimensiones\b|Con pasador|Tama[ñn]o\b|Peso\b)/i;
+/** «Hidratante Cont. 30 g»: el contenido pegado al nombre en la misma línea pasa a la descripción. */
+const CONTENIDO_EN_LINEA = /\s+(?=Cont\.\s*\d)/i;
+
+/** Etiquetas sueltas del catálogo que acompañan al producto pero no son su nombre. */
+const ETIQUETAS =
+  /^(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N LIMITADA|COMPRA ESPECIAL|A TAN SOLO|DESDE|DESTACADOS?|OFERTA TOP|OFERTA|TOP)$/i;
+const ETIQUETA_AL_INICIO =
+  /^(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N LIMITADA|COMPRA ESPECIAL|A TAN SOLO)\s+/i;
+
+interface PrecioEnLinea {
+  valor: string;
+  normal: boolean;
+  /** Posición horizontal estimada del precio dentro de la línea. */
+  x: number;
+}
+
+interface Linea extends BloqueTexto {
+  /** Código reconocido (una sola mención de «CÓD.» en la línea). */
+  codigo: string | null;
+  /** La línea menciona algún «CÓD.» (aunque no se reconozca): corta toda búsqueda. */
+  conCodigo: boolean;
+  precios: PrecioEnLinea[];
+}
+
+interface Precio {
+  vigente: string;
+  normal: string | null;
+  /** La línea de precio más alta usada (para buscar el nombre por encima). */
+  tope: Linea;
+  lineas: Linea[];
+}
+
+interface Pila {
+  /** Líneas de arriba hacia abajo. */
+  lineas: Linea[];
+}
+
+function extraerPrecios(bloque: BloqueTexto): PrecioEnLinea[] {
+  const precios: PrecioEnLinea[] = [];
+  const longitud = Math.max(1, bloque.texto.length);
+  for (const coincidencia of bloque.texto.matchAll(PATRON_PRECIO)) {
+    const valor = normalizarPrecio(coincidencia[2]);
+    if (valor !== null) {
+      precios.push({
+        valor,
+        normal: coincidencia[1] !== undefined,
+        x: bloque.x0 + (coincidencia.index / longitud) * (bloque.x1 - bloque.x0),
+      });
+    }
+  }
+  return precios;
+}
+
+function analizar(bloque: BloqueTexto): Linea {
+  const coincidencia = PATRON_CODIGO.exec(bloque.texto);
+  // Una línea con varios «CÓD.» (listas de tonos en una fila) no permite saber
+  // a qué nombre pertenece cada uno: no se reconoce ninguno (el Vendedor los agrega a mano).
+  const varios = (bloque.texto.match(PATRON_CODIGOS_TODOS) ?? []).length > 1;
+  return {
+    ...bloque,
+    codigo: coincidencia === null || varios ? null : coincidencia[1],
+    conCodigo: coincidencia !== null,
+    precios: extraerPrecios(bloque),
+  };
+}
+
+function esLineaDePagina(linea: Linea): boolean {
+  return PATRON_PAGINA.test(linea.texto);
+}
+
+/** Texto que nunca es el nombre de un producto: precios, ofertas, porcentajes, etiquetas, números. */
+function esRuido(linea: Linea): boolean {
+  const texto = linea.texto.trim();
+  return (
+    linea.precios.length > 0 ||
+    /US\$/i.test(texto) ||
+    /^OFERTA\b/i.test(texto) ||
+    /\bdscto\b/i.test(texto) ||
+    PATRON_PORCENTAJE.test(texto) ||
+    /GRATIS/i.test(texto) ||
+    /^c\/u\.?$/i.test(texto) ||
+    /^[+*]+$/.test(texto) ||
+    // Encabezados de promoción: «2 X 1», «SET», «SET AL».
+    /^\d\s*x\s*\d$/i.test(texto) ||
+    /^SET(\s+AL)?$/i.test(texto) ||
+    PATRON_SOLO_NUMEROS.test(texto) ||
+    PATRON_ETIQUETA_FICHA.test(texto) ||
+    [...texto].length < 2
+  );
+}
+
+/** Etiquetas como «EDICIÓN LIMITADA»: cortan la pila y no forman parte del nombre. */
+function esEtiqueta(linea: Linea): boolean {
+  return ETIQUETAS.test(linea.texto.trim());
+}
+
+/** Dos líneas están en la misma columna si se superponen y empiezan cerca. */
+function mismaColumna(a: Linea, b: Linea): boolean {
+  const superposicion = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  const menorAncho = Math.max(1, Math.min(a.x1 - a.x0, b.x1 - b.x0));
+  return superposicion >= 0.4 * menorAncho && Math.abs(a.x0 - b.x0) <= 40;
+}
+
+function saltoMaximo(a: Linea, b: Linea, factor: number): number {
+  return factor * Math.max(a.altura, b.altura) + 1;
+}
+
+/** La línea más cercana por encima de `desde` (misma columna que `columna`). */
+function siguienteArriba(
+  lineas: readonly Linea[],
+  desde: Linea,
+  columna: Linea,
+): Linea | null {
+  let mejor: Linea | null = null;
+  for (const linea of lineas) {
+    if (linea === desde || linea.y1 >= desde.y1 - 0.5) {
+      continue;
+    }
+    if (!mismaColumna(linea, columna)) {
+      continue;
+    }
+    if (mejor === null || linea.y1 > mejor.y1) {
+      mejor = linea;
+    }
+  }
+  return mejor;
+}
+
+/** La línea más cercana por debajo de `desde` (misma columna que `columna`). */
+function siguienteAbajo(
+  lineas: readonly Linea[],
+  desde: Linea,
+  columna: Linea,
+): Linea | null {
+  let mejor: Linea | null = null;
+  for (const linea of lineas) {
+    if (linea === desde || linea.y1 <= desde.y1 + 0.5) {
+      continue;
+    }
+    if (!mismaColumna(linea, columna)) {
+      continue;
+    }
+    if (mejor === null || linea.y1 < mejor.y1) {
+      mejor = linea;
+    }
+  }
+  return mejor;
+}
+
+/**
+ * Precio de un código: el de su misma línea o el `US$` más cercano por encima
+ * (misma columna). Se detiene en otro código, en una referencia «Pág.» o a
+ * más de `DISTANCIA_MAXIMA_PRECIO` puntos.
+ */
+function buscarPrecio(
+  codigo: Linea,
+  lineas: readonly Linea[],
+  reclamadas: ReadonlySet<Linea>,
+): Precio | null {
+  const estado: {
+    vigente: string | null;
+    normal: string | null;
+    tope: Linea | null;
+  } = { vigente: null, normal: null, tope: null };
+  const usadas: Linea[] = [];
+
+  // Si una línea trae varios precios del mismo tipo (columnas pegadas), se
+  // toma el que está más cerca del borde izquierdo del código.
+  const masCercano = (linea: Linea, normal: boolean): PrecioEnLinea | null => {
+    const candidatos = linea.precios.filter((p) => p.normal === normal);
+    return (
+      candidatos.toSorted(
+        (a, b) => Math.abs(a.x - codigo.x0) - Math.abs(b.x - codigo.x0),
+      )[0] ?? null
+    );
+  };
+
+  const tomar = (linea: Linea): void => {
+    let uso = false;
+    if (estado.normal === null) {
+      const normal = masCercano(linea, true);
+      if (normal !== null) {
+        estado.normal = normal.valor;
+        uso = true;
+      }
+    }
+    if (estado.vigente === null) {
+      const vigente = masCercano(linea, false);
+      if (vigente !== null) {
+        estado.vigente = vigente.valor;
+        uso = true;
+      }
+    }
+    if (uso) {
+      usadas.push(linea);
+      if (estado.tope === null || linea.y1 < estado.tope.y1) {
+        estado.tope = linea;
+      }
+    }
+  };
+
+  tomar(codigo);
+  let actual = codigo;
+  let extra = 0;
+  for (
+    let paso = 0;
+    paso < 40 && (estado.vigente === null || estado.normal === null);
+    paso++
+  ) {
+    const siguiente = siguienteArriba(lineas, actual, codigo);
+    if (siguiente === null) {
+      break;
+    }
+    if (codigo.y1 - siguiente.y1 > DISTANCIA_MAXIMA_PRECIO) {
+      break;
+    }
+    if (siguiente.conCodigo || esLineaDePagina(siguiente)) {
+      break;
+    }
+    if (estado.vigente !== null) {
+      // Ya hay precio vigente: solo se busca el normal, pegado al bloque de precio.
+      extra++;
+      if (
+        extra > 3 ||
+        (estado.tope !== null && estado.tope.y1 - siguiente.y1 > 30)
+      ) {
+        break;
+      }
+    }
+    if (!reclamadas.has(siguiente)) {
+      tomar(siguiente);
+    }
+    actual = siguiente;
+  }
+  if (estado.vigente === null || estado.tope === null) {
+    return null;
+  }
+  return {
+    vigente: estado.vigente,
+    normal: estado.normal,
+    tope: estado.tope,
+    lineas: usadas,
+  };
+}
+
+/**
+ * Pila de líneas de nombre justo por encima de `desde`: salta primero el
+ * ruido pegado (precio, «OFERTA», etc.) y luego junta las líneas de texto
+ * seguidas y del mismo tamaño. Se corta en códigos, referencias «Pág.»,
+ * etiquetas, ruido y saltos grandes.
+ */
+function pilaDeNombre(
+  desde: Linea,
+  columna: Linea,
+  lineas: readonly Linea[],
+): Pila {
+  const pila: Linea[] = [];
+  let actual = desde;
+  let ruidoSaltado = 0;
+  for (let paso = 0; paso < 40; paso++) {
+    const siguiente = siguienteArriba(lineas, actual, columna);
+    if (siguiente === null) {
+      break;
+    }
+    // Entre el bloque de precio y la primera línea del nombre se admite un
+    // espacio mayor que entre las líneas de un mismo texto.
+    const factor = pila.length === 0 ? FACTOR_SALTO_INICIAL : FACTOR_SALTO;
+    if (
+      actual.y1 - siguiente.y1 >
+      saltoMaximo(actual, siguiente, factor)
+    ) {
+      break;
+    }
+    if (siguiente.conCodigo || esLineaDePagina(siguiente)) {
+      break;
+    }
+    if (esRuido(siguiente)) {
+      if (pila.length > 0) {
+        break;
+      }
+      ruidoSaltado++;
+      if (ruidoSaltado > RUIDO_MAXIMO_ANTES_NOMBRE) {
+        break;
+      }
+      actual = siguiente;
+      continue;
+    }
+    if (esEtiqueta(siguiente)) {
+      break;
+    }
+    if (pila.length > 0) {
+      const razon = siguiente.altura / Math.max(1, pila[0].altura);
+      if (razon < 0.7 || razon > 1.4) {
+        break;
+      }
+    }
+    pila.unshift(siguiente);
+    actual = siguiente;
+  }
+  return { lineas: pila };
+}
+
+interface NombreYDescripcion {
+  nombre: string;
+  descripcion: string | null;
+  /** El lector tuvo que cortar un texto largo para obtener el nombre. */
+  recortado: boolean;
+}
+
+function limpiarNombre(texto: string): string {
+  return texto
+    .replace(ETIQUETA_AL_INICIO, '')
+    .replace(/^\d{1,2}\s*[.)]\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Las líneas de la pila pasan a nombre hasta la primera especificación («Cont. 50 ml»); el resto, a la descripción. */
+function aNombreYDescripcion(pila: Pila): NombreYDescripcion {
+  const indiceEspecificacion = pila.lineas.findIndex((linea) =>
+    PATRON_ESPECIFICACION.test(linea.texto.trim()),
+  );
+  const lineasNombre =
+    indiceEspecificacion < 0
+      ? pila.lineas
+      : pila.lineas.slice(0, indiceEspecificacion);
+  const lineasDescripcion =
+    indiceEspecificacion < 0 ? [] : pila.lineas.slice(indiceEspecificacion);
+  const [textoNombreBruto, ...contenidoEnLinea] = lineasNombre
+    .map((l) => l.texto)
+    .join(' ')
+    .split(CONTENIDO_EN_LINEA);
+  const { nombre, resto, recortado } = partirNombreLargo(
+    limpiarNombre(textoNombreBruto),
+  );
+  const descripcion = [
+    resto,
+    ...contenidoEnLinea,
+    ...lineasDescripcion.map((l) => l.texto),
+  ]
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return {
+    nombre,
+    recortado,
+    descripcion:
+      descripcion === ''
+        ? null
+        : [...descripcion].slice(0, LONGITUD_MAXIMA_DESCRIPCION).join(''),
+  };
+}
+
+/**
+ * Texto de la línea que va antes de «CÓD.», sin precios ni «OFERTA»; vacío si
+ * no queda un texto con letras o es una variante («TALLA 6»), que no es un nombre.
+ */
+function textoAntesDelCodigo(linea: Linea): string {
+  const indice = linea.texto.search(PATRON_CODIGO);
+  if (indice <= 0) {
+    return '';
+  }
+  const previo = linea.texto
+    .slice(0, indice)
+    .replace(PATRON_PRECIO, ' ')
+    .replace(/\bP\.?\s*Normal\b/gi, ' ')
+    .replace(/\bOFERTA( TOP)?\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/^(TALLA|TONO)\b/i.test(previo) || !/\p{L}{2}/u.test(previo)) {
+    return '';
+  }
+  return previo;
+}
+
+interface Candidato {
+  ancla: Linea;
+  codigo: string | null;
+  precio: Precio | null;
+  pila: Pila;
+  /** El precio no es del propio código: viene del bloque de precio de la ficha (`PRECIO_HEREDADO`). */
+  heredado?: boolean;
+  /** Título real de la ficha de la que se heredó el precio, para componer el nombre de la variante. */
+  tituloFicha?: string | null;
+  /** D-104: el precio es el de una oferta «c/u» compartida por varios códigos de la página. */
+  compartido?: boolean;
+  /** El precio es de una oferta «2 X 1»: se cobra por unidad y se combina con la oferta (D-109). */
+  dosPorUno?: boolean;
+  /** D-111: el código es una parte de un SET de combinación (se pide junto con la otra parte). */
+  combinacion?: { grupo: string; parte: 1 | 2; nombreParte: string };
+  /** Nombre ya armado (set, D-103, o elemento numerado de su propia línea): no se recompone. */
+  nombreFijo?: string;
+}
+
+/** Texto de un artículo promocional (bolsa, caja, regalo): su precio no es el de una ficha de variantes. */
+const PATRON_PROMOCIONAL =
+  /material promocional|bolsa de regalo|caja (?:especial|de regalo)|por la compra|compra especial|\bgratis\b|obsequio/i;
+/** «2 X 1»: el precio es el de cada unidad de la oferta; se combina con cualquier código de ella (D-109). */
+const PATRON_DOS_POR_UNO = /^\d\s*x\s*\d$/i;
+/** Cuánto por encima y por debajo de su bloque de precio se mira si la ficha es promocional. */
+const VENTANA_PROMOCIONAL_ARRIBA = 40;
+const VENTANA_PROMOCIONAL_ABAJO = 90;
+/** Hasta dónde, por debajo del precio, se busca el «+» que marca un set. */
+const VENTANA_SET = 200;
+/** Hasta dónde, por debajo del precio, se busca el «P. Normal» del bloque. */
+const DISTANCIA_PRECIO_NORMAL = 40;
+/** Una variante («Tono 1», «Burgundy») es corta: hasta 3 palabras y 40 caracteres. */
+const PALABRAS_MAXIMAS_VARIANTE = 3;
+const LONGITUD_MAXIMA_VARIANTE = 40;
+/** Las palabras de enlace no cuentan para el largo de una variante («Rosa de mis Sueños»). */
+const PALABRAS_DE_ENLACE = /^(de|del|la|las|los|el|mi|mis|tu|y|e)$/i;
+/** Un título de ficha más largo describe varios productos a la vez: no se antepone a la variante. */
+const LONGITUD_MAXIMA_TITULO = 50;
+const SEPARADOR_FICHA = ' – ';
+
+/** Hasta dónde, por encima del código, se buscan las partes de un set y su precio (D-103). */
+const VENTANA_SET_ARRIBA = 320;
+/** «US$ 48.10 c/u»: el precio vale para cada uno de los productos de la oferta (D-104). */
+const PATRON_CADA_UNO = /\bc\/u\b/i;
+
+/** «Con neroli, sándalo y musk.», «Aroma frutal»: la línea describe, no es parte del nombre. */
+function esDescripcion(linea: Linea | undefined): boolean {
+  return (
+    linea !== undefined &&
+    /^(Con|Para|Sin|De|Aroma|Ideal|Hasta)\b|^\p{Ll}/u.test(linea.texto.trim())
+  );
+}
+
+/** Una línea es el inicio de otro elemento numerado («2. Base Líquida»). */
+function esElementoNumerado(linea: Linea): boolean {
+  return /^\d{1,2}\s*[.)]\s+\S/.test(linea.texto.trim());
+}
+
+/**
+ * Título real de la ficha: el texto pegado por debajo de su bloque de precio
+ * («Jabones Perfumados en Barra»). Se detiene en el primer dato técnico
+ * («Cont. 90 g»), en un código, en otro elemento numerado y en un salto
+ * grande. Devuelve `null` si no hay un título limpio (no se inventa texto).
+ */
+function tituloDeFicha(
+  bloque: Linea,
+  ultimaLineaDelBloque: Linea,
+  lineas: readonly Linea[],
+): string | null {
+  const pila: Linea[] = [];
+  let actual = ultimaLineaDelBloque;
+  let ruido = 0;
+  for (let paso = 0; paso < 12; paso++) {
+    const siguiente = siguienteAbajo(lineas, actual, bloque);
+    if (siguiente === null) {
+      break;
+    }
+    const factor = pila.length === 0 ? FACTOR_SALTO_INICIAL : FACTOR_SALTO;
+    if (siguiente.y1 - actual.y1 > saltoMaximo(actual, siguiente, factor)) {
+      break;
+    }
+    if (
+      siguiente.conCodigo ||
+      esLineaDePagina(siguiente) ||
+      esEtiqueta(siguiente) ||
+      PATRON_ESPECIFICACION.test(siguiente.texto.trim()) ||
+      (pila.length > 0 && esElementoNumerado(siguiente))
+    ) {
+      break;
+    }
+    if (esRuido(siguiente)) {
+      if (pila.length > 0 || ++ruido > 4) {
+        break;
+      }
+      actual = siguiente;
+      continue;
+    }
+    if (pila.length > 0) {
+      const razon = siguiente.altura / Math.max(1, pila[0].altura);
+      if (razon < 0.7 || razon > 1.4) {
+        break;
+      }
+    }
+    pila.push(siguiente);
+    actual = siguiente;
+  }
+  if (pila.length === 0) {
+    return null;
+  }
+  const { nombre, recortado } = aNombreYDescripcion({ lineas: pila });
+  return recortado || !/\p{L}{3}/u.test(nombre) ? null : nombre;
+}
+
+/** Título pegado por **encima** del bloque de precio (el precio va debajo del nombre). */
+function tituloSobreElPrecio(
+  bloque: Linea,
+  lineas: readonly Linea[],
+): string | null {
+  const { lineas: pila } = pilaDeNombre(bloque, bloque, lineas);
+  if (pila.length === 0) {
+    return null;
+  }
+  const { nombre, recortado } = aNombreYDescripcion({ lineas: pila });
+  return recortado || !/\p{L}{3}/u.test(nombre) ? null : nombre;
+}
+
+/**
+ * Herencia del precio de la ficha (D-xx, `PRECIO_HEREDADO`). En muchas páginas
+ * el precio está en el encabezado de la ficha («OFERTA US$ 5.50 c/u») y las
+ * variantes (tonos, aromas) llevan solo su «CÓD.» más abajo. Se hereda SOLO si:
+ * - los códigos sin precio propio existen en la página;
+ * - la página tiene exactamente **un** precio vigente sin dueño (ni de un
+ *   código ni de un producto sin código): con varios candidatos no se sabe
+ *   cuál es;
+ * - ese bloque no es de un artículo promocional (bolsa, caja, «material promocional»);
+ * - el código queda por debajo del bloque.
+ * El resto sigue en `SIN_PRECIO` (RN-13, RN-14).
+ */
+function heredarPrecioDeFicha(
+  candidatos: readonly Candidato[],
+  lineas: readonly Linea[],
+  reclamadas: ReadonlySet<Linea>,
+): Candidato[] {
+  const sinPrecio = candidatos.filter(
+    (c) => c.codigo !== null && c.precio === null,
+  );
+  if (sinPrecio.length === 0) {
+    return [...candidatos];
+  }
+  const anclasDeProducto = new Set(candidatos.map((c) => c.ancla));
+  const hayVecina = (bloque: Linea, patron: RegExp): boolean =>
+    lineas.some(
+      (linea) =>
+        !linea.conCodigo &&
+        mismaColumna(linea, bloque) &&
+        linea.y1 >= bloque.y1 - VENTANA_PROMOCIONAL_ARRIBA &&
+        linea.y1 <= bloque.y1 + VENTANA_PROMOCIONAL_ABAJO &&
+        patron.test(linea.texto.trim()),
+    );
+  // Un artículo promocional con código propio (bolsa, caja) no comparte su precio
+  // con las variantes ni cuenta como «otro» precio de la página.
+  const esArticuloPromocional = (bloque: Linea): boolean =>
+    reclamadas.has(bloque) && hayVecina(bloque, PATRON_PROMOCIONAL);
+  // Todo precio vigente de la página, de cualquier dueño: si hay más de un bloque
+  // no se sabe a cuál pertenece cada variante. Los precios que van en la misma
+  // línea que un «CÓD.» son de ese código y no compiten.
+  // Un precio que ya es el propio de otro producto (su código lo tomó y no es «c/u»)
+  // no compite (D-104): p. ej., la esponja con su precio junto a la oferta de las bases.
+  const esPrecioPropio = (linea: Linea): boolean =>
+    reclamadas.has(linea) && !esCadaUno(linea, lineas);
+  const bloques = lineas.filter(
+    (linea) =>
+      !linea.conCodigo &&
+      linea.precios.some((p) => !p.normal) &&
+      !esArticuloPromocional(linea) &&
+      !esPrecioPropio(linea) &&
+      !esCombinacion(linea, lineas),
+  );
+  // D-104: «US$ 48.10 c/u» vale para todos los códigos de la oferta, aunque el primero
+  // de la lista ya lo haya tomado como suyo.
+  const cadaUno = (linea: Linea): boolean => esCadaUno(linea, lineas);
+  const reclamadoPorUnCodigoDe = (bloque: Linea): boolean =>
+    candidatos.some((c) => c.codigo !== null && c.precio?.lineas.includes(bloque) === true);
+  const totalPreciosDe = (lista: readonly Linea[]): number =>
+    lista.reduce((suma, linea) => suma + linea.precios.filter((p) => !p.normal).length, 0);
+  // Página con un único precio impreso que un código tomó como suyo (p. 72: «US$ 10.80»
+  // sobre la cuadrícula de tonos): es la oferta de toda la página (D-104, regla del autor).
+  const preciosDeLaPagina = lineas.filter(
+    (linea) =>
+      !linea.conCodigo && linea.precios.some((p) => !p.normal) && !esArticuloPromocional(linea),
+  );
+  const unicoDeLaPagina =
+    bloques.length === 0 &&
+    preciosDeLaPagina.length === 1 &&
+    preciosDeLaPagina[0].precios.filter((p) => !p.normal).length === 1 &&
+    !esCombinacion(preciosDeLaPagina[0], lineas) &&
+    candidatos.some(
+      (c) => c.codigo !== null && c.precio?.lineas.includes(preciosDeLaPagina[0]) === true,
+    );
+  if (unicoDeLaPagina) {
+    bloques.push(preciosDeLaPagina[0]);
+  }
+  if (
+    bloques.length !== 1 ||
+    totalPreciosDe(bloques) !== 1 ||
+    anclasDeProducto.has(bloques[0]) ||
+    (reclamadas.has(bloques[0]) &&
+      !unicoDeLaPagina &&
+      !(cadaUno(bloques[0]) && reclamadoPorUnCodigoDe(bloques[0])))
+  ) {
+    return compartirPorColumna(candidatos, lineas, bloques.filter(cadaUno));
+  }
+  const bloque = bloques[0];
+  const compartido = reclamadas.has(bloque);
+  const vigente = bloque.precios.find((p) => !p.normal);
+  // Un bloque promocional: el precio no es el de cada variante.
+  if (vigente === undefined || hayVecina(bloque, PATRON_PROMOCIONAL)) {
+    return [...candidatos];
+  }
+  // D-109: «2 X 1» es el precio de cada unidad; los códigos de la oferta se combinan.
+  const dosPorUno = hayVecina(bloque, PATRON_DOS_POR_UNO);
+
+  // «P. Normal»: en la misma línea o en la que sigue, pegada al precio.
+  const normalEnLinea = bloque.precios.find((p) => p.normal);
+  const lineaNormal = normalEnLinea
+    ? bloque
+    : lineas
+        .filter(
+          (linea) =>
+            (compartido || !reclamadas.has(linea)) &&
+            linea.precios.some((p) => p.normal) &&
+            mismaColumna(linea, bloque) &&
+            linea.y1 > bloque.y1 &&
+            linea.y1 - bloque.y1 <= DISTANCIA_PRECIO_NORMAL,
+        )
+        .toSorted((a, b) => a.y1 - b.y1)[0];
+  const normal =
+    normalEnLinea?.valor ??
+    lineaNormal?.precios.find((p) => p.normal)?.valor ??
+    null;
+  const ultimaLineaDelBloque =
+    lineaNormal !== undefined && lineaNormal.y1 > bloque.y1 ? lineaNormal : bloque;
+  // Un set («Ccori Parfum + Loción + Desodorante») no tiene un título de variante.
+  const esSet = lineas.some(
+    (linea) =>
+      linea.texto.trim() === '+' &&
+      mismaColumna(linea, bloque) &&
+      linea.y1 > bloque.y1 &&
+      linea.y1 <= bloque.y1 + VENTANA_SET,
+  );
+  const titulo = esSet
+    ? null
+    : (tituloDeFicha(bloque, ultimaLineaDelBloque, lineas) ??
+      tituloSobreElPrecio(bloque, lineas));
+
+  return candidatos.map((candidato) => {
+    if (compartido && candidato.precio?.lineas.includes(bloque) === true) {
+      // El código que tomó el precio «c/u» también lo comparte (D-104).
+      // En un «2 X 1» también lleva el título de la ficha, como el resto de tonos (D-109).
+      return dosPorUno
+        ? { ...candidato, compartido: true, dosPorUno, heredado: true, tituloFicha: titulo }
+        : { ...candidato, compartido: true };
+    }
+    // Un código por encima del precio solo lo toma si la oferta dice «c/u» (D-104).
+    if (
+      candidato.codigo === null ||
+      candidato.precio !== null ||
+      (candidato.ancla.y1 <= bloque.y1 && !cadaUno(bloque))
+    ) {
+      return candidato;
+    }
+    return {
+      ...candidato,
+      heredado: true,
+      compartido,
+      dosPorUno,
+      tituloFicha: titulo,
+      precio: {
+        vigente: vigente.valor,
+        normal,
+        tope: bloque,
+        lineas: [bloque],
+      },
+    };
+  });
+}
+
+/** Hasta dónde, por encima del código, se busca la oferta «c/u» de su columna. */
+const DISTANCIA_MAXIMA_CADA_UNO = 400;
+
+/** Margen vertical de la fila de una lista de códigos al buscar su oferta al lado (D-104). */
+const FILA_ARRIBA = 30;
+const FILA_ABAJO = 60;
+
+/**
+ * Lista de códigos con su oferta «c/u» al lado (D-104; p. ej., los roll-on «1. Clinical
+ * CÓD. 516 · 2. Sensitive CÓD. 613» con «US$ 4.00 c/u» a la izquierda, un poco más abajo).
+ * La lista son los códigos sin precio seguidos en la misma columna; su fila va de la primera
+ * a la última línea, con un margen. Se toma la oferta de esa fila más cercana en horizontal.
+ */
+function ofertaAlLado(
+  candidato: Candidato,
+  candidatos: readonly Candidato[],
+  ofertas: readonly Linea[],
+): Linea | undefined {
+  const lista = candidatos
+    .filter(
+      (c) =>
+        c.codigo !== null &&
+        c.precio === null &&
+        Math.abs(c.ancla.x0 - candidato.ancla.x0) <= 12,
+    )
+    .toSorted((a, b) => a.ancla.y1 - b.ancla.y1);
+  // Solo los códigos pegados (sin un salto grande) al candidato forman su lista.
+  const indice = lista.indexOf(candidato);
+  let inicio = indice;
+  let fin = indice;
+  while (inicio > 0 && lista[inicio].ancla.y1 - lista[inicio - 1].ancla.y1 <= 35) {
+    inicio--;
+  }
+  while (fin < lista.length - 1 && lista[fin + 1].ancla.y1 - lista[fin].ancla.y1 <= 35) {
+    fin++;
+  }
+  const arriba = lista[inicio].ancla.y1 - FILA_ARRIBA;
+  const abajo = lista[fin].ancla.y1 + FILA_ABAJO;
+  const separacion = (o: Linea): number =>
+    Math.max(0, o.x0 - candidato.ancla.x1, candidato.ancla.x0 - o.x1);
+  return ofertas
+    .filter((o) => o.y1 >= arriba && o.y1 <= abajo)
+    .toSorted((a, b) => separacion(a) - separacion(b))[0];
+}
+
+/**
+ * El precio de la oferta «c/u»: si la línea trae varios («US$ 83.00 US$ 34.00 c/u», columnas
+ * pegadas), el que va justo antes de «c/u»; si no, el único vigente.
+ */
+function precioCadaUno(linea: Linea): PrecioEnLinea | null {
+  const vigentes = linea.precios.filter((p) => !p.normal);
+  if (vigentes.length <= 1) {
+    return vigentes[0] ?? null;
+  }
+  const indice = linea.texto.search(PATRON_CADA_UNO);
+  if (indice < 0) {
+    return null;
+  }
+  const xCadaUno =
+    linea.x0 + (indice / Math.max(1, linea.texto.length)) * (linea.x1 - linea.x0);
+  return vigentes.filter((p) => p.x < xCadaUno).toSorted((a, b) => b.x - a.x)[0] ?? null;
+}
+
+/**
+ * La línea de precio es de una oferta «c/u» (D-104): lo dice en la misma línea, en la
+ * misma fila a la derecha, o en la línea de abajo («US$ 3.50» / «c/u»).
+ */
+function esCadaUno(linea: Linea, lineas: readonly Linea[]): boolean {
+  return (
+    PATRON_CADA_UNO.test(linea.texto) ||
+    lineas.some(
+      (vecina) =>
+        vecina !== linea &&
+        /^c\/u\.?$/i.test(vecina.texto.trim()) &&
+        ((Math.abs(vecina.y1 - linea.y1) <= 6 && vecina.x0 >= linea.x0) ||
+          (vecina.y1 > linea.y1 &&
+            vecina.y1 - linea.y1 <= 20 &&
+            Math.abs(vecina.x0 - linea.x0) <= 12)),
+    )
+  );
+}
+
+/** Hasta dónde, por encima del precio, se busca el «SET» de una oferta de combinación. */
+const VENTANA_COMBINACION = 40;
+
+/**
+ * Oferta de combinación sin código propio («SET US$ 24.00 · BB Cream + BB Lips · Cualquier
+ * combinación es posible»): el precio es el de varios productos juntos, no el de cada uno.
+ * No se reparte entre los códigos (pendiente de una regla propia).
+ */
+function esCombinacion(linea: Linea, lineas: readonly Linea[]): boolean {
+  return lineas.some(
+    (vecina) =>
+      /^SET$/i.test(vecina.texto.trim()) &&
+      vecina.y1 < linea.y1 &&
+      linea.y1 - vecina.y1 <= VENTANA_COMBINACION &&
+      columnaCompartida(vecina, linea),
+  );
+}
+
+/** Dos líneas comparten columna si se superponen horizontalmente o empiezan cerca. */
+function columnaCompartida(a: Linea, b: Linea): boolean {
+  return Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) >= 0 || Math.abs(a.x0 - b.x0) <= 40;
+}
+
+/**
+ * Varias ofertas «c/u» en la página (D-104): un código sin precio toma la oferta «c/u»
+ * más cercana por encima, en su misma columna y sin otro código con precio propio en
+ * medio. Si no hay una oferta así, queda sin precio (el Vendedor lo completa).
+ */
+function compartirPorColumna(
+  candidatos: readonly Candidato[],
+  lineas: readonly Linea[],
+  ofertas: readonly Linea[],
+): Candidato[] {
+  if (ofertas.length === 0) {
+    return [...candidatos];
+  }
+  // El «P. Normal» más cercano (en horizontal) al precio «c/u», en la línea o justo debajo.
+  const normalDe = (oferta: Linea, x: number): string | null => {
+    const masCercano = (linea: Linea) =>
+      linea.precios
+        .filter((p) => p.normal)
+        .toSorted((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0]?.valor ?? null;
+    const debajo = lineas
+      .filter(
+        (linea) =>
+          linea.precios.some((p) => p.normal) &&
+          columnaCompartida(linea, oferta) &&
+          linea.y1 > oferta.y1 &&
+          linea.y1 - oferta.y1 <= DISTANCIA_PRECIO_NORMAL,
+      )
+      .toSorted((a, b) => a.y1 - b.y1)[0];
+    return masCercano(oferta) ?? (debajo === undefined ? null : masCercano(debajo));
+  };
+  return candidatos.map((candidato) => {
+    if (candidato.codigo === null || candidato.precio !== null) {
+      return candidato;
+    }
+    const oferta =
+      ofertas
+        .filter(
+          (o) =>
+            o.y1 < candidato.ancla.y1 &&
+            candidato.ancla.y1 - o.y1 <= DISTANCIA_MAXIMA_CADA_UNO &&
+            columnaCompartida(o, candidato.ancla),
+        )
+        .toSorted((a, b) => b.y1 - a.y1)[0] ??
+      ofertaAlLado(candidato, candidatos, ofertas);
+    if (oferta === undefined) {
+      return candidato;
+    }
+    // Otro producto con precio propio entre la oferta y el código: la oferta es de ese otro.
+    const hayOtroEnMedio = candidatos.some(
+      (otro) =>
+        otro !== candidato &&
+        otro.precio !== null &&
+        !otro.precio.lineas.includes(oferta) &&
+        otro.ancla.y1 > oferta.y1 &&
+        otro.ancla.y1 < candidato.ancla.y1 &&
+        columnaCompartida(otro.ancla, candidato.ancla),
+    );
+    const vigente = precioCadaUno(oferta);
+    if (hayOtroEnMedio || vigente === null) {
+      return candidato;
+    }
+    return {
+      ...candidato,
+      compartido: true,
+      precio: {
+        vigente: vigente.valor,
+        normal: normalDe(oferta, vigente.x),
+        tope: oferta,
+        lineas: [oferta],
+      },
+    };
+  });
+}
+
+/**
+ * «Tono 1» → «Jabones Perfumados en Barra – Tono 1»: solo si el nombre es una
+ * variante corta y el título es el real de la ficha. Si el resultado fuera
+ * demasiado largo, queda el nombre de la variante sin cambios.
+ */
+function nombreConFicha(nombre: string, titulo: string | null | undefined): string {
+  if (titulo === null || titulo === undefined || titulo === '') {
+    return nombre;
+  }
+  const palabras = nombre.split(/\s+/).filter((p) => p !== '');
+  if (
+    [...titulo].length > LONGITUD_MAXIMA_TITULO ||
+    palabras[0]?.toLowerCase() === titulo.split(/\s+/)[0].toLowerCase() ||
+    palabras.length === 0 ||
+    palabras.filter((p) => !PALABRAS_DE_ENLACE.test(p)).length > PALABRAS_MAXIMAS_VARIANTE ||
+    [...nombre].length > LONGITUD_MAXIMA_VARIANTE ||
+    titulo.toLowerCase().includes(nombre.toLowerCase()) ||
+    nombre.toLowerCase().includes(titulo.toLowerCase()) ||
+    nombre.startsWith(PREFIJO_NOMBRE_NO_LEIDO)
+  ) {
+    return nombre;
+  }
+  const compuesto = `${titulo}${SEPARADOR_FICHA}${nombre}`;
+  return [...compuesto].length > LONGITUD_MAXIMA_NOMBRE_CONFIABLE
+    ? nombre
+    : compuesto;
+}
+
+/** La línea abre o cierra una parte de un set con «+» («+ Loción», «Cont. 400 ml +»). */
+function conMas(texto: string): boolean {
+  return texto.startsWith('+') || texto.endsWith('+');
+}
+
+/**
+ * Set con un solo código (D-103): por encima del «CÓD.», en la misma columna, hay
+ * varias partes separadas por «+» («Ccori Parfum Cont. 50 ml + Loción Perfumada
+ * Cont. 200 ml + Desodorante Perfumado Cont. 50 g») y, encima de ellas, el precio.
+ * Devuelve el nombre del set con lo que incluye y su precio, o `null` si no es un set.
+ */
+function leerSet(
+  codigo: Linea,
+  lineas: readonly Linea[],
+  reclamadas: ReadonlySet<Linea>,
+  setsPrevios: ReadonlyMap<Linea, Precio> = new Map(),
+): { nombre: string; precio: Precio } | null {
+  const tramo: Linea[] = [];
+  const usadas: Linea[] = [];
+  let vigente: string | null = null;
+  let normal: string | null = null;
+  let deOtroSet: Precio | null = null;
+  let actual = codigo;
+  for (let paso = 0; paso < 40; paso++) {
+    const siguiente = siguienteArriba(lineas, actual, codigo);
+    // «1. Dulce Amistad … CÓD. 81123 / 2. Dulce Vanidad … CÓD. 81122» bajo un mismo precio:
+    // el segundo set de la lista comparte el precio del primero (D-103, D-104).
+    const previo = siguiente === null ? undefined : setsPrevios.get(siguiente);
+    if (previo !== undefined) {
+      deOtroSet = previo;
+      vigente = previo.vigente;
+      normal = previo.normal;
+      break;
+    }
+    if (
+      siguiente === null ||
+      codigo.y1 - siguiente.y1 > VENTANA_SET_ARRIBA ||
+      siguiente.conCodigo ||
+      esLineaDePagina(siguiente) ||
+      reclamadas.has(siguiente)
+    ) {
+      break;
+    }
+    actual = siguiente;
+    if (siguiente.precios.length > 0) {
+      usadas.push(siguiente);
+      normal ??= siguiente.precios.find((p) => p.normal)?.valor ?? null;
+      const precioVigente = siguiente.precios.find((p) => !p.normal);
+      if (precioVigente !== undefined) {
+        vigente = precioVigente.valor;
+        break;
+      }
+      continue;
+    }
+    tramo.unshift(siguiente);
+  }
+  if (vigente === null || !tramo.some((l) => conMas(l.texto.trim()))) {
+    return null;
+  }
+  // «Apple Batido + Colonia» justo sobre el código: el set tiene variantes (aromas) y cada
+  // código lleva el nombre de la suya.
+  const ultima = tramo[tramo.length - 1]?.texto.trim() ?? '';
+  const variante = /\S\s\+\s\S/.test(ultima) && !conMas(ultima) ? limpiarNombre(ultima) : null;
+  const partes: string[][] = [[]];
+  for (const linea of variante === null ? tramo : tramo.slice(0, -1)) {
+    let texto = linea.texto.trim();
+    if (texto.startsWith('+')) {
+      partes.push([]);
+      texto = texto.slice(1).trim();
+    }
+    const cierra = texto.endsWith('+');
+    if (cierra) {
+      texto = texto.slice(0, -1).trim();
+    }
+    if (texto !== '' && !esRuido({ ...linea, texto }) && !esEtiqueta(linea)) {
+      partes[partes.length - 1].push(texto);
+    }
+    if (cierra) {
+      partes.push([]);
+    }
+  }
+  const textos = partes
+    .map((parte) =>
+      limpiarNombre(parte.join(' ').replace(/\bCont\.\s*/gi, '')),
+    )
+    .filter((texto) => /\p{L}{2}/u.test(texto));
+  if (textos.length < 2) {
+    return null;
+  }
+  return {
+    nombre: variante ?? `Set: ${textos.join(' + ')}`,
+    precio: deOtroSet ?? {
+      vigente,
+      normal,
+      tope: usadas[usadas.length - 1],
+      lineas: usadas,
+    },
+  };
+}
+
+interface PaginaLeida {
+  candidatos: Candidato[];
+  /** La página tiene algún precio vigente impreso. */
+  conPrecios: boolean;
+  /** Ofertas de la página que no son el precio propio de ningún producto (para la vecina). */
+  libres: Precio[];
+  /** D-111: SET de combinación de la página. */
+  combinaciones: SetCombinacion[];
+  lineas: Linea[];
+}
+
+/** D-111: «SET US$ 19.50 · 1. Rímel + 2. Delineador»: dos productos con sus propios códigos. */
+interface SetCombinacion {
+  grupo: string;
+  precio: Precio;
+  partes: [string, string];
+}
+
+/** Hasta dónde, por debajo del precio, se buscan las partes «1. … + 2. …» del SET. */
+const VENTANA_PARTES_SET = 120;
+/** Hasta dónde, por encima del código, se busca el título de su producto. */
+const VENTANA_TITULO_COMBINACION = 50;
+/** Hasta dónde, por encima del código, se busca la ficha numerada («2. Delineados»). */
+const VENTANA_FICHA_COMBINACION = 80;
+const PALABRAS_SIN_PESO = new Set(['cont', 'para', 'cada', 'tono', 'tonos', 'desde']);
+
+/** Palabras con peso de un texto, sin tildes y en minúsculas. */
+function palabrasDe(texto: string): string[] {
+  return texto
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((p) => p.length >= 4 && !PALABRAS_SIN_PESO.has(p));
+}
+
+/** Dos palabras se parecen si son iguales o comparten sus 6 primeras letras («delineados», «delineador»). */
+function sePareceA(a: string, b: string): boolean {
+  return a === b || (a.length >= 6 && b.length >= 6 && a.slice(0, 6) === b.slice(0, 6));
+}
+
+function coincide(texto: string, parte: string): boolean {
+  const deLaParte = palabrasDe(parte);
+  return palabrasDe(texto).some((p) => deLaParte.some((q) => sePareceA(p, q)));
+}
+
+/** Nombre de una parte: «1. Delineador Plumón», «Tattoo Cont. 0.80 ml» → «Delineador Plumón Tattoo». */
+function textoDeParte(lineas: readonly Linea[]): string {
+  return lineas
+    .map((l) => l.texto.trim().replace(/\s*Cont\..*$/i, ''))
+    .join(' ')
+    .replace(/^\d\.\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** La línea cierra el nombre de una parte: dato técnico, descripción o instrucción del SET. */
+function cierraParte(linea: Linea): boolean {
+  const texto = linea.texto.trim();
+  return /^Cont\./i.test(texto) || esDescripcion(linea) || /^(Elige|Cualquier)\b/i.test(texto);
+}
+
+/**
+ * D-111: lee los SET de combinación de la página: un encabezado «SET», su precio y
+ * exactamente dos partes numeradas unidas por «+». Si algo no cuadra, no hay combinación.
+ */
+function leerCombinaciones(lineas: readonly Linea[], numero: number): SetCombinacion[] {
+  const resultado: SetCombinacion[] = [];
+  for (const encabezado of lineas.filter((l) => /^SET$/i.test(l.texto.trim()))) {
+    const debajo = lineas
+      .filter(
+        (l) =>
+          l !== encabezado &&
+          l.y1 > encabezado.y1 &&
+          columnaCompartida(l, encabezado) &&
+          !l.conCodigo,
+      )
+      .toSorted((a, b) => a.y1 - b.y1);
+    const lineaPrecio = debajo.find(
+      (l) => l.y1 - encabezado.y1 <= VENTANA_COMBINACION && l.precios.some((p) => !p.normal),
+    );
+    const vigente = lineaPrecio?.precios.find((p) => !p.normal);
+    if (lineaPrecio === undefined || vigente === undefined) {
+      continue;
+    }
+    const lineaNormal = debajo.find(
+      (l) =>
+        l.y1 > lineaPrecio.y1 &&
+        l.y1 - lineaPrecio.y1 <= DISTANCIA_PRECIO_NORMAL &&
+        l.precios.some((p) => p.normal),
+    );
+    const zona = debajo.filter(
+      (l) => l.y1 > lineaPrecio.y1 && l.y1 - lineaPrecio.y1 <= VENTANA_PARTES_SET,
+    );
+    const inicio1 = zona.findIndex((l) => /^1\.\s*\S/.test(l.texto.trim()));
+    const mas = zona.findIndex((l, i) => i > inicio1 && l.texto.trim() === '+');
+    const inicio2 = mas + 1;
+    if (inicio1 < 0 || mas < 0 || !/^2\.\s*\S/.test(zona[inicio2]?.texto.trim() ?? '')) {
+      continue;
+    }
+    const fin2 = zona.findIndex((l, i) => i > inicio2 && cierraParte(l));
+    const parte1 = textoDeParte(zona.slice(inicio1, mas).filter((l) => !/^Cont\./i.test(l.texto.trim())));
+    const parte2 = textoDeParte(zona.slice(inicio2, fin2 < 0 ? inicio2 + 2 : fin2));
+    if (!/\p{L}{3}/u.test(parte1) || !/\p{L}{3}/u.test(parte2)) {
+      continue;
+    }
+    resultado.push({
+      grupo: `p${numero}-${resultado.length + 1}`,
+      partes: [parte1, parte2],
+      precio: {
+        vigente: vigente.valor,
+        normal: lineaNormal?.precios.find((p) => p.normal)?.valor ?? null,
+        tope: lineaPrecio,
+        lineas: lineaNormal ? [lineaPrecio, lineaNormal] : [lineaPrecio],
+      },
+    });
+  }
+  return resultado;
+}
+
+/** Líneas de texto (sin código) justo por encima de un código, en su columna; la más cercana primero. */
+function encimaDe(ancla: Linea, lineas: readonly Linea[], alto: number): Linea[] {
+  return lineas
+    .filter(
+      (l) =>
+        !l.conCodigo &&
+        l.y1 < ancla.y1 &&
+        ancla.y1 - l.y1 <= alto &&
+        l.x1 >= ancla.x0 - 20 &&
+        l.x0 <= ancla.x1 + 60,
+    )
+    .toSorted((a, b) => b.y1 - a.y1);
+}
+
+interface Asignacion {
+  parte: 1 | 2;
+  titulo: string | null;
+}
+
+/** Parte de un código por el título de su producto o por su ficha numerada; `null` si no se sabe. */
+function parteDelCodigo(
+  candidato: Candidato,
+  lineas: readonly Linea[],
+  set: SetCombinacion,
+): Asignacion | null {
+  const cerca = encimaDe(candidato.ancla, lineas, VENTANA_TITULO_COMBINACION);
+  const porPalabras = ([1, 2] as const).filter((n) =>
+    cerca.some((l) => coincide(l.texto, set.partes[n - 1])),
+  );
+  if (porPalabras.length === 1) {
+    const [parte] = porPalabras;
+    const titulo = cerca.find((l) => coincide(l.texto, set.partes[parte - 1]));
+    return { parte, titulo: titulo?.texto.trim().replace(/^\d\.\s*/, '') ?? null };
+  }
+  const ficha = encimaDe(candidato.ancla, lineas, VENTANA_FICHA_COMBINACION)
+    .map((l) => /^([12])\.\s*\S/.exec(l.texto.trim()))
+    .find((m) => m !== null);
+  return ficha ? { parte: ficha[1] === '1' ? 1 : 2, titulo: null } : null;
+}
+
+/**
+ * D-111: reparte los códigos sin precio de la página del SET y de su vecina del pliego entre
+ * las dos partes. Primero por el título de su producto (palabras de la parte), luego por la
+ * ficha numerada («2. Delineados») y, al final, por descarte: si una sola parte quedó sin
+ * códigos, los que faltan son de ella. Si alguna parte queda vacía, no se asigna nada.
+ */
+function asignarCombinaciones(leidas: ReadonlyMap<number, PaginaLeida>): void {
+  for (const [numero, leida] of leidas) {
+    if (leida.combinaciones.length !== 1) {
+      continue;
+    }
+    const [set] = leida.combinaciones;
+    const paginas = [numero, numeroVecina(numero)]
+      .map((n) => leidas.get(n))
+      .filter((p): p is PaginaLeida => p !== undefined);
+    const asignados = new Map<Candidato, Asignacion>();
+    const pendientes: Candidato[] = [];
+    for (const pagina of paginas) {
+      for (const c of pagina.candidatos.filter((x) => x.codigo !== null && x.precio === null)) {
+        const asignacion = parteDelCodigo(c, pagina.lineas, set);
+        if (asignacion === null) {
+          pendientes.push(c);
+        } else {
+          asignados.set(c, asignacion);
+        }
+      }
+    }
+    const conCodigos = new Set([...asignados.values()].map((a) => a.parte));
+    if (pendientes.length > 0 && conCodigos.size === 1) {
+      const parte = conCodigos.has(1) ? 2 : 1;
+      for (const c of pendientes) {
+        asignados.set(c, { parte, titulo: null });
+      }
+    }
+    if (new Set([...asignados.values()].map((a) => a.parte)).size !== 2) {
+      continue;
+    }
+    for (const pagina of paginas) {
+      pagina.candidatos = pagina.candidatos.map((c) => {
+        const asignado = asignados.get(c);
+        if (asignado === undefined) {
+          return c;
+        }
+        // El título de la ficha solo precisa una parte con opciones («BB Cream Hidratante o
+        // Matificante» → «BB Cream Matificante»); si no, manda el nombre de la parte del SET.
+        const parte = set.partes[asignado.parte - 1];
+        const nombreParte =
+          asignado.titulo !== null &&
+          /\so\s/i.test(parte) &&
+          [...asignado.titulo].length <= LONGITUD_MAXIMA_TITULO
+            ? asignado.titulo
+            : parte;
+        return {
+          ...c,
+          precio: set.precio,
+          combinacion: { grupo: set.grupo, parte: asignado.parte, nombreParte },
+        };
+      });
+    }
+  }
+}
+
+/**
+ * «Uniquecil Extra XL Rímel Alargador – Marrón». Si el tono repite la parte, no parece un tono
+ * (una descripción en minúsculas, un texto largo) o no se leyó, queda solo la parte.
+ */
+function nombreDeCombinacion(tono: string, parte: string): string {
+  const limpio = tono.trim();
+  const palabras = limpio.split(/\s+/).filter((p) => p !== '' && !PALABRAS_DE_ENLACE.test(p));
+  if (
+    limpio === '' ||
+    coincide(limpio, parte) ||
+    limpio.startsWith(PREFIJO_NOMBRE_NO_LEIDO) ||
+    !/^\p{Lu}/u.test(limpio) ||
+    palabras.length > PALABRAS_MAXIMAS_VARIANTE ||
+    [...limpio].length > LONGITUD_MAXIMA_VARIANTE
+  ) {
+    return parte;
+  }
+  return `${parte}${SEPARADOR_FICHA}${limpio}`;
+}
+
+/** Si el precio empieza a más de esto del borde de su línea, el texto de antes es de otra columna. */
+const SEPARACION_COLUMNAS = 60;
+
+/**
+ * «control de grasa y brillo***. US$ 10.40»: el PDF juntó en una línea el final de un texto
+ * de otra columna y un precio. Se separan en dos bloques para que el precio quede en su columna.
+ */
+function separarPrecioDeOtraColumna(bloque: BloqueTexto): BloqueTexto[] {
+  const indice = bloque.texto.search(/(P\.?\s*Normal\s*)?US\$/i);
+  if (indice <= 0) {
+    return [bloque];
+  }
+  const antes = bloque.texto.slice(0, indice).trim();
+  const ancho = bloque.x1 - bloque.x0;
+  const x = bloque.x0 + (indice / Math.max(1, bloque.texto.length)) * ancho;
+  // Solo una frase larga de otra columna (no «OFERTA», «A TAN SOLO» ni un nombre corto).
+  if (
+    x - bloque.x0 < SEPARACION_COLUMNAS ||
+    [...antes].length < 15 ||
+    /OFERTA|TAN SOLO|DESDE/i.test(antes) ||
+    PATRON_CODIGO.test(bloque.texto)
+  ) {
+    return [bloque];
+  }
+  return [
+    { ...bloque, texto: antes, x1: x - 2 },
+    { ...bloque, texto: bloque.texto.slice(indice).trim(), x0: x },
+  ];
+}
+
+/**
+ * «US$ 38.00 US$ 14.00»: el PDF juntó en una línea los precios de dos fichas vecinas (p. 41,
+ * pulsera y argollas). Si la línea tiene solo dos precios vigentes y el segundo empieza en otra
+ * columna, se separan para que cada uno quede sobre su código.
+ */
+function separarDosPrecios(bloque: BloqueTexto): BloqueTexto[] {
+  const partes = /^(US\$\s*\d+(?:[.,]\d{2})?)\s+(US\$\s*\d+(?:[.,]\d{2})?)$/i.exec(bloque.texto.trim());
+  if (partes === null) {
+    return [bloque];
+  }
+  const texto = bloque.texto.trim();
+  const indice = texto.lastIndexOf(partes[2]);
+  const x = bloque.x0 + (indice / Math.max(1, texto.length)) * (bloque.x1 - bloque.x0);
+  if (x - bloque.x0 < SEPARACION_COLUMNAS) {
+    return [bloque];
+  }
+  return [
+    { ...bloque, texto: partes[1], x1: x - 2 },
+    { ...bloque, texto: partes[2], x0: x },
+  ];
+}
+
+function leerPagina(pagina: PaginaTexto): PaginaLeida {
+  const lineas = pagina.bloques
+    .filter((bloque) => bloque.texto.trim() !== '')
+    .flatMap(separarPrecioDeOtraColumna)
+    .flatMap(separarDosPrecios)
+    .map(analizar)
+    .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
+  const reclamadas = new Set<Linea>();
+  const candidatos: Candidato[] = [];
+
+  const setsLeidos = new Map<Linea, Precio>();
+  for (const linea of lineas.filter((l) => l.codigo !== null)) {
+    const set = leerSet(linea, lineas, reclamadas, setsLeidos);
+    if (set !== null) {
+      setsLeidos.set(linea, set.precio);
+      for (const usada of set.precio.lineas) {
+        reclamadas.add(usada);
+      }
+      candidatos.push({
+        ancla: linea,
+        codigo: linea.codigo,
+        precio: set.precio,
+        pila: { lineas: [] },
+        nombreFijo: set.nombre,
+      });
+      continue;
+    }
+    const precio = buscarPrecio(linea, lineas, reclamadas);
+    if (precio !== null) {
+      for (const usada of precio.lineas) {
+        reclamadas.add(usada);
+      }
+    }
+    // Primero el texto pegado por encima del bloque de precio; si no hay
+    // (precio arriba y nombre entre el precio y el código), el más cercano al código.
+    let pila: Pila = { lineas: [] };
+    if (precio !== null) {
+      pila = pilaDeNombre(precio.tope, linea, lineas);
+    }
+    if (pila.lineas.length === 0) {
+      pila = pilaDeNombre(linea, linea, lineas);
+    }
+    if (pila.lineas.length === 0) {
+      // «1. Gaïa CÓD. 354»: el nombre puede ir en la misma línea, antes del código.
+      const previo = textoAntesDelCodigo(linea);
+      if (previo !== '') {
+        pila = { lineas: [{ ...linea, texto: previo }] };
+      }
+    }
+    // «1. Gaïa Elixir CÓD. 2197»: en una lista numerada el nombre es el de su propia línea,
+    // no el texto que está sobre el precio de la oferta. Si el número va en la primera línea
+    // del nombre («1. Soy Sexy» / descripción / «CÓD. 2219»), el nombre es solo esa línea.
+    const primeraDelNombre = pila.lineas[0];
+    const nombreDeLinea = esElementoNumerado(linea)
+      ? textoAntesDelCodigo(linea)
+      : primeraDelNombre !== undefined &&
+          esElementoNumerado(primeraDelNombre) &&
+          esDescripcion(pila.lineas[1])
+        ? primeraDelNombre.texto
+        : '';
+    candidatos.push({
+      ancla: linea,
+      codigo: linea.codigo,
+      precio,
+      pila,
+      ...(nombreDeLinea === '' ? {} : { nombreFijo: limpiarNombre(nombreDeLinea) }),
+    });
+  }
+
+  // Productos sin código: un precio de oferta suelto con un nombre pegado encima.
+  for (const linea of lineas) {
+    if (reclamadas.has(linea) || linea.conCodigo) {
+      continue;
+    }
+    const vigente = linea.precios.find((precio) => !precio.normal);
+    if (vigente === undefined || !/^OFERTA\b/i.test(linea.texto)) {
+      continue;
+    }
+    const pila = pilaDeNombre(linea, linea, lineas);
+    if (pila.lineas.length === 0) {
+      continue;
+    }
+    const normal = linea.precios.find((precio) => precio.normal);
+    reclamadas.add(linea);
+    candidatos.push({
+      ancla: linea,
+      codigo: null,
+      precio: {
+        vigente: vigente.valor,
+        normal: normal?.valor ?? null,
+        tope: linea,
+        lineas: [linea],
+      },
+      pila,
+    });
+  }
+
+  const finales = heredarDeLaLista(
+    heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+    lineas,
+  ).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
+  return {
+    candidatos: finales,
+    conPrecios: lineas.some((linea) => linea.precios.some((p) => !p.normal)),
+    libres: ofertasLibres(lineas, reclamadas),
+    combinaciones: leerCombinaciones(lineas, pagina.numero),
+    lineas,
+  };
+}
+
+/** Cuánto por encima del precio se mira si es un «2 X 1» o una promoción. */
+const VENTANA_ENCABEZADO = 40;
+
+/**
+ * Ofertas de la página que no son el precio propio de un producto (ni de un set, ni de un
+ * artículo promocional, ni «2 X 1», ni una combinación «SET»): las que pueden valer para las
+ * variantes de la página vecina (D-104).
+ */
+function ofertasLibres(lineas: readonly Linea[], reclamadas: ReadonlySet<Linea>): Precio[] {
+  const libres: Precio[] = [];
+  for (const linea of lineas) {
+    if (linea.conCodigo || reclamadas.has(linea) || esCombinacion(linea, lineas)) {
+      continue;
+    }
+    const vigente = precioCadaUno(linea);
+    if (vigente === null) {
+      continue;
+    }
+    const cerca = lineas.filter(
+      (vecina) =>
+        columnaCompartida(vecina, linea) &&
+        vecina.y1 >= linea.y1 - VENTANA_ENCABEZADO &&
+        vecina.y1 <= linea.y1 + VENTANA_PROMOCIONAL_ABAJO,
+    );
+    if (
+      cerca.some(
+        (vecina) =>
+          PATRON_DOS_POR_UNO.test(vecina.texto.trim()) ||
+          PATRON_PROMOCIONAL.test(vecina.texto.trim()),
+      )
+    ) {
+      continue;
+    }
+    const lineaNormal = lineas
+      .filter(
+        (vecina) =>
+          vecina.precios.some((p) => p.normal) &&
+          columnaCompartida(vecina, linea) &&
+          vecina.y1 >= linea.y1 &&
+          vecina.y1 - linea.y1 <= DISTANCIA_PRECIO_NORMAL,
+      )
+      .toSorted((a, b) => a.y1 - b.y1)[0];
+    libres.push({
+      vigente: vigente.valor,
+      normal: lineaNormal?.precios.find((p) => p.normal)?.valor ?? null,
+      tope: linea,
+      lineas: [linea],
+    });
+  }
+  return libres;
+}
+
+/** Página vecina del mismo pliego: las pares van a la izquierda y las impares a la derecha. */
+function numeroVecina(numero: number): number {
+  return numero % 2 === 0 ? numero + 1 : numero - 1;
+}
+
+/**
+ * Variantes cuyo precio está en la página de al lado (D-104, regla del autor): si una página
+ * no tiene ningún precio impreso y su vecina del pliego tiene **una sola** oferta libre, esa
+ * oferta vale para los códigos sin precio (mismo producto, distinto color o aroma).
+ */
+function completarConLaVecina(leidas: ReadonlyMap<number, PaginaLeida>): void {
+  for (const [numero, leida] of leidas) {
+    if (leida.conPrecios || !leida.candidatos.some((c) => c.codigo !== null && c.precio === null)) {
+      continue;
+    }
+    const libres = leidas.get(numeroVecina(numero))?.libres ?? [];
+    if (libres.length !== 1) {
+      continue;
+    }
+    const [oferta] = libres;
+    leida.candidatos = leida.candidatos.map((c) =>
+      c.codigo !== null && c.precio === null ? { ...c, compartido: true, precio: oferta } : c,
+    );
+  }
+}
+
+/** Hasta qué distancia vertical un código sigue la lista del de arriba (D-104). */
+const DISTANCIA_LISTA = 40;
+
+/**
+ * Lista de códigos de la misma oferta (D-104; p. ej., «Apple / Berry / Mango Batido +
+ * Colonia» bajo un solo precio): un código sin precio que sigue, en la misma columna y sin
+ * otro precio en medio, a un código con precio toma ese precio.
+ */
+function heredarDeLaLista(
+  candidatos: readonly Candidato[],
+  lineas: readonly Linea[],
+): Candidato[] {
+  const resultado = [...candidatos];
+  const orden = resultado
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => c.codigo !== null)
+    .toSorted((a, b) => a.c.ancla.y1 - b.c.ancla.y1);
+  for (const { c, i } of orden) {
+    if (c.precio !== null) {
+      continue;
+    }
+    const previo = orden
+      .map(({ c: otro, i: j }) => ({ otro: resultado[j] ?? otro }))
+      .filter(
+        ({ otro }) =>
+          otro !== c &&
+          otro.ancla.y1 < c.ancla.y1 &&
+          c.ancla.y1 - otro.ancla.y1 <= DISTANCIA_LISTA &&
+          Math.abs(otro.ancla.x0 - c.ancla.x0) <= 12,
+      )
+      .toSorted((a, b) => b.otro.ancla.y1 - a.otro.ancla.y1)[0]?.otro;
+    if (previo?.precio == null) {
+      continue;
+    }
+    const hayPrecioEnMedio = lineas.some(
+      (linea) =>
+        linea.precios.some((p) => !p.normal) &&
+        linea.y1 > previo.ancla.y1 &&
+        linea.y1 < c.ancla.y1 &&
+        columnaCompartida(linea, c.ancla),
+    );
+    if (!hayPrecioEnMedio) {
+      resultado[i] = { ...c, compartido: true, precio: previo.precio };
+      // El código que reparte su precio con la lista también lo comparte.
+      const j = resultado.indexOf(previo);
+      if (j >= 0) {
+        resultado[j] = { ...previo, compartido: true };
+      }
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Perfil Yanbal (`CÓD. 43873`, precios `US$ 35.00`): extrae los borradores de
+ * todas las páginas. Los productos se reconocen por su «CÓD.»; el precio y el
+ * nombre salen de las líneas vecinas en la misma columna.
+ */
+export function extraerBorradoresYanbal(
+  paginas: readonly PaginaTexto[],
+): BorradorExtraido[] {
+  const resultado: BorradorExtraido[] = [];
+  const leidas = new Map(paginas.map((pagina) => [pagina.numero, leerPagina(pagina)]));
+  completarConLaVecina(leidas);
+  asignarCombinaciones(leidas);
+  for (const pagina of paginas) {
+    (leidas.get(pagina.numero)?.candidatos ?? []).forEach((candidato, posicion) => {
+      const {
+        nombre: textoNombre,
+        descripcion,
+        recortado,
+      } = aNombreYDescripcion(candidato.pila);
+      const nombre = nombreDeBorrador(
+        (candidato.combinacion !== undefined
+          ? nombreDeCombinacion(
+              candidato.nombreFijo ?? textoNombre,
+              candidato.combinacion.nombreParte,
+            )
+          : undefined) ??
+          candidato.nombreFijo ??
+          (candidato.heredado === true
+            ? nombreConFicha(textoNombre, candidato.tituloFicha)
+            : textoNombre),
+        candidato.codigo,
+      );
+      const precio = candidato.precio?.vigente ?? null;
+      const precioNormal = candidato.precio?.normal ?? null;
+      const persistentes: (
+        | 'NOMBRE_DUDOSO'
+        | 'PRECIO_HEREDADO'
+        | 'OFERTA_DOS_POR_UNO'
+        | 'SET_COMBINACION'
+      )[] = [];
+      if (recortado && candidato.nombreFijo === undefined) {
+        persistentes.push('NOMBRE_DUDOSO');
+      }
+      // D-104: un precio heredado o compartido de la oferta se marca igual.
+      // D-109: la oferta «2 X 1» se avisa con su propia nota, no como precio compartido.
+      if (candidato.combinacion !== undefined) {
+        persistentes.push('SET_COMBINACION');
+      } else if (candidato.dosPorUno === true) {
+        persistentes.push('OFERTA_DOS_POR_UNO');
+      } else if (candidato.heredado === true || candidato.compartido === true) {
+        persistentes.push('PRECIO_HEREDADO');
+      }
+      resultado.push({
+        pagina: pagina.numero,
+        posicion,
+        codigo: candidato.codigo,
+        nombre,
+        descripcion,
+        precio,
+        precioNormal,
+        advertencias: advertenciasDe(
+          candidato.codigo,
+          nombre,
+          precio,
+          precioNormal,
+          persistentes,
+        ),
+        ...(candidato.combinacion
+          ? { combinacion: { grupo: candidato.combinacion.grupo, parte: candidato.combinacion.parte } }
+          : {}),
+        // D-119: el botón «Pedir» de la revista va sobre el código y su nombre.
+        zona: zonaDeLineas([candidato.ancla, ...candidato.pila.lineas], pagina),
+      });
+    });
+  }
+  return resultado;
+}
