@@ -95,7 +95,7 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
       expect(estadoDe(ID_CAT_YANBAL)).toBe('LISTA');
       const ohm = codigos.codigos.find((c) => c.codigo === '2037');
       expect(ohm?.aPublico()).toMatchObject({
-        nombre: 'Ohm Now Parfum',
+        nombre: 'Ohm Now',
         precio: '39.00',
         precioNormal: '78.00',
         pagina: 127,
@@ -177,7 +177,7 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
       expect(cat.id).toBe(ID_CAT_YANBAL);
       expect(codigo.aPublico()).toMatchObject({
         codigo: '2037',
-        nombre: 'Ohm Now Parfum',
+        nombre: 'Ohm Now',
         precio: '39.00',
         precioNormal: '78.00',
       });

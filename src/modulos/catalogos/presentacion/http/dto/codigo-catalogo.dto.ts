@@ -2,6 +2,8 @@ import { ValidateIf } from 'class-validator';
 import { CumpleReglaDominio } from '../../../../../compartido/presentacion/regla-dominio.js';
 import {
   MENSAJE_CODIGO_INVALIDO,
+  MENSAJE_DESCRIPCION_CODIGO_INVALIDA,
+  validarDescripcionCodigo,
   MENSAJE_NOMBRE_CODIGO_INVALIDO,
   MENSAJE_PRECIO_CODIGO_INVALIDO,
   MENSAJE_PRECIO_NORMAL_INVALIDO,
@@ -50,6 +52,11 @@ export class CorregirCodigoDto {
     MENSAJE_PRECIO_NORMAL_INVALIDO,
   )
   precioNormal?: string | null;
+
+  /** D-153: descripción breve; `null` o vacía la quita. */
+  @ValidateIf(conValor)
+  @CumpleReglaDominio(validarDescripcionCodigo, MENSAJE_DESCRIPCION_CODIGO_INVALIDA)
+  descripcion?: string | null;
 }
 
 /**

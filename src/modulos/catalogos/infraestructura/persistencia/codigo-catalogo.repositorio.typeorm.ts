@@ -34,6 +34,7 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
       fila.zonaX !== null && fila.zonaY !== null && fila.zonaAncho !== null && fila.zonaAlto !== null
         ? { x: Number(fila.zonaX), y: Number(fila.zonaY), ancho: Number(fila.zonaAncho), alto: Number(fila.zonaAlto) }
         : null,
+    descripcion: fila.descripcion ?? null,
     color: fila.color ?? null,
     recorte:
       fila.recorteX !== null && fila.recorteY !== null && fila.recorteAncho !== null && fila.recorteAlto !== null
@@ -66,6 +67,7 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.zonaY = zona === null ? null : zona.y.toFixed(2);
   fila.zonaAncho = zona === null ? null : zona.ancho.toFixed(2);
   fila.zonaAlto = zona === null ? null : zona.alto.toFixed(2);
+  fila.descripcion = codigo.descripcion;
   fila.color = codigo.color;
   const recorte = codigo.recorte;
   fila.recorteX = recorte === null ? null : recorte.x.toFixed(2);
@@ -121,6 +123,7 @@ export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositor
       { id: codigo.id, idCatalogo: codigo.idCatalogo },
       {
         nombre: codigo.nombre,
+        descripcion: codigo.descripcion,
         precio: codigo.precio,
         precioNormal: codigo.precioNormal,
         advertencias: codigo.advertencias,
