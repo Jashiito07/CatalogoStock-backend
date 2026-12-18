@@ -34,6 +34,12 @@ export function nombreDelProducto(nombre: string): string {
   return nombre.slice(separador.index + separador[0].length).trim() === '' ? nombre : nombre.slice(0, separador.index).trim();
 }
 
+/** D-157: lo que va después del nombre del producto («Azul Oscur – Talla M»), o '' si no tiene. */
+export function opcionDelNombre(nombre: string): string {
+  const producto = nombreDelProducto(nombre);
+  return producto === nombre ? '' : nombre.slice(producto.length).replace(SEPARADOR_OPCION, ' ').trim();
+}
+
 /** Solo los tonos, colores o tallas llevan muestra de color en la ficha. */
 export function tieneOpcion(nombre: string): boolean {
   return nombreDelProducto(nombre) !== nombre;

@@ -12,12 +12,14 @@ import {
   colorDeTono,
   coloresDePagina,
   nombreDelProducto,
+  opcionDelNombre,
   type PixelesPagina,
   recorteSugerido,
   tieneOpcion,
   unirZonas,
 } from '../../dominio/lectura/aspecto-revista.js';
 import type { ZonaPagina } from '../../dominio/lectura/texto-pagina.js';
+import { colorPorNombre } from '../../dominio/lectura/color-por-nombre.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
 
 export type ResultadoPaginas =
@@ -151,9 +153,14 @@ export function aspectosDePagina(
       let color = a.c.color;
       // Un producto con varias opciones (tonos, colores, tallas) lleva muestra en todos sus códigos,
       // también en el que se llama solo como el producto (p. ej. «Hydra-Lip» sin el nombre del tono).
+      // D-157: primero el color que dice el nombre («– Azul», «– Negro Mate»); si no dice ninguno,
+      // el de la foto (D-131).
       if (color === null && (grupo.length > 1 || tieneOpcion(a.c.nombre))) {
-        generales ??= coloresDePagina(pixeles);
-        color = colorDeTono(pixeles, a.zona, generales);
+        color = colorPorNombre(opcionDelNombre(a.c.nombre));
+        if (color === null) {
+          generales ??= coloresDePagina(pixeles);
+          color = colorDeTono(pixeles, a.zona, generales);
+        }
       }
       if (color !== a.c.color || a.c.recorte === null) {
         cambiados.push(a.c.conAspecto({ color, recorte: a.c.recorte ?? recorte }));
