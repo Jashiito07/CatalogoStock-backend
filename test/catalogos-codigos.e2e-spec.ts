@@ -410,7 +410,10 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
 
     // Al eliminar el catálogo se borran también sus páginas.
     await comoVendedor(http().delete(`${RUTA}/${id}`)).expect(204);
-    expect(await readdir(join(RAIZ_ALMACENAMIENTO, 'catalogos', 'paginas'))).toEqual([]);
+    // Las páginas se borran en segundo plano después de responder (B-132).
+    await expect
+      .poll(() => readdir(join(RAIZ_ALMACENAMIENTO, 'catalogos', 'paginas')), { timeout: 5000 })
+      .toEqual([]);
   });
 
   it('un PDF sin texto queda con la lectura FALLIDA y sin índice', async () => {

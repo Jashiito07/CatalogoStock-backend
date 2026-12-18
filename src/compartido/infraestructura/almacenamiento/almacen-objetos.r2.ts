@@ -8,6 +8,9 @@ import {
 } from '@aws-sdk/client-s3';
 import type { AlmacenObjetos, ObjetoLeido } from './almacen-objetos.js';
 
+/** Cuántos objetos se borran a la vez al vaciar una carpeta. */
+const BORRADOS_EN_PARALELO = 16;
+
 /** Datos de conexión a Cloudflare R2 (variables R2_*; secretos solo en el entorno). */
 export interface ConfiguracionR2 {
   cuentaId: string;
@@ -129,9 +132,12 @@ export class AlmacenObjetosR2 implements AlmacenObjetos {
       continuacion =
         pagina.IsTruncated === true ? pagina.NextContinuationToken : undefined;
     } while (continuacion !== undefined);
-    // Uno por uno: borrar en lote exige sumas de verificación que R2 maneja distinto.
-    for (const clave of claves) {
-      await this.borrar(clave);
+    // De a varios a la vez (no en lote: borrar en lote exige sumas de verificación que R2 maneja
+    // distinto). Uno por uno, un catálogo de ~100 páginas tardaba más de 30 s.
+    for (let inicio = 0; inicio < claves.length; inicio += BORRADOS_EN_PARALELO) {
+      await Promise.all(
+        claves.slice(inicio, inicio + BORRADOS_EN_PARALELO).map((clave) => this.borrar(clave)),
+      );
     }
   }
 }
