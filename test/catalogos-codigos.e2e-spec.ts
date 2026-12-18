@@ -166,6 +166,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         id: expect.any(String) as string,
         codigo: '43873',
         nombre: 'Crema Hidratante Mani',
+        // D-153: el PDF sintético no trae tipo, contenido ni notas del aroma.
+        descripcion: null,
         precio: '35.00',
         precioNormal: '44.00',
         pagina: 1,
