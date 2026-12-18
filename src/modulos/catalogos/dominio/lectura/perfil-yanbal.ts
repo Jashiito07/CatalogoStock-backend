@@ -59,6 +59,8 @@ const PATRON_ESPECIFICACION =
   /^(Cont\.|Largo\b|Ancho\b|Alto\b|Medidas?\b|Di[áa]metro\b|Dimensiones\b|Con pasador|Tama[ñn]o\b|Peso\b)/i;
 /** «Hidratante Cont. 30 g»: el contenido pegado al nombre en la misma línea pasa a la descripción. */
 const CONTENIDO_EN_LINEA = /\s+(?=Cont\.\s*\d)/i;
+/** D-155: el contenido impreso («Cont. 30 g», «Cont. 2.50 ml»). */
+const PATRON_CONTENIDO = /\bCont\.\s*\d/i;
 
 /** Etiquetas sueltas del catálogo que acompañan al producto pero no son su nombre. */
 const ETIQUETAS =
@@ -449,6 +451,8 @@ interface Candidato {
   combinacion?: { grupo: string; parte: 1 | 2; nombreParte: string };
   /** Nombre ya armado (set, D-103, o elemento numerado de su propia línea): no se recompone. */
   nombreFijo?: string;
+  /** D-155: descripción armada desde la ficha principal (tono o color y contenido). */
+  descripcionFija?: string | null;
 }
 
 /** Texto de un artículo promocional (bolsa, caja, regalo): su precio no es el de una ficha de variantes. */
@@ -1417,9 +1421,13 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     });
   }
 
-  const finales = heredarDeLaLista(
-    heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+  const finales = heredarDeFichaPrincipal(
+    heredarDeLaLista(
+      heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+      lineas,
+    ),
     lineas,
+    pagina,
   ).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
   return {
     candidatos: finales,
@@ -1651,6 +1659,316 @@ function notasDeLaPagina(
   return resultado;
 }
 
+/** D-155: colores con los que una variante se nombra sola («Negro CÓD. 4683»). */
+const COLOR_VARIANTE =
+  /^(?:negro|marr[oó]n|caf[eé]|azul|rojo|rosa(?:do)?|nude|blanco|dorado|plateado|plata|oro|verde|morado|violeta|lila|gris|beige|vino|coral|fucsia|transparente|chocolate|bronce|cobre|champagne|turquesa|celeste|amarillo|naranja|burdeos|malva)(?:\s+(?:mate|intenso|brillante|claro|oscuro|profundo|met[aá]lico|perlado))?$/i;
+/** D-155: etiqueta de tono de una lista («1N», «3C», «10W»). */
+const PATRON_TONO = /^[A-Z]?\d{1,2}[A-Z]{1,2}$/;
+/** D-155: encabezado de un grupo de tonos («N: Tonos Neutros»). */
+const PATRON_GRUPO_TONOS = /^[A-Z]{1,2}\s*:\s*(Tonos?\s+\p{L}+(?:\s+\p{L}+)?)$/u;
+/** D-155: hasta dónde, por debajo del título de la ficha, se busca su precio. */
+const DISTANCIA_TITULO_PRECIO = 140;
+/** D-155: hasta dónde (fracción del lado mayor de la página) una variante de color busca su ficha. */
+const DISTANCIA_MAXIMA_FICHA_COLOR = 0.3;
+/** D-155: hasta dónde, por encima del código, se busca su etiqueta de tono y su grupo. */
+const DISTANCIA_TONO = 80;
+const DISTANCIA_GRUPO_TONOS = 400;
+
+/** D-155: el producto principal del que una variante toma nombre, precio y contenido. */
+interface Ficha {
+  nombre: string;
+  descripcion: string | null;
+  precio: Precio;
+}
+
+/** El texto propio de un código, sin la ficha: el de su línea o el de su pila. */
+function etiquetaPropia(candidato: Candidato): string {
+  const enLinea = textoAntesDelCodigo(candidato.ancla);
+  return (enLinea !== '' ? enLinea : candidato.pila.lineas.map((l) => l.texto).join(' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** D-155: una línea que es solo el bloque de precio («US$ 20.40», «OFERTA US$ 12.00»). */
+const LINEA_DE_PRECIO = /^(?:OFERTA\s+)?US\$/i;
+
+/**
+ * Precio (vigente y normal) de la ficha que empieza en `desde`: la primera línea de precio por
+ * debajo o, si no hay, por encima, en su misma columna y sin cruzar un código.
+ */
+function precioDeLaFicha(desde: Linea, lineas: readonly Linea[], sentido: 'abajo' | 'arriba'): Precio | null {
+  let vigente: Linea | null = null;
+  let actual = desde;
+  for (let paso = 0; paso < 20; paso++) {
+    const siguiente =
+      sentido === 'abajo' ? siguienteAbajo(lineas, actual, desde) : siguienteArriba(lineas, actual, desde);
+    if (
+      siguiente === null ||
+      Math.abs(siguiente.y1 - desde.y1) > DISTANCIA_TITULO_PRECIO ||
+      siguiente.conCodigo
+    ) {
+      break;
+    }
+    if (LINEA_DE_PRECIO.test(siguiente.texto.trim()) && siguiente.precios.some((p) => !p.normal)) {
+      vigente = siguiente;
+      break;
+    }
+    actual = siguiente;
+  }
+  const valor = vigente?.precios.find((p) => !p.normal)?.valor;
+  if (vigente === null || valor === undefined) {
+    return null;
+  }
+  const lineaNormal = lineas
+    .filter(
+      (l) =>
+        l.precios.some((p) => p.normal) &&
+        mismaColumna(l, vigente) &&
+        l.y1 >= vigente.y1 &&
+        l.y1 - vigente.y1 <= DISTANCIA_PRECIO_NORMAL,
+    )
+    .toSorted((x, y) => x.y1 - y.y1)[0];
+  return {
+    vigente: valor,
+    normal: lineaNormal?.precios.find((p) => p.normal)?.valor ?? null,
+    tope: vigente,
+    lineas: [vigente],
+  };
+}
+
+/**
+ * D-155: ficha cuyo título nombra la variante («Hidratante» → «1. Base Hidratante» con su
+ * precio cerca). Si el número va en la línea de arriba («1. Base Líquida» / «Hidratante
+ * Cont. 30 g»), el título junta las dos. La descripción son el detalle hasta el contenido.
+ */
+function fichaPorTitulo(etiqueta: string, lineas: readonly Linea[]): Ficha | null {
+  const palabra = new RegExp(`(?:^|\\s)${etiqueta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\s)`, 'iu');
+  const fichas: Ficha[] = [];
+  for (const linea of lineas) {
+    const texto = linea.texto.trim();
+    if (
+      linea.conCodigo ||
+      linea.precios.length > 0 ||
+      !palabra.test(texto) ||
+      texto.split(/\s+/).length > 6 ||
+      texto.toLowerCase() === etiqueta.toLowerCase()
+    ) {
+      continue;
+    }
+    const encima = siguienteArriba(lineas, linea, linea);
+    const conNumeroArriba =
+      !esElementoNumerado(linea) &&
+      encima !== null &&
+      esElementoNumerado(encima) &&
+      linea.y1 - encima.y1 <= saltoMaximo(encima, linea, FACTOR_SALTO);
+    const inicio = conNumeroArriba && encima !== null ? encima : linea;
+    const [titulo = '', ...contenidoEnTitulo] = (conNumeroArriba && encima !== null
+      ? `${encima.texto.trim()} ${texto}`
+      : texto
+    ).split(CONTENIDO_EN_LINEA);
+    const precio = precioDeLaFicha(linea, lineas, 'abajo') ?? precioDeLaFicha(inicio, lineas, 'arriba');
+    if (precio === null) {
+      continue;
+    }
+    const debajo: string[] = [];
+    let actual = linea;
+    for (let paso = 0; paso < 6 && contenidoEnTitulo.length === 0; paso++) {
+      const siguiente = siguienteAbajo(lineas, actual, linea);
+      if (
+        siguiente === null ||
+        (precio.tope.y1 > linea.y1 && siguiente.y1 >= precio.tope.y1) ||
+        esRuido(siguiente) ||
+        siguiente.conCodigo ||
+        esElementoNumerado(siguiente) ||
+        siguiente.y1 - actual.y1 > saltoMaximo(actual, siguiente, FACTOR_SALTO)
+      ) {
+        break;
+      }
+      debajo.push(siguiente.texto.trim());
+      actual = siguiente;
+      if (PATRON_CONTENIDO.test(siguiente.texto)) {
+        break;
+      }
+    }
+    const detalle = contenidoEnTitulo.length > 0 ? contenidoEnTitulo : debajo;
+    // Sin el contenido impreso, el detalle podría ser texto publicitario: no se usa.
+    const conContenido = detalle.some((d) => PATRON_CONTENIDO.test(d));
+    fichas.push({
+      nombre: limpiarNombre(titulo),
+      descripcion: conContenido ? detalle.join(' ') : null,
+      precio,
+    });
+  }
+  // Ante dos fichas posibles no se adivina (RN-13).
+  return fichas.length === 1 ? fichas[0] : null;
+}
+
+/**
+ * D-155: ficha más cercana para una variante de color («Negro CÓD. 4683» junto a «Uniquecil
+ * Extra XL / Rímel Alargador / Cont. 9 g / US$ 12.00»). Solo valen las ofertas que no son el
+ * precio de otro producto con nombre propio.
+ */
+function fichaCercana(
+  variante: Candidato,
+  candidatos: readonly Candidato[],
+  esVariante: (c: Candidato) => boolean,
+  lineas: readonly Linea[],
+  pagina: PaginaTexto,
+): Ficha | null {
+  const propias = new Set(
+    candidatos
+      .filter((c) => !esVariante(c) && c.precio !== null)
+      .flatMap((c) => c.precio?.lineas ?? []),
+  );
+  const donde = centro(variante.ancla);
+  const ladoMayor = Math.max(pagina.ancho, pagina.alto);
+  let mejor: { linea: Linea; distancia: number } | null = null;
+  for (const linea of lineas) {
+    if (linea.conCodigo || propias.has(linea) || !linea.precios.some((p) => !p.normal)) {
+      continue;
+    }
+    if (esCombinacion(linea, lineas)) {
+      continue;
+    }
+    const { x, y } = centro(linea);
+    const distancia = Math.hypot(x - donde.x, y - donde.y);
+    if (distancia <= ladoMayor * DISTANCIA_MAXIMA_FICHA_COLOR && (mejor === null || distancia < mejor.distancia)) {
+      mejor = { linea, distancia };
+    }
+  }
+  if (mejor === null) {
+    return null;
+  }
+  const vigente = mejor.linea.precios.find((p) => !p.normal)?.valor;
+  if (vigente === undefined) {
+    return null;
+  }
+  const { nombre, descripcion, recortado } = aNombreYDescripcion(
+    pilaDeNombre(mejor.linea, mejor.linea, lineas),
+  );
+  if (nombre === '' || recortado || COLOR_VARIANTE.test(nombre)) {
+    return null;
+  }
+  const lineaNormal = lineas
+    .filter(
+      (l) =>
+        l.precios.some((p) => p.normal) &&
+        mismaColumna(l, mejor.linea) &&
+        l.y1 >= mejor.linea.y1 &&
+        l.y1 - mejor.linea.y1 <= DISTANCIA_PRECIO_NORMAL,
+    )
+    .toSorted((a, b) => a.y1 - b.y1)[0];
+  return {
+    nombre,
+    descripcion,
+    precio: {
+      vigente,
+      normal: lineaNormal?.precios.find((p) => p.normal)?.valor ?? null,
+      tope: mejor.linea,
+      lineas: [mejor.linea],
+    },
+  };
+}
+
+/** D-155: «Tono 1N (Tonos Neutros)»: la etiqueta de tono y su grupo, por encima del código. */
+function tonoDe(ancla: Linea, lineas: readonly Linea[]): string | null {
+  const arriba = lineas
+    .filter((l) => l.y1 < ancla.y1 && Math.abs(l.x0 - ancla.x0) <= 12)
+    .toSorted((a, b) => b.y1 - a.y1);
+  const tono = arriba.find(
+    (l) => PATRON_TONO.test(l.texto.trim()) && ancla.y1 - l.y1 <= DISTANCIA_TONO,
+  );
+  if (tono === undefined) {
+    return null;
+  }
+  const grupo = arriba
+    .filter((l) => l.y1 <= tono.y1 && tono.y1 - l.y1 <= DISTANCIA_GRUPO_TONOS)
+    .map((l) => PATRON_GRUPO_TONOS.exec(l.texto.trim()))
+    .find((m) => m !== null);
+  return grupo ? `Tono: ${tono.texto.trim()} (${grupo[1]})` : `Tono: ${tono.texto.trim()}`;
+}
+
+// D-155, como en las variantes de ficha (D-104): hasta 3 palabras con peso («Rosa de mis Sueños»).
+const esCorta = (texto: string): boolean =>
+  texto !== '' &&
+  [...texto].length <= LONGITUD_MAXIMA_VARIANTE &&
+  texto.split(' ').filter((p) => !PALABRAS_DE_ENLACE.test(p)).length <= PALABRAS_MAXIMAS_VARIANTE &&
+  /^[\p{L}\s]+$/u.test(texto);
+/** D-155: primera palabra, en minúsculas. */
+const primera = (texto: string): string => (texto.split(/\s+/)[0] ?? '').toLowerCase();
+
+/**
+ * D-155 (regla del autor): una variante que solo se nombra por su tipo o su color
+ * («Hidratante CÓD. 5187», «Negro CÓD. 4683») es el mismo producto que su ficha: toma el
+ * nombre y el precio de la ficha, y su tono o color va a la descripción junto con el
+ * contenido. Ante la duda no se toca (RN-13).
+ */
+function heredarDeFichaPrincipal(
+  candidatos: readonly Candidato[],
+  lineas: readonly Linea[],
+  pagina: PaginaTexto,
+): Candidato[] {
+  const etiquetas = candidatos.map(etiquetaPropia);
+  const esColor = (i: number): boolean => COLOR_VARIANTE.test(etiquetas[i]);
+  // De una ficha con título (D-104): «Delineador en Gel» con sus colores o tonos.
+  const deFichaConTitulo = (c: Candidato): boolean =>
+    c.heredado === true && (c.tituloFicha ?? '') !== '';
+  const esVariante = (c: Candidato): boolean => {
+    const i = candidatos.indexOf(c);
+    return (
+      i >= 0 &&
+      c.codigo !== null &&
+      esCorta(etiquetas[i]) &&
+      (esColor(i) || c.precio === null || deFichaConTitulo(c))
+    );
+  };
+  return candidatos.map((c, i) => {
+    if (c.codigo === null || c.combinacion !== undefined || c.nombreFijo !== undefined || !esVariante(c)) {
+      return c;
+    }
+    const etiqueta = etiquetas[i];
+    // Primero la ficha que la nombra («Base Hidratante»); si no, la de su precio o la más cercana.
+    const ficha =
+      fichaPorTitulo(etiqueta, lineas) ??
+      (c.precio !== null
+        ? fichaDeSuPrecio(c, c.precio, lineas)
+        : esColor(i)
+          ? fichaCercana(c, candidatos, esVariante, lineas, pagina)
+          : null);
+    // «Totalist Crema Aclarante» bajo «Totalist Crema SPF 30» ya es un nombre propio, no un tono.
+    if (ficha === null || primera(etiqueta) === primera(ficha.nombre)) {
+      return c;
+    }
+    const detalle =
+      tonoDe(c.ancla, lineas) ??
+      (esColor(i) ? `Color: ${etiqueta}` : deFichaConTitulo(c) ? `Tono: ${etiqueta}` : null);
+    return {
+      ...c,
+      precio: ficha.precio,
+      compartido: true,
+      nombreFijo: ficha.nombre,
+      descripcionFija: componerDescripcion([detalle, ficha.descripcion]),
+    };
+  });
+}
+
+/**
+ * D-155: la ficha de una variante que ya tiene precio es la del bloque de ese precio: su
+ * nombre es el texto sobre el precio (o el título de la ficha, si se heredó) y su contenido.
+ */
+function fichaDeSuPrecio(c: Candidato, precio: Precio, lineas: readonly Linea[]): Ficha | null {
+  const { nombre, descripcion, recortado } = aNombreYDescripcion(
+    pilaDeNombre(precio.tope, precio.tope, lineas),
+  );
+  const titulo = (c.tituloFicha ?? '').trim();
+  // Un título demasiado largo (promoción de varios productos) o recortado no es confiable.
+  const elegido = titulo !== '' ? (titulo.length <= LONGITUD_MAXIMA_TITULO ? titulo : '') : recortado ? '' : nombre;
+  if (elegido === '' || COLOR_VARIANTE.test(elegido) || elegido.split(' ').length < 2) {
+    return null;
+  }
+  return { nombre: elegido, descripcion, precio };
+}
+
 /**
  * Perfil Yanbal (`CÓD. 43873`, precios `US$ 35.00`): extrae los borradores de
  * todas las páginas. Los productos se reconocen por su «CÓD.»; el precio y el
@@ -1693,8 +2011,16 @@ export function extraerBorradoresYanbal(
         candidato.codigo,
       );
       // D-153: el nombre sin «Eau de Parfum»; el tipo, el contenido y las notas, a la descripción.
-      const { nombre, tipo } = limpiarNombreFragancia(nombreCompleto);
-      const descripcion = componerDescripcion([tipo, descripcionLeida, notas.get(posicion)]);
+      const { nombre: nombreLimpio, tipo } = limpiarNombreFragancia(nombreCompleto);
+      // D-155: el contenido («Cont. 30 g») nunca queda en el nombre.
+      const [nombreSinContenido = '', ...contenido] = nombreLimpio.split(CONTENIDO_EN_LINEA);
+      const nombre = nombreSinContenido.trim();
+      const descripcion = componerDescripcion([
+        tipo,
+        candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida,
+        ...contenido,
+        notas.get(posicion),
+      ]);
       const precio = candidato.precio?.vigente ?? null;
       const precioNormal = candidato.precio?.normal ?? null;
       const persistentes: (
