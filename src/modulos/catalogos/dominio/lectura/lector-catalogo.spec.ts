@@ -49,8 +49,8 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
     expect(borrador).toMatchObject({
       pagina: 9,
       codigo: '236',
-      nombre: 'Liberatta Parfum',
-      descripcion: 'Cont. 50 ml',
+      nombre: 'Liberatta',
+      descripcion: 'Perfume (Parfum). Cont. 50 ml.',
       precio: '41.00',
       precioNormal: '82.00',
       advertencias: ['PRECIO_EN_OFERTA'],
@@ -93,7 +93,7 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
     expect(borradores[1]).toMatchObject({
       codigo: '5193',
       nombre: 'Hidratante',
-      descripcion: 'Cont. 30 g',
+      descripcion: 'Cont. 30 g.',
       precio: '12.00',
     });
   });
@@ -160,7 +160,7 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
     });
     expect(porCodigo.get('2043')).toMatchObject({
       codigo: '2043',
-      nombre: 'Solo EDL Parfum',
+      nombre: 'Solo',
       precio: '34.00',
     });
   });

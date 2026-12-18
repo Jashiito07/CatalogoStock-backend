@@ -11,6 +11,11 @@ import {
   nombreDeBorrador,
   partirNombreLargo,
 } from './nombre-borrador.js';
+import {
+  componerDescripcion,
+  limpiarNombreFragancia,
+  PATRON_NOTAS,
+} from './descripcion-producto.js';
 import { normalizarPrecio } from './precio-catalogo.js';
 import { type BloqueTexto, type PaginaTexto, zonaDeLineas } from './texto-pagina.js';
 
@@ -1556,6 +1561,96 @@ function heredarDeLaLista(
   return resultado;
 }
 
+/** D-153: cuántas líneas como máximo se juntan en un párrafo de notas del aroma. */
+const LINEAS_MAXIMAS_NOTAS = 3;
+/** D-153: distancia máxima (fracción del lado mayor de la página) entre las notas y su producto. */
+const DISTANCIA_MAXIMA_NOTAS = 0.3;
+
+const centro = (b: BloqueTexto): { x: number; y: number } => ({
+  x: (b.x0 + b.x1) / 2,
+  y: (b.y0 + b.y1) / 2,
+});
+
+/** D-153: productos que llevan notas de aroma (perfumes, colonias, lociones, sets de fragancia). */
+const ES_FRAGANCIA =
+  /\b(?:parfum|toilette|cologne|colonia|perfum\w*|fragancia|loci[oó]n|body\s+mist|splash|elixir)\b/i;
+
+/** La primera palabra del nombre limpio, para reconocer los productos de la misma línea. */
+const familia = (nombre: string): string =>
+  (limpiarNombreFragancia(nombre).nombre.split(' ')[0] ?? '').toLowerCase();
+
+/**
+ * D-153: párrafos que describen el aroma («Con notas de rosa blanca, canela…», «Aroma floral») y a
+ * qué productos de la página van: al más cercano (si está cerca) y a los de su misma línea de
+ * fragancia (misma primera palabra). Solo se usa texto impreso en la página (DEC-105).
+ */
+function notasDeLaPagina(
+  lineas: readonly Linea[],
+  candidatos: readonly Candidato[],
+  nombres: readonly string[],
+  pagina: PaginaTexto,
+): Map<number, string> {
+  const resultado = new Map<number, string>();
+  const usadas = new Set<Linea>();
+  const ladoMayor = Math.max(pagina.ancho, pagina.alto);
+  for (const linea of lineas) {
+    if (usadas.has(linea) || linea.conCodigo || linea.precios.length > 0 || !PATRON_NOTAS.test(linea.texto.trim())) {
+      continue;
+    }
+    const parrafo = [linea];
+    usadas.add(linea);
+    for (const siguiente of lineas) {
+      const previa = parrafo[parrafo.length - 1];
+      if (parrafo.length >= LINEAS_MAXIMAS_NOTAS || /[.!?]$/.test(previa.texto.trim())) {
+        break;
+      }
+      if (
+        usadas.has(siguiente) ||
+        siguiente.conCodigo ||
+        siguiente.precios.length > 0 ||
+        siguiente.y0 < previa.y1 - 1 ||
+        siguiente.y0 - previa.y1 > previa.altura * 0.9 ||
+        Math.abs(siguiente.x0 - previa.x0) > 4
+      ) {
+        continue;
+      }
+      parrafo.push(siguiente);
+      usadas.add(siguiente);
+    }
+    // «Intensidad ●●●●●» es una etiqueta del catálogo, no parte de las notas.
+    const texto = parrafo
+      .map((l) => l.texto.trim())
+      .join(' ')
+      .replace(/\s*\bIntensidad\b.*$/i, '')
+      .trim();
+    const donde = centro(linea);
+    let mejor = -1;
+    let distanciaMejor = Number.POSITIVE_INFINITY;
+    candidatos.forEach((c, i) => {
+      if (!ES_FRAGANCIA.test(nombres[i])) {
+        return;
+      }
+      const { x, y } = centro(c.ancla);
+      const distancia = Math.hypot(x - donde.x, y - donde.y);
+      if (distancia < distanciaMejor) {
+        distanciaMejor = distancia;
+        mejor = i;
+      }
+    });
+    if (mejor < 0 || ladoMayor <= 0 || distanciaMejor > ladoMayor * DISTANCIA_MAXIMA_NOTAS) {
+      continue;
+    }
+    const suFamilia = familia(nombres[mejor]);
+    nombres.forEach((nombre, i) => {
+      const mismaLinea = suFamilia.length >= 3 && familia(nombre) === suFamilia;
+      if ((i === mejor || mismaLinea) && !resultado.has(i)) {
+        resultado.set(i, texto);
+      }
+    });
+  }
+  return resultado;
+}
+
 /**
  * Perfil Yanbal (`CÓD. 43873`, precios `US$ 35.00`): extrae los borradores de
  * todas las páginas. Los productos se reconocen por su «CÓD.»; el precio y el
@@ -1569,13 +1664,22 @@ export function extraerBorradoresYanbal(
   completarConLaVecina(leidas);
   asignarCombinaciones(leidas);
   for (const pagina of paginas) {
-    (leidas.get(pagina.numero)?.candidatos ?? []).forEach((candidato, posicion) => {
+    const leida = leidas.get(pagina.numero);
+    const candidatosPagina = leida?.candidatos ?? [];
+    const separados = candidatosPagina.map((c) => aNombreYDescripcion(c.pila));
+    const notas = notasDeLaPagina(
+      leida?.lineas ?? [],
+      candidatosPagina,
+      separados.map((s, i) => candidatosPagina[i].nombreFijo ?? s.nombre),
+      pagina,
+    );
+    candidatosPagina.forEach((candidato, posicion) => {
       const {
         nombre: textoNombre,
-        descripcion,
+        descripcion: descripcionLeida,
         recortado,
-      } = aNombreYDescripcion(candidato.pila);
-      const nombre = nombreDeBorrador(
+      } = separados[posicion];
+      const nombreCompleto = nombreDeBorrador(
         (candidato.combinacion !== undefined
           ? nombreDeCombinacion(
               candidato.nombreFijo ?? textoNombre,
@@ -1588,6 +1692,9 @@ export function extraerBorradoresYanbal(
             : textoNombre),
         candidato.codigo,
       );
+      // D-153: el nombre sin «Eau de Parfum»; el tipo, el contenido y las notas, a la descripción.
+      const { nombre, tipo } = limpiarNombreFragancia(nombreCompleto);
+      const descripcion = componerDescripcion([tipo, descripcionLeida, notas.get(posicion)]);
       const precio = candidato.precio?.vigente ?? null;
       const precioNormal = candidato.precio?.normal ?? null;
       const persistentes: (

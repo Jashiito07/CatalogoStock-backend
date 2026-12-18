@@ -100,6 +100,26 @@ export function validarCodigoCatalogo(entrada: unknown): string {
   return codigo;
 }
 
+/** D-153: largo máximo de la descripción breve de un producto del catálogo. */
+export const LONGITUD_MAXIMA_DESCRIPCION_CODIGO = 300;
+export const MENSAJE_DESCRIPCION_CODIGO_INVALIDA =
+  'La descripción debe tener como máximo 300 caracteres.';
+
+/** D-153: descripción de hasta 300 caracteres; vacía o `null` la quita. */
+export function validarDescripcionCodigo(entrada: unknown): string | null {
+  if (entrada === null) {
+    return null;
+  }
+  if (typeof entrada !== 'string') {
+    throw errorDeCampo('descripcion', MENSAJE_DESCRIPCION_CODIGO_INVALIDA);
+  }
+  const limpia = entrada.trim().replace(/\s+/g, ' ');
+  if ([...limpia].length > LONGITUD_MAXIMA_DESCRIPCION_CODIGO) {
+    throw errorDeCampo('descripcion', MENSAJE_DESCRIPCION_CODIGO_INVALIDA);
+  }
+  return limpia === '' ? null : limpia;
+}
+
 /** Nombre de 2 a 160 caracteres tras recortar y unir espacios repetidos. */
 export function validarNombreCodigo(entrada: unknown): string {
   if (typeof entrada !== 'string') {
@@ -158,6 +178,8 @@ export interface CodigoCatalogoPublico {
   idCatalogo: string;
   codigo: string;
   nombre: string;
+  /** D-153: descripción breve (tipo, contenido y notas del PDF; editable). `null` si no hay. */
+  descripcion: string | null;
   precio: string | null;
   precioNormal: string | null;
   pagina: number;
@@ -185,6 +207,8 @@ export interface DatosCodigoCatalogo {
   pagina: number;
   advertencias: AdvertenciaCodigo[];
   corregido: boolean;
+  /** D-153: `null` o ausente en catálogos leídos antes de esta versión. */
+  descripcion?: string | null;
   combinacion?: CombinacionCodigo | null;
   /** D-119: `null` si el lector no la obtuvo (catálogos leídos antes de esta versión). */
   zona?: ZonaPagina | null;
@@ -200,6 +224,8 @@ export interface CambiosCodigoCatalogo {
   precio?: unknown;
   /** `null` quita el precio normal (no hay oferta). */
   precioNormal?: unknown;
+  /** D-153: `null` o texto vacío quita la descripción. */
+  descripcion?: unknown;
 }
 
 /** El precio normal solo tiene sentido si es mayor que el de oferta. */
@@ -237,6 +263,9 @@ export class CodigoCatalogo {
   }
   get nombre(): string {
     return this.datos.nombre;
+  }
+  get descripcion(): string | null {
+    return this.datos.descripcion ?? null;
   }
   get precio(): string | null {
     return this.datos.precio;
@@ -294,9 +323,14 @@ export class CodigoCatalogo {
         throw errorDeCampo('precioNormal', MENSAJE_PRECIO_NORMAL_INVALIDO);
       }
     }
+    const descripcion =
+      cambios.descripcion === undefined
+        ? this.descripcion
+        : validarDescripcionCodigo(cambios.descripcion);
     return new CodigoCatalogo({
       ...this.datos,
       nombre,
+      descripcion,
       precio,
       // Si se baja el precio normal por debajo del nuevo precio, deja de ser oferta.
       precioNormal: precioNormalCoherente(precio, precioNormal),
@@ -348,6 +382,7 @@ export class CodigoCatalogo {
   aPublico(): CodigoCatalogoPublico {
     return {
       ...this.datos,
+      descripcion: this.descripcion,
       advertencias: [...this.datos.advertencias],
       combinacion: this.combinacion,
       zona: this.zona,
@@ -500,6 +535,9 @@ function indiceDesdeLectura(
         idCatalogo,
         codigo,
         nombre: nombre.length >= LONGITUD_MINIMA_NOMBRE_CODIGO ? nombre : `Código ${codigo}`,
+        descripcion: borrador.descripcion
+          ? [...borrador.descripcion].slice(0, LONGITUD_MAXIMA_DESCRIPCION_CODIGO).join('')
+          : null,
         precio: borrador.precio,
         precioNormal: precioNormalCoherente(borrador.precio, borrador.precioNormal),
         pagina: borrador.pagina,

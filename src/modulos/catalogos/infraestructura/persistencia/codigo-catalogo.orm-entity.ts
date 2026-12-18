@@ -94,6 +94,10 @@ export class CodigoCatalogoOrmEntity {
   @Column({ name: 'zona_alto', type: 'numeric', precision: 5, scale: 2, nullable: true })
   zonaAlto: string | null;
 
+  /** D-153: descripción breve del producto. Migración: AgregarDescripcionCodigos. */
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  descripcion: string | null;
+
   /** REV2 (D-131): color del tono, #rrggbb en minúsculas. Migración: AgregarColorRecorteCodigos. */
   @Column({ type: 'varchar', length: 7, nullable: true })
   color: string | null;

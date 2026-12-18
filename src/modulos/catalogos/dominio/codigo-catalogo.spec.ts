@@ -2,6 +2,7 @@ import type { BorradorExtraido } from './lectura/borrador-extraido.js';
 import {
   CodigoCatalogo,
   codigosDesdeLectura,
+  MENSAJE_DESCRIPCION_CODIGO_INVALIDA,
   MENSAJE_NOMBRE_CODIGO_INVALIDO,
   MENSAJE_PRECIO_CODIGO_INVALIDO,
   MENSAJE_PRECIO_NORMAL_INVALIDO,
@@ -63,6 +64,16 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
   });
 
   describe('índice desde la lectura del PDF', () => {
+    it('D-153: guarda la descripción que propone el lector', () => {
+      const [codigo] = codigosDesdeLectura(
+        ID_CATALOGO,
+        [borrador({ descripcion: 'Perfume (Parfum). Cont. 50 ml.' })],
+        idsSecuenciales(),
+      );
+      expect(codigo.descripcion).toBe('Perfume (Parfum). Cont. 50 ml.');
+      expect(codigosDesdeLectura(ID_CATALOGO, [borrador({})], idsSecuenciales())[0].descripcion).toBeNull();
+    });
+
     it('guarda código, nombre, precio de oferta y precio normal, en el orden del PDF', () => {
       const indice = codigosDesdeLectura(
         ID_CATALOGO,
@@ -233,6 +244,17 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
   });
 
   describe('corrección del Vendedor', () => {
+    it('D-153: el Vendedor escribe, cambia o quita la descripción breve (máx. 300)', () => {
+      const conDescripcion = base().corregir({ descripcion: '  Perfume   floral.  ' });
+      expect(conDescripcion.descripcion).toBe('Perfume floral.');
+      expect(conDescripcion.aPublico().descripcion).toBe('Perfume floral.');
+      expect(conDescripcion.corregir({ nombre: 'Ohm Now' }).descripcion).toBe('Perfume floral.');
+      expect(conDescripcion.corregir({ descripcion: '' }).descripcion).toBeNull();
+      expect(conDescripcion.corregir({ descripcion: null }).descripcion).toBeNull();
+      expect(() => base().corregir({ descripcion: 'x'.repeat(301) })).toThrow(MENSAJE_DESCRIPCION_CODIGO_INVALIDA);
+      expect(() => base().corregir({ descripcion: 5 })).toThrow(MENSAJE_DESCRIPCION_CODIGO_INVALIDA);
+    });
+
     it('cambia nombre y precios, queda corregido y sin advertencias', () => {
       const corregido = base().corregir({ nombre: '  Ohm  Now ', precio: '35', precioNormal: '70' });
       expect(corregido.aPublico()).toMatchObject({
