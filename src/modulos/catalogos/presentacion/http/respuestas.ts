@@ -78,6 +78,8 @@ export interface RespuestaCodigoCliente {
   /** Precio normal, solo como referencia tachada; `null` si no hay oferta. */
   precioNormal: string | null;
   pagina: number;
+  /** D-153: descripción breve (tipo, contenido y notas del aroma); `null` si no hay. */
+  descripcion: string | null;
   /** D-109: oferta «2 X 1» del catálogo; el precio es por unidad y se combinan sus códigos. */
   dosPorUno: boolean;
   /**
@@ -100,6 +102,7 @@ export interface RespuestaCodigoVendedor {
   id: string;
   codigo: string;
   nombre: string;
+  descripcion: string | null;
   precio: string | null;
   precioNormal: string | null;
   pagina: number;
@@ -126,6 +129,7 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     id: codigo.id,
     codigo: codigo.codigo,
     nombre: codigo.nombre,
+    descripcion: codigo.descripcion,
     // Solo llegan aquí códigos pedibles (con precio).
     precio: codigo.precio ?? '',
     precioNormal: codigo.precioNormal,
@@ -144,6 +148,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     id: codigo.id,
     codigo: codigo.codigo,
     nombre: codigo.nombre,
+    descripcion: codigo.descripcion,
     precio: codigo.precio,
     precioNormal: codigo.precioNormal,
     pagina: codigo.pagina,
