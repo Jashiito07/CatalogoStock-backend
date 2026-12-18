@@ -617,15 +617,18 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     ]);
 
     expect(borradores).toHaveLength(2);
+    // D-155: el nombre es el de la ficha y el tono va a la descripción.
     expect(borradores[0]).toMatchObject({
       codigo: '4082',
-      nombre: 'Hydra-Lip Labial Larga – Rosa de mis Sueños',
+      nombre: 'Hydra-Lip Labial Larga',
+      descripcion: 'Tono: Rosa de mis Sueños.',
       precio: '18.00',
       advertencias: ['OFERTA_DOS_POR_UNO'],
     });
     expect(borradores[1]).toMatchObject({
       codigo: '6303',
-      nombre: 'Hydra-Lip Labial Larga – Pink Coral',
+      nombre: 'Hydra-Lip Labial Larga',
+      descripcion: 'Tono: Pink Coral.',
       precio: '18.00',
       advertencias: ['OFERTA_DOS_POR_UNO'],
     });
@@ -864,6 +867,171 @@ describe('D-103 y D-104: sets y ofertas con precio compartido (catálogo Yanbal,
       precio: null,
       advertencias: ['SIN_PRECIO'],
     });
+  });
+});
+
+describe('D-155: variantes por tipo, tono o color toman el nombre y el precio de su ficha (catálogo Yanbal)', () => {
+  it('lista de tonos de bases: el tipo elige la ficha («1. Base Hidratante») y el tono va a la descripción', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(56, [
+        l('N: Tonos Neutros', 17, 40),
+        l('1N', 17, 52),
+        l('Hidratante CÓD. 5187', 17, 65),
+        l('Matificante CÓD. 5197', 17, 75),
+        l('Base Hidratante y Base Matificante', 136, 88, 11),
+        l('2. Base Matificante', 340, 194, 11),
+        l('Para piel mixta-grasa.', 340, 204),
+        l('De cobertura modulable', 340, 214),
+        l('media a alta. Cont. 30 g', 340, 224),
+        l('OFERTA', 340, 270, 6),
+        l('US$ 20.40', 340, 285, 14),
+        l('P. Normal US$ 34.00', 340, 310),
+        l('C: Tonos Cálidos', 17, 455),
+        l('1. Base Hidratante', 136, 464, 11),
+        l('2C', 17, 467),
+        l('Para piel seca-mixta.', 136, 474),
+        l('Hidratante CÓD. 5189', 17, 480),
+        l('De cobertura modulable', 136, 484),
+        l('media a alta. Cont. 30 g', 136, 494),
+        l('OFERTA', 136, 553, 6),
+        l('US$ 20.40', 136, 568, 14),
+        l('P. Normal US$ 34.00', 136, 593),
+      ]),
+    ]);
+
+    const porCodigo = new Map(borradores.map((b) => [b.codigo, b]));
+    expect(porCodigo.get('5187')).toMatchObject({
+      nombre: 'Base Hidratante',
+      descripcion: 'Tono: 1N (Tonos Neutros). Para piel seca-mixta. De cobertura modulable media a alta. Cont. 30 g.',
+      precio: '20.40',
+      precioNormal: '34.00',
+      advertencias: ['PRECIO_HEREDADO', 'PRECIO_EN_OFERTA'],
+    });
+    expect(porCodigo.get('5197')).toMatchObject({
+      nombre: 'Base Matificante',
+      descripcion: 'Tono: 1N (Tonos Neutros). Para piel mixta-grasa. De cobertura modulable media a alta. Cont. 30 g.',
+      precio: '20.40',
+    });
+    expect(porCodigo.get('5189')).toMatchObject({
+      nombre: 'Base Hidratante',
+      descripcion: expect.stringMatching(/^Tono: 2C \(Tonos Cálidos\)\./),
+    });
+  });
+
+  it('título en dos líneas con el precio encima («1. Base Líquida» / «Hidratante Cont. 30 g»)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(57, [
+        l('OFERTA', 407, 25, 11),
+        l('US$ 18.70', 407, 47, 14),
+        l('P. Normal US$ 34.00', 407, 72),
+        l('1. Base Líquida', 407, 95),
+        l('Hidratante Cont. 30 g', 407, 105),
+        l('2. Base Líquida', 407, 118),
+        l('Matificante Cont. 30 g', 407, 128),
+        l('4N', 51, 648),
+        l('Hidratante', 51, 661),
+        l('CÓD. 5192', 51, 671),
+        l('Matificante', 51, 681),
+        l('CÓD. 5202', 51, 691),
+      ]),
+    ]);
+
+    const porCodigo = new Map(borradores.map((b) => [b.codigo, b]));
+    expect(porCodigo.get('5192')).toMatchObject({
+      nombre: 'Base Líquida Hidratante',
+      descripcion: 'Tono: 4N. Cont. 30 g.',
+      precio: '18.70',
+      precioNormal: '34.00',
+    });
+    expect(porCodigo.get('5202')).toMatchObject({
+      nombre: 'Base Líquida Matificante',
+      descripcion: 'Tono: 4N. Cont. 30 g.',
+      precio: '18.70',
+    });
+  });
+
+  it('colores sueltos junto a una ficha sin código: mismo nombre y precio, el color a la descripción', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(62, [
+        l('Iron Infinity Rímel Metálico', 51, 414),
+        l('Uniquecil Extra XL', 255, 414),
+        l('Alargador Cont. 4 g', 51, 424),
+        l('Rímel Alargador', 255, 424),
+        l('Cont. 9 g', 255, 434),
+        l('OFERTA', 51, 437, 6),
+        l('OFERTA', 255, 447, 6),
+        l('US$ 12.00', 51, 452, 14),
+        l('US$ 12.00', 255, 462, 14),
+        l('P. Normal US$ 20.00', 51, 477),
+        l('P. Normal US$ 20.00', 255, 487),
+        l('CÓD. 1816', 51, 489),
+        l('Negro CÓD. 4683', 294, 546),
+        l('Marrón CÓD. 5013', 293, 592),
+      ]),
+    ]);
+
+    const porCodigo = new Map(borradores.map((b) => [b.codigo, b]));
+    expect(porCodigo.get('1816')).toMatchObject({
+      nombre: 'Iron Infinity Rímel Metálico Alargador',
+      descripcion: 'Cont. 4 g.',
+    });
+    for (const [codigo, color] of [
+      ['4683', 'Negro'],
+      ['5013', 'Marrón'],
+    ] as const) {
+      expect(porCodigo.get(codigo)).toMatchObject({
+        nombre: 'Uniquecil Extra XL Rímel Alargador',
+        descripcion: `Color: ${color}. Cont. 9 g.`,
+        precio: '12.00',
+        precioNormal: '20.00',
+        advertencias: ['PRECIO_HEREDADO', 'PRECIO_EN_OFERTA'],
+      });
+    }
+  });
+
+  it('ante la duda no se toca: colores lejos de toda ficha siguen sin precio (RN-13)', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(65, [
+        l('SET', 408, 25, 11),
+        l('US$ 20.50', 408, 47, 14),
+        l('1. Delineador Líquido', 408, 92),
+        l('Azul', 94, 644),
+        l('CÓD. 5491', 94, 654),
+        l('Negro', 262, 644),
+        l('CÓD. 5488', 262, 654),
+      ]),
+    ]);
+
+    expect(borradores.map((b) => [b.codigo, b.nombre, b.precio])).toEqual([
+      ['5491', 'Azul', null],
+      ['5488', 'Negro', null],
+    ]);
+  });
+
+  it('una variante que ya tiene nombre propio con la misma marca no se renombra', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(102, [
+        l('Hidratante Totalist', 51, 300),
+        l('Totalist Crema Aclarante', 51, 320),
+        l('Hidratante CÓD. 28', 51, 330),
+      ]),
+    ]);
+
+    expect(borradores[0]).toMatchObject({ codigo: '28', precio: null });
+    expect(borradores[0]?.nombre).not.toBe('Hidratante Totalist');
+  });
+
+  it('el contenido («Cont. 50 ml») nunca queda en el nombre', () => {
+    const [borrador] = extraerBorradoresYanbal([
+      pagina(20, [
+        l('OFERTA', 51, 80, 6),
+        l('US$ 25.00', 51, 95, 14),
+        l('Crema Corporal Cont. 200 ml', 51, 60),
+        l('CÓD. 1234', 51, 110),
+      ]),
+    ]);
+
+    expect(borrador?.nombre).not.toMatch(/Cont\./);
   });
 });
 
