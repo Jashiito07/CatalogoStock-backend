@@ -3,6 +3,7 @@ import {
   colorDeTono,
   coloresDePagina,
   nombreDelProducto,
+  textosFueraDeLaFoto,
   type PixelesPagina,
   recorteDeProducto,
   recorteSugerido,
@@ -98,5 +99,15 @@ describe('zonaSinTexto y recorteDeProducto (D-139)', () => {
     const lleno = [{ x: 0, y: 0, ancho: 100, alto: 100 }];
     expect(zonaSinTexto(lleno, codigo)).toBeNull();
     expect(recorteDeProducto(codigo, lleno)).toEqual(recorteSugerido(codigo));
+  });
+});
+
+describe('textosFueraDeLaFoto (D-158)', () => {
+  it('quita las marcas sueltas y las líneas cortas aisladas; deja los bloques de texto', () => {
+    const titulo = { x: 15, y: 6, ancho: 35, alto: 1.5 };
+    const subtitulo = { x: 15, y: 8, ancho: 6, alto: 1.5 }; // corta, pero junto al título
+    const marca = { x: 25, y: 71, ancho: 0.9, alto: 1.5 };
+    const envase = { x: 25, y: 61, ancho: 8, alto: 1.1 };
+    expect(textosFueraDeLaFoto([titulo, subtitulo, marca, envase])).toEqual([titulo, subtitulo]);
   });
 });

@@ -228,3 +228,26 @@ export const LADO_MINIMO_FOTO = 12;
 export function recorteDeProducto(zonaCodigos: ZonaPagina, textos: readonly ZonaPagina[]): ZonaPagina {
   return zonaSinTexto(textos, zonaCodigos) ?? recorteSugerido(zonaCodigos);
 }
+
+/** Un texto más angosto que esto (en %) es una marca suelta: «1», «2», un símbolo. */
+export const ANCHO_MARCA_SUELTA = 2;
+/** Una línea más corta que esto (en %) y sin otro texto a menos de `DISTANCIA_TEXTO_VECINO` es suelta. */
+export const ANCHO_LINEA_SUELTA = 10;
+export const DISTANCIA_TEXTO_VECINO = 3;
+
+/** Distancia entre dos zonas (0 si se tocan). */
+const separacion = (a: ZonaPagina, b: ZonaPagina) =>
+  Math.max(a.x - (b.x + b.ancho), b.x - (a.x + a.ancho), a.y - (b.y + b.alto), b.y - (a.y + a.alto), 0);
+
+/**
+ * D-158: en la foto de un SET «Elige 1 + 1» van los dos productos juntos, con marcas sueltas («1»,
+ * «2») y lo impreso en los envases. Esos textos van **dentro** de la foto: se quitan para que no la
+ * partan en pedazos (C13 p. 65: el recorte del delineador terminaba en la bolsa de regalo). Solo se
+ * usa con los SET de combinación; el resto de las páginas sigue igual.
+ */
+export function textosFueraDeLaFoto(textos: readonly ZonaPagina[]): ZonaPagina[] {
+  const reales = textos.filter((t) => t.ancho >= ANCHO_MARCA_SUELTA);
+  return reales.filter(
+    (t) => t.ancho >= ANCHO_LINEA_SUELTA || reales.some((o) => o !== t && separacion(t, o) < DISTANCIA_TEXTO_VECINO),
+  );
+}
