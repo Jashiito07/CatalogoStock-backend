@@ -18,7 +18,9 @@ import {
   tieneOpcion,
   unirZonas,
 } from '../../dominio/lectura/aspecto-revista.js';
-import type { ZonaPagina } from '../../dominio/lectura/texto-pagina.js';
+import { type PaginaTexto, type ZonaPagina, zonaDeLineas } from '../../dominio/lectura/texto-pagina.js';
+import { recortesPorFoto, type ProductoEnPagina } from '../../dominio/lectura/fotos-pagina.js';
+import type { LectorPdf } from '../puertos/lector-pdf.puerto.js';
 import { colorPorNombre } from '../../dominio/lectura/color-por-nombre.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
 
@@ -48,7 +50,20 @@ export class GenerarPaginasCatalogoCasoUso {
     private readonly renderizador: RenderizadorPaginas,
     /** REV2: para guardar el color de los tonos y el recorte de la foto (D-130, D-131). */
     private readonly codigos?: CodigoCatalogoRepositorio,
+    /** D-160: el texto de cada página, para ubicar las fotos de los productos en la imagen. */
+    private readonly lector?: LectorPdf,
   ) {}
+
+  /** D-160: el texto de cada página por número; vacío si no hay lector o el PDF no se pudo leer. */
+  private async textosDe(bytes: Uint8Array): Promise<Map<number, PaginaTexto>> {
+    if (this.lector === undefined || this.codigos === undefined) return new Map();
+    try {
+      return new Map((await this.lector.leer(bytes)).map((p) => [p.numero, p]));
+    } catch {
+      // Sin texto se usa el recorte de la lectura (D-139): las páginas igual se dibujan.
+      return new Map();
+    }
+  }
 
   /**
    * Los ids de los códigos de cada página, contando también las otras páginas donde aparecen
@@ -83,14 +98,16 @@ export class GenerarPaginasCatalogoCasoUso {
       await this.almacen.eliminarPaginas(catalogo.carpetaPaginas);
       const { porPagina, actuales } = await this.codigosPorPagina(catalogo.id);
       const cambiados = new Set<string>();
-      const total = await this.renderizador.dibujar(await aBytes(archivo.contenido), async (numero, imagenes, pixeles) => {
+      const bytes = await aBytes(archivo.contenido);
+      const textos = await this.textosDe(bytes);
+      const total = await this.renderizador.dibujar(bytes, async (numero, imagenes, pixeles) => {
         for (const [tamanio, contenido] of Object.entries(imagenes) as [TamanioPagina, Uint8Array][]) {
           await this.almacen.guardarPagina(catalogo.carpetaPaginas, nombreArchivoPagina(numero, tamanio), contenido);
         }
         const ids = porPagina.get(numero);
         if (pixeles !== undefined && ids !== undefined) {
           const deLaPagina = ids.map((id) => actuales.get(id)).filter((c): c is CodigoCatalogo => c !== undefined);
-          for (const codigo of aspectosDePagina(numero, deLaPagina, pixeles)) {
+          for (const codigo of aspectosDePagina(numero, deLaPagina, pixeles, textos.get(numero))) {
             actuales.set(codigo.id, codigo);
             cambiados.add(codigo.id);
           }
@@ -130,6 +147,8 @@ export function aspectosDePagina(
   numero: number,
   codigos: readonly CodigoCatalogo[],
   pixeles: PixelesPagina,
+  /** D-160: el texto de la página; con él, el recorte sale de la foto que se ve en la imagen. */
+  texto?: PaginaTexto,
 ): CodigoCatalogo[] {
   const conZona = codigos
     .map((c) => ({ c, ...aparicion(c, numero) }))
@@ -167,7 +186,85 @@ export function aspectosDePagina(
       }
     }
   }
-  return cambiados;
+  return texto === undefined ? cambiados : conFotosDeLaImagen(numero, conZona, cambiados, pixeles, texto);
+}
+
+/** «2. Hidratante Reparador…»: el número de un producto en una lista numerada. */
+const PATRON_NUMERADO = /^(\d{1,2})\s*[.)]\s+\p{L}/u;
+
+/**
+ * D-160: el recorte de cada producto sale de la foto que se ve en la imagen (`recortesPorFoto`), no
+ * solo del área sin texto. Un SET de combinación conserva la foto del SET completo (D-158). Los
+ * productos sin una foto clara se quedan con su recorte. Devuelve los códigos cambiados.
+ */
+function conFotosDeLaImagen(
+  numero: number,
+  apariciones: readonly { c: CodigoCatalogo; zona: ZonaPagina; principal: boolean }[],
+  cambiados: readonly CodigoCatalogo[],
+  pixeles: PixelesPagina,
+  texto: PaginaTexto,
+): CodigoCatalogo[] {
+  const zonasTexto = texto.bloques
+    .map((b) => zonaDeLineas([b], texto))
+    .filter((z): z is ZonaPagina => z !== null);
+  const grupos = new Map<string, { zona: ZonaPagina; apariciones: typeof apariciones[number][] }>();
+  for (const a of apariciones) {
+    if (a.c.combinacion !== null || a.c.precio === null) continue;
+    const clave = `${nombreDelProducto(a.c.nombre)}|${a.c.precio}`;
+    const grupo = grupos.get(clave);
+    if (grupo === undefined) grupos.set(clave, { zona: a.zona, apariciones: [a] });
+    else grupos.set(clave, { zona: unirZonas([grupo.zona, a.zona]), apariciones: [...grupo.apariciones, a] });
+  }
+  if (grupos.size === 0) return [...cambiados];
+  const productos: ProductoEnPagina[] = [...grupos].map(([clave, g]) => {
+    const marca = marcaDelProducto(g.zona, [...grupos.values()].map((o) => o.zona), texto, zonasTexto);
+    return marca === null ? { clave, zona: g.zona } : { clave, zona: g.zona, marca };
+  });
+  const recortes = recortesPorFoto(pixeles, zonasTexto, productos);
+  const porId = new Map(cambiados.map((c) => [c.id, c]));
+  for (const [clave, recorte] of recortes) {
+    for (const a of grupos.get(clave)?.apariciones ?? []) {
+      const actual = porId.get(a.c.id) ?? a.c;
+      porId.set(a.c.id, a.principal ? actual.conAspecto({ recorte }) : actual.conRecorteEn(numero, recorte));
+    }
+  }
+  return [...porId.values()];
+}
+
+/** El centro de `z` cae dentro de `en`. */
+const dentro = (z: ZonaPagina, en: ZonaPagina) =>
+  z.x + z.ancho / 2 >= en.x && z.x + z.ancho / 2 <= en.x + en.ancho && z.y + z.alto / 2 >= en.y && z.y + z.alto / 2 <= en.y + en.alto;
+
+/**
+ * D-160: la marca con el número del producto sobre la foto («2» junto al tubo de «2. Hidratante»),
+ * en % de la página; `null` si el producto no va numerado o no hay una marca suya.
+ */
+function marcaDelProducto(
+  zona: ZonaPagina,
+  zonasProductos: readonly ZonaPagina[],
+  texto: PaginaTexto,
+  zonasTexto: readonly ZonaPagina[],
+): { x: number; y: number } | null {
+  let numeroProducto: string | null = null;
+  texto.bloques.forEach((b, i) => {
+    const z = zonasTexto[i];
+    const m = PATRON_NUMERADO.exec(b.texto.trim());
+    if (numeroProducto === null && m !== null && z !== undefined && dentro(z, zona)) numeroProducto = m[1];
+  });
+  if (numeroProducto === null) return null;
+  let mejor: { x: number; y: number } | null = null;
+  let menor = Infinity;
+  texto.bloques.forEach((b, i) => {
+    const z = zonasTexto[i];
+    if (z === undefined || b.texto.trim() !== numeroProducto || z.ancho > 3 || zonasProductos.some((p) => dentro(z, p))) return;
+    const centro = { x: z.x + z.ancho / 2, y: z.y + z.alto / 2 };
+    const d = Math.hypot(centro.x - (zona.x + zona.ancho / 2), centro.y - (zona.y + zona.alto / 2));
+    if (d < menor) {
+      menor = d;
+      mejor = centro;
+    }
+  });
+  return mejor;
 }
 
 export interface ImagenPagina extends ArchivoCatalogo {

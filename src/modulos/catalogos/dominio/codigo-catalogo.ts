@@ -535,7 +535,10 @@ function indiceDesdeLectura(
       if (repetidos.has(codigo)) {
         advertencias.add('CODIGO_REPETIDO');
       }
-      const nombre = borrador.nombre.trim().replace(/\s+/g, ' ').slice(0, LONGITUD_MAXIMA_NOMBRE_CODIGO);
+      const nombre = nombreMasCompleto(borrador, apariciones.get(codigo) ?? [])
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, LONGITUD_MAXIMA_NOMBRE_CODIGO);
       return CodigoCatalogo.reconstituir({
         id: generarId(),
         idCatalogo,
@@ -554,6 +557,25 @@ function indiceDesdeLectura(
         ubicaciones: otrasUbicaciones(borrador, apariciones.get(codigo) ?? []),
       });
     });
+}
+
+/**
+ * D-159: si el mismo código sale en otra página con un nombre que **empieza** igual pero dice más
+ * («Jabón Perfumado» y, en la lista, «Jabón Perfumado en Barra – Osadía Hombre»), se usa el más completo.
+ */
+function nombreMasCompleto(elegido: BorradorExtraido, todas: readonly BorradorExtraido[]): string {
+  const base = elegido.nombre.trim().replace(/\s+/g, ' ');
+  const minusculas = base.toLowerCase();
+  let mejor = base;
+  for (const otra of todas) {
+    const nombre = otra.nombre.trim().replace(/\s+/g, ' ');
+    const extra = nombre.slice(base.length);
+    // Lo que se agrega es parte del nombre, no una frase («¡Siente la felicidad!»).
+    if (nombre.length > mejor.length && nombre.toLowerCase().startsWith(`${minusculas} `) && !/[¡!¿?.:;]/.test(extra)) {
+      mejor = nombre;
+    }
+  }
+  return mejor;
 }
 
 /** D-138: una ubicación por cada otra página donde aparece (la primera aparición de esa página). */
