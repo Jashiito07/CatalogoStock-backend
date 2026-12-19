@@ -6,7 +6,7 @@ import {
   MAXIMO_PAGINAS_PDF,
   TIEMPO_MAXIMO_LECTURA_MS,
 } from '../../dominio/lectura/limites-lectura.js';
-import type { BloqueTexto, PaginaTexto } from '../../dominio/lectura/texto-pagina.js';
+import type { BloqueTexto, PaginaTexto, TramoTexto } from '../../dominio/lectura/texto-pagina.js';
 
 export interface OpcionesLectorPdf {
   maximoPaginas?: number;
@@ -23,6 +23,8 @@ interface Fragmento {
   altura: number;
   /** pdfjs marcó el final de línea de su cuadro de texto: lo que siga en la fila es de otro cuadro. */
   finDeCuadro: boolean;
+  /** D-159: identificador de la fuente en el PDF (negrita y normal son fuentes distintas). */
+  fuente?: string;
 }
 
 /**
@@ -43,7 +45,8 @@ export const OPCIONES_SEGURAS_PDFJS = {
   verbosity: 0,
 };
 
-const CARACTERES_INVISIBLES = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+/** D-159: también los íconos de las fuentes de símbolos (controles C1 y zona de uso privado). */
+const CARACTERES_INVISIBLES = /[\u0080-\u009F\u200B-\u200D\u2060\uFEFF\u00AD\uE000-\uF8FF]/g;
 
 function normalizarTexto(texto: string): string {
   return texto
@@ -59,6 +62,7 @@ interface FragmentoTexto {
   width: number;
   height: number;
   hasEOL?: boolean;
+  fontName?: string;
 }
 
 function esFragmentoTexto(item: unknown): item is FragmentoTexto {
@@ -100,12 +104,103 @@ function trocear(item: FragmentoTexto, alturaPagina: number): Fragmento[] {
       base: alturaPagina - y,
       altura,
       finDeCuadro: false,
+      ...(typeof item.fontName === 'string' ? { fuente: item.fontName } : {}),
     });
   }
   if (item.hasEOL === true && fragmentos.length > 0) {
     fragmentos[fragmentos.length - 1].finDeCuadro = true;
   }
   return fragmentos;
+}
+
+/** D-159: texto girado 90° (se lee de abajo hacia arriba), con coordenadas desde arriba. */
+interface FragmentoGirado {
+  texto: string;
+  /** Columna: el borde derecho de las letras (la línea base del texto girado). */
+  x: number;
+  /** Donde empieza el texto (abajo), medido desde el borde superior. */
+  inicio: number;
+  /** Lo que ocupa hacia arriba. */
+  largo: number;
+  altura: number;
+  fuente?: string;
+}
+
+/**
+ * D-159 (C13 p. 75): un fragmento escrito de lado, girado 90° a la izquierda (matriz [0, a, -a, 0]),
+ * o `null` si no lo está. Agrupado como el texto normal quedaba revuelto («CÓD. Sunset»).
+ */
+function comoGirado(item: FragmentoTexto, alturaPagina: number): FragmentoGirado | null {
+  const [a, b, c, d, x, y] = item.transform;
+  const texto = normalizarTexto(item.str);
+  if (texto === '' || Math.abs(a) > 0.01 * Math.abs(b) || Math.abs(d) > 0.01 * Math.abs(c) || b <= 0 || c >= 0) {
+    return null;
+  }
+  return {
+    texto,
+    x,
+    inicio: alturaPagina - y,
+    largo: item.width,
+    altura: b,
+    ...(typeof item.fontName === 'string' ? { fuente: item.fontName } : {}),
+  };
+}
+
+/**
+ * D-159: une el texto girado de una misma columna, de abajo hacia arriba («CÓD.» + «5442»), y lo
+ * entrega como una línea con su caja real en la página y `girado: true`.
+ */
+export function agruparGirados(girados: readonly FragmentoGirado[]): BloqueTexto[] {
+  const columnas: FragmentoGirado[][] = [];
+  for (const g of girados.toSorted((p, q) => p.x - q.x || q.inicio - p.inicio)) {
+    const columna = columnas.at(-1);
+    const ultimo = columna?.at(-1);
+    const fin = ultimo === undefined ? 0 : ultimo.inicio - ultimo.largo;
+    if (
+      columna !== undefined &&
+      ultimo !== undefined &&
+      Math.abs(ultimo.x - g.x) < 1 &&
+      fin - g.inicio < 1.5 * g.altura &&
+      g.inicio <= fin + 2
+    ) {
+      columna.push(g);
+    } else {
+      columnas.push([g]);
+    }
+  }
+  return columnas.map((columna) => {
+    const primero = columna[0];
+    const ultimo = columna.at(-1) ?? primero;
+    const altura = Math.max(...columna.map((g) => g.altura));
+    const conFuente = columna.every((g) => g.fuente !== undefined);
+    return {
+      texto: normalizarTexto(columna.map((g) => g.texto).join(' ')),
+      x0: primero.x - altura,
+      x1: primero.x,
+      y0: ultimo.inicio - ultimo.largo,
+      y1: primero.inicio,
+      altura,
+      girado: true,
+      ...(conFuente ? { tramos: columna.map((g) => ({ texto: `${g.texto} `, fuente: g.fuente as string, x0: g.x })) } : {}),
+    };
+  });
+}
+
+/**
+ * D-159: los tramos seguidos de una misma fuente, o `null` si algún fragmento no trae fuente.
+ */
+function tramosPorFuente(fragmentos: readonly Fragmento[]): TramoTexto[] | null {
+  const tramos: TramoTexto[] = [];
+  for (const f of fragmentos) {
+    if (f.fuente === undefined) return null;
+    const ultimo = tramos.at(-1);
+    if (ultimo !== undefined && ultimo.fuente === f.fuente) ultimo.texto += f.texto;
+    else tramos.push({ texto: f.texto, fuente: f.fuente, x0: f.x0 });
+  }
+  // Sin recortar los extremos: el espacio entre dos tramos es parte del texto («Alisa, hidrata»).
+  return tramos
+    .map((t) => ({ ...t, texto: t.texto.replace(CARACTERES_INVISIBLES, '').replace(/\s+/g, ' ') }))
+    .filter((t) => t.texto.trim() !== '');
 }
 
 /**
@@ -142,6 +237,7 @@ export function agruparEnLineas(
       if (texto !== '') {
         const altura = Math.max(...actual.map((f) => f.altura));
         const base = Math.max(...actual.map((f) => f.base));
+        const tramos = tramosPorFuente(actual);
         lineas.push({
           texto,
           x0: actual[0].x0,
@@ -149,6 +245,7 @@ export function agruparEnLineas(
           y0: base - altura,
           y1: base,
           altura,
+          ...(tramos === null ? {} : { tramos }),
         });
       }
       actual = [];
@@ -223,16 +320,20 @@ export class LectorPdfPdfjs implements LectorPdf {
         const vista = pagina.getViewport({ scale: 1 });
         const texto = await pagina.getTextContent();
         const fragmentos: Fragmento[] = [];
+        const girados: FragmentoGirado[] = [];
         for (const item of texto.items) {
-          if (esFragmentoTexto(item)) {
-            fragmentos.push(...trocear(item, vista.height));
-          }
+          if (!esFragmentoTexto(item)) continue;
+          fragmentos.push(...trocear(item, vista.height));
+          // D-159: el texto de lado también se entrega aparte, bien unido, para quien lo necesite.
+          const girado = comoGirado(item, vista.height);
+          if (girado !== null) girados.push(girado);
         }
         paginas.push({
           numero,
           ancho: vista.width,
           alto: vista.height,
           bloques: agruparEnLineas(fragmentos),
+          ...(girados.length > 0 ? { girados: agruparGirados(girados) } : {}),
         });
         pagina.cleanup();
       }

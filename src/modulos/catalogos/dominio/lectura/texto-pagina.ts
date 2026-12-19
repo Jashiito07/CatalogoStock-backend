@@ -15,6 +15,26 @@ export interface BloqueTexto {
   y1: number;
   /** Alto de la letra en puntos (sirve para distinguir títulos de texto corriente). */
   altura: number;
+  /**
+   * D-159: la línea partida por fuente, en orden. En Yanbal el nombre va en negrita (la misma fuente
+   * que «CÓD.») y la descripción en letra normal, a veces en la misma línea. Opcional: sin él, el
+   * lector sigue como antes.
+   */
+  tramos?: readonly TramoTexto[];
+  /**
+   * D-159: la línea está impresa de lado (girada 90°, se lee de abajo hacia arriba). Su caja es la
+   * real en la página: angosta y alta. Las líneas siguientes del texto girado van a la derecha.
+   */
+  girado?: boolean;
+}
+
+/** D-159: un pedazo de línea escrito con una sola fuente. */
+export interface TramoTexto {
+  texto: string;
+  /** Identificador de la fuente en el PDF; solo sirve para comparar dos tramos. */
+  fuente: string;
+  /** Dónde empieza el tramo (puntos), si se conoce. */
+  x0?: number;
 }
 
 export interface PaginaTexto {
@@ -23,6 +43,11 @@ export interface PaginaTexto {
   ancho: number;
   alto: number;
   bloques: readonly BloqueTexto[];
+  /**
+   * D-159: el texto impreso de lado, unido por columnas (`girado: true`). Los `bloques` lo traen
+   * también, como siempre; esto es para leer los códigos que así no se entienden (C13 p. 75).
+   */
+  girados?: readonly BloqueTexto[];
 }
 
 /**

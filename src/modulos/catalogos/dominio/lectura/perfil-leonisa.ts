@@ -382,9 +382,40 @@ function leerProducto(
   };
 }
 
+/** Un precio pegado a otra columna está al menos a esta distancia del comienzo de la línea (puntos). */
+const SEPARACION_PRECIO_PEGADO = 60;
+
+/**
+ * D-159 (Leonisa p. 54): el PDF junta en una línea texto de dos columnas cuando quedan cerca
+ * («• Levanta glúteos. $38.99»: la viñeta es de una columna y el precio, de la otra). Si el precio
+ * va al final, en otra fuente y lejos del comienzo, se separa en su propia línea, en su lugar.
+ */
+export function separarPreciosPegados(lineas: readonly Linea[]): Linea[] {
+  const resultado: Linea[] = [];
+  for (const linea of lineas) {
+    const tramos = linea.tramos ?? [];
+    const ultimo = tramos.at(-1);
+    const precio = ultimo === undefined ? null : PATRON_PRECIO_LINEA.exec(ultimo.texto.trim());
+    const antes = tramos.slice(0, -1).map((t) => t.texto).join('').trim();
+    if (precio === null || ultimo === undefined || antes === '' || /\$/.test(antes)) {
+      resultado.push(linea);
+      continue;
+    }
+    const total = Math.max(1, linea.texto.length);
+    const inicio = linea.texto.lastIndexOf(ultimo.texto.trim());
+    const x = ultimo.x0 ?? linea.x0 + ((linea.x1 - linea.x0) * Math.max(0, inicio)) / total;
+    if (inicio <= 0 || x - linea.x0 < SEPARACION_PRECIO_PEGADO) {
+      resultado.push(linea);
+      continue;
+    }
+    const { tramos: _sinTramos, ...base } = linea;
+    resultado.push({ ...base, texto: antes, x1: x - 2 }, { ...base, texto: ultimo.texto.trim(), x0: x });
+  }
+  return resultado;
+}
+
 function leerPagina(pagina: PaginaTexto): Producto[] {
-  const lineas = pagina.bloques
-    .filter((bloque) => bloque.texto.trim() !== '')
+  const lineas = separarPreciosPegados(pagina.bloques.filter((bloque) => bloque.texto.trim() !== ''))
     .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
   const anclas = lineas.filter((linea) => esItem(linea) !== null);
   const productos: Producto[] = [];
