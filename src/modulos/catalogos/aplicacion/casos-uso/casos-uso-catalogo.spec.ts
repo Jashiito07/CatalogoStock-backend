@@ -271,6 +271,30 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
       });
     });
 
+    it('responde sin esperar a que se borren las páginas (en R2 son cientos y tardan más de 30 s)', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      const lento = vi
+        .spyOn(almacen, 'eliminarPaginas')
+        // Nunca termina: si el caso de uso la esperara, la prueba se quedaría colgada.
+        .mockImplementation(() => new Promise<void>(() => undefined));
+
+      await eliminar.ejecutar({ idVendedor: ID_VENDEDOR, idCatalogo: catalogo.id });
+
+      expect(lento).toHaveBeenCalledOnce();
+      expect(catalogos.catalogos).toEqual([]);
+      expect([...almacen.archivos.keys()]).toEqual([]);
+    });
+
+    it('un error al borrar las páginas no rompe la eliminación', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      vi.spyOn(almacen, 'eliminarPaginas').mockRejectedValue(new Error('R2 caído'));
+
+      await expect(
+        eliminar.ejecutar({ idVendedor: ID_VENDEDOR, idCatalogo: catalogo.id }),
+      ).resolves.toBeUndefined();
+      expect(catalogos.catalogos).toEqual([]);
+    });
+
     it('el de otro Vendedor o uno inexistente → 404 y nada cambia', async () => {
       const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
       await expect(

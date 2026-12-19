@@ -49,7 +49,9 @@ export class EliminarCatalogoCasoUso {
       return { nombreArchivo: catalogo.nombreArchivo, carpetaPaginas: catalogo.carpetaPaginas };
     });
     await this.almacen.eliminar(nombreArchivo);
-    // D-119: también las imágenes de sus páginas.
-    await this.almacen.eliminarPaginas(carpetaPaginas);
+    // D-119: también las imágenes de sus páginas. Son cientos de archivos: en R2 tardan más que
+    // la espera del panel (30 s), así que se borran en segundo plano y se responde enseguida.
+    // El catálogo ya no existe en la base; un error aquí solo deja archivos huérfanos.
+    void this.almacen.eliminarPaginas(carpetaPaginas).catch(() => undefined);
   }
 }

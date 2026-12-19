@@ -1046,10 +1046,14 @@ interface SetCombinacion {
   grupo: string;
   precio: Precio;
   partes: [string, string];
+  /** D-156: líneas «1. …» y «2. …» del recuadro, para ubicar los códigos impresos dentro. */
+  inicios: [Linea, Linea];
 }
 
 /** Hasta dónde, por debajo del precio, se buscan las partes «1. … + 2. …» del SET. */
 const VENTANA_PARTES_SET = 120;
+/** D-156: hasta dónde, por debajo del precio, van los códigos impresos dentro del recuadro del SET. */
+const VENTANA_CODIGOS_SET = 200;
 /** Hasta dónde, por encima del código, se busca el título de su producto. */
 const VENTANA_TITULO_COMBINACION = 50;
 /** Hasta dónde, por encima del código, se busca la ficha numerada («2. Delineados»). */
@@ -1131,14 +1135,23 @@ function leerCombinaciones(lineas: readonly Linea[], numero: number): SetCombina
       continue;
     }
     const fin2 = zona.findIndex((l, i) => i > inicio2 && cierraParte(l));
+    // D-156: «Crecimiento Cont. 11 g» cierra la parte, pero su primera palabra es del nombre.
+    const conContenido = zona.findIndex((l, i) => i > inicio2 && /\sCont\./i.test(l.texto.trim()));
+    const finParte2 =
+      conContenido >= 0 && (fin2 < 0 || conContenido <= fin2)
+        ? conContenido + 1
+        : fin2 < 0
+          ? inicio2 + 2
+          : fin2;
     const parte1 = textoDeParte(zona.slice(inicio1, mas).filter((l) => !/^Cont\./i.test(l.texto.trim())));
-    const parte2 = textoDeParte(zona.slice(inicio2, fin2 < 0 ? inicio2 + 2 : fin2));
+    const parte2 = textoDeParte(zona.slice(inicio2, finParte2));
     if (!/\p{L}{3}/u.test(parte1) || !/\p{L}{3}/u.test(parte2)) {
       continue;
     }
     resultado.push({
       grupo: `p${numero}-${resultado.length + 1}`,
       partes: [parte1, parte2],
+      inicios: [zona[inicio1], zona[inicio2]],
       precio: {
         vigente: vigente.valor,
         normal: lineaNormal?.precios.find((p) => p.normal)?.valor ?? null,
@@ -1167,6 +1180,36 @@ function encimaDe(ancla: Linea, lineas: readonly Linea[], alto: number): Linea[]
 interface Asignacion {
   parte: 1 | 2;
   titulo: string | null;
+  /** D-156: código impreso dentro del recuadro del SET, con su opción en la línea de arriba. */
+  opcion?: string;
+}
+
+/**
+ * D-156: código impreso dentro del recuadro del SET («2. Crece Extreme Rímel … · Rímel Fácil
+ * Retirado CÓD. 4681 · Rímel a Prueba de Agua CÓD. 6249»). Ya tomó el precio del SET como suyo;
+ * es de la parte numerada que tiene más cerca por arriba y su opción es la línea de encima.
+ */
+function dentroDelRecuadro(
+  candidato: Candidato,
+  lineas: readonly Linea[],
+  set: SetCombinacion,
+): Asignacion | null {
+  const { ancla } = candidato;
+  const [uno, dos] = set.inicios;
+  if (
+    candidato.precio?.vigente !== set.precio.vigente ||
+    !columnaCompartida(ancla, set.precio.tope) ||
+    ancla.y1 <= uno.y1 ||
+    ancla.y1 - set.precio.tope.y1 > VENTANA_CODIGOS_SET
+  ) {
+    return null;
+  }
+  const [encima] = encimaDe(ancla, lineas, VENTANA_TITULO_COMBINACION);
+  const opcion = encima?.texto.trim() ?? '';
+  if (!/^\p{Lu}/u.test(opcion) || /\bCont\./i.test(opcion) || [...opcion].length > LONGITUD_MAXIMA_TITULO) {
+    return null;
+  }
+  return { parte: ancla.y1 > dos.y1 ? 2 : 1, titulo: null, opcion };
 }
 
 /** Parte de un código por el título de su producto o por su ficha numerada; `null` si no se sabe. */
@@ -1207,6 +1250,12 @@ function asignarCombinaciones(leidas: ReadonlyMap<number, PaginaLeida>): void {
       .filter((p): p is PaginaLeida => p !== undefined);
     const asignados = new Map<Candidato, Asignacion>();
     const pendientes: Candidato[] = [];
+    for (const c of leida.candidatos.filter((x) => x.codigo !== null && x.precio !== null)) {
+      const asignacion = dentroDelRecuadro(c, leida.lineas, set);
+      if (asignacion !== null) {
+        asignados.set(c, asignacion);
+      }
+    }
     for (const pagina of paginas) {
       for (const c of pagina.candidatos.filter((x) => x.codigo !== null && x.precio === null)) {
         const asignacion = parteDelCodigo(c, pagina.lineas, set);
@@ -1236,6 +1285,19 @@ function asignarCombinaciones(leidas: ReadonlyMap<number, PaginaLeida>): void {
         // El título de la ficha solo precisa una parte con opciones («BB Cream Hidratante o
         // Matificante» → «BB Cream Matificante»); si no, manda el nombre de la parte del SET.
         const parte = set.partes[asignado.parte - 1];
+        if (asignado.opcion !== undefined) {
+          // D-156: «Crece Extreme Rímel Acelerador de Crecimiento – Rímel Fácil Retirado».
+          return {
+            ...c,
+            precio: set.precio,
+            nombreFijo: asignado.opcion,
+            combinacion: {
+              grupo: set.grupo,
+              parte: asignado.parte,
+              nombreParte: `${parte}${SEPARADOR_FICHA}${asignado.opcion}`,
+            },
+          };
+        }
         const nombreParte =
           asignado.titulo !== null &&
           /\so\s/i.test(parte) &&

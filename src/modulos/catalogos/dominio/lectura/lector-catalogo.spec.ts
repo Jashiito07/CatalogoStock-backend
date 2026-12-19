@@ -580,6 +580,55 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
       expect(borradores[0]).toMatchObject({ codigo: '5104', precio: null, advertencias: ['SIN_PRECIO'] });
       expect(borradores[0].combinacion).toBeUndefined();
     });
+
+    it('D-156 (C13 p. 65): los rímeles impresos dentro del recuadro y los delineadores de abajo forman el SET', () => {
+      const borradores = extraerBorradoresYanbal([
+        pagina(65, [
+          l('SET', 408, 25),
+          l('US$ 20.50', 408, 47, 14),
+          l('50% dscto.', 408, 62),
+          l('P. Normal US$ 41.00', 408, 72),
+          l('1. Delineador Líquido', 408, 92),
+          l('Punta Inteligente', 408, 102),
+          l('Cont. 2.50 ml', 408, 112),
+          l('+', 408, 122),
+          l('2. Crece Extreme', 408, 132),
+          l('Rímel Acelerador de', 408, 142),
+          l('Crecimiento Cont. 11 g', 408, 152),
+          l('Rímel Fácil Retirado', 408, 162),
+          l('CÓD. 4681', 408, 172),
+          l('Rímel a Prueba de Agua', 408, 182),
+          l('CÓD. 6249', 408, 192),
+          l('Elige 1 delineador Punta', 408, 206),
+          l('Azul', 94, 644),
+          l('CÓD. 5491', 94, 654),
+          l('Negro Mate', 343, 644),
+          l('CÓD. 5489', 343, 654),
+        ]),
+      ]);
+
+      expect(
+        borradores.map((b) => [b.codigo, b.nombre, b.precio, b.precioNormal, b.combinacion]),
+      ).toEqual([
+        [
+          '4681',
+          'Crece Extreme Rímel Acelerador de Crecimiento – Rímel Fácil Retirado',
+          '20.50',
+          '41.00',
+          { grupo: 'p65-1', parte: 2 },
+        ],
+        [
+          '6249',
+          'Crece Extreme Rímel Acelerador de Crecimiento – Rímel a Prueba de Agua',
+          '20.50',
+          '41.00',
+          { grupo: 'p65-1', parte: 2 },
+        ],
+        ['5491', 'Delineador Líquido Punta Inteligente – Azul', '20.50', '41.00', { grupo: 'p65-1', parte: 1 }],
+        ['5489', 'Delineador Líquido Punta Inteligente – Negro Mate', '20.50', '41.00', { grupo: 'p65-1', parte: 1 }],
+      ]);
+      expect(borradores.every((b) => b.advertencias.includes('SET_COMBINACION'))).toBe(true);
+    });
   });
 
   it('D-110: dos precios de fichas vecinas pegados en una línea se separan por columna (p. 41)', () => {

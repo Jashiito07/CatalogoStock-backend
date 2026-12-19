@@ -126,6 +126,16 @@ describe('AlmacenObjetosR2 (D-148, D-150)', () => {
     expect([...cliente.objetos.keys()]).toEqual(['p/c2/1.webp']);
   });
 
+  it('vacía una carpeta con más objetos que los que se borran a la vez (lotes en paralelo)', async () => {
+    const claves = Array.from({ length: 40 }, (_, i) => `p/c3/${i}.webp`);
+    for (const clave of claves) {
+      await almacen.poner(clave, new Uint8Array([1]), 'image/webp');
+    }
+    await almacen.poner('p/c4/1.webp', new Uint8Array([1]), 'image/webp');
+    await almacen.borrarPrefijo('p/c3/');
+    expect([...cliente.objetos.keys()]).toEqual(['p/c4/1.webp']);
+  });
+
   it('borrar una clave inexistente no falla', async () => {
     await expect(almacen.borrar('productos/nada.jpg')).resolves.toBeUndefined();
   });

@@ -153,6 +153,43 @@ describe('Código del PDF para el pedido por encargo (D-91, D-93)', () => {
       expect((a?.recorte?.x ?? 0) + (a?.recorte?.ancho ?? 0)).toBeLessThanOrEqual(b?.recorte?.x ?? 0);
     });
 
+    it('D-158 (C13 p. 65): las dos partes de un SET «Elige 1 + 1» comparten la foto del SET completo, sin cortarla en las marcas «1»/«2»', () => {
+      const textos = new Map([
+        [
+          65,
+          [
+            { x: 15, y: 6, ancho: 35, alto: 6 }, // «Elige 1 Delineador…»
+            { x: 80, y: 0, ancho: 20, alto: 31 }, // recuadro del SET
+            { x: 25, y: 41, ancho: 0.8, alto: 1.1 }, // marca suelta
+            { x: 25, y: 61, ancho: 8, alto: 1.1 }, // impreso en el envase
+            { x: 25, y: 71, ancho: 0.9, alto: 1.5 }, // «1»
+            { x: 51, y: 71, ancho: 1.3, alto: 1.5 }, // «2»
+            { x: 15, y: 76, ancho: 66, alto: 6 }, // «1. Con punta fácil…», «2. Acelera…»
+            { x: 15, y: 89, ancho: 70, alto: 3 }, // códigos bajo las fotos de los ojos
+          ],
+        ],
+      ]);
+      const set = { grupo: 'p65-1' };
+      const codigos = codigosDesdeLectura(
+        ID_CATALOGO,
+        [
+          borrador({ pagina: 65, codigo: '4681', nombre: 'Crece Extreme – Rímel Fácil Retirado', precio: '20.50', combinacion: { ...set, parte: 2 }, zona: { x: 80, y: 23, ancho: 7, alto: 1 } }),
+          borrador({ pagina: 65, codigo: '5491', nombre: 'Delineador – Azul', precio: '20.50', combinacion: { ...set, parte: 1 }, zona: { x: 18, y: 90, ancho: 7, alto: 2 } }),
+          borrador({ pagina: 65, codigo: '5489', nombre: 'Delineador – Negro Mate', precio: '20.50', combinacion: { ...set, parte: 1 }, zona: { x: 67, y: 90, ancho: 8, alto: 2 } }),
+        ],
+        idsSecuenciales(),
+        textos,
+      );
+      const recortes = codigos.map((c) => c.recorte);
+      expect(recortes[1]).toEqual(recortes[0]);
+      expect(recortes[2]).toEqual(recortes[0]);
+      const r = recortes[0];
+      // Abarca la foto entera: desde la izquierda (el delineador) hasta antes del recuadro del SET.
+      expect(r?.x).toBeLessThan(15);
+      expect(r?.y).toBeLessThan(41);
+      expect((r?.y ?? 0) + (r?.alto ?? 0)).toBeGreaterThan(70);
+    });
+
     it('descarta lo que no tiene código válido', () => {
       const indice = codigosDesdeLectura(
         ID_CATALOGO,

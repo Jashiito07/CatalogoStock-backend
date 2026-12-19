@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CodigoCatalogo, type DatosCodigoCatalogo } from '../../dominio/codigo-catalogo.js';
 import type { PixelesPagina } from '../../dominio/lectura/aspecto-revista.js';
+import { colorPorNombre } from '../../dominio/lectura/color-por-nombre.js';
 import { aspectosDePagina } from './paginas-catalogo.caso-uso.js';
 
 function codigo(parcial: Partial<DatosCodigoCatalogo>): CodigoCatalogo {
@@ -45,6 +46,21 @@ describe('aspectosDePagina (REV2, D-130, D-131, D-134)', () => {
     expect(porId.get('k3')?.recorte).not.toBeNull();
     // Los tonos de un producto comparten el recorte (alrededor de las dos zonas).
     expect(porId.get('k1')?.recorte).toEqual(porId.get('k2')?.recorte);
+  });
+
+  it('D-157: si el nombre dice el color («– Azul», «– Negro Mate»), el círculo va de ese color y no del de la foto', () => {
+    const cambiados = aspectosDePagina(
+      61,
+      [
+        codigo({ nombre: 'Delineador Líquido Punta Inteligente – Azul' }),
+        codigo({ id: 'k2', codigo: '5489', nombre: 'Delineador Líquido Punta Inteligente – Negro Mate', zona: { x: 25, y: 80, ancho: 10, alto: 4 } }),
+      ],
+      pagina(),
+    );
+    const porId = new Map(cambiados.map((c) => [c.id, c]));
+    expect(porId.get('k1')?.color).toBe(colorPorNombre('Azul'));
+    expect(porId.get('k2')?.color).toBe(colorPorNombre('Negro Mate'));
+    expect(porId.get('k1')?.color).not.toBe('#dab38b');
   });
 
   it('el código que se llama solo como el producto también lleva color si el producto tiene tonos', () => {
