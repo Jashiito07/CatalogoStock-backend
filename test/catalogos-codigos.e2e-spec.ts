@@ -185,6 +185,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         recorte: expect.objectContaining({ ancho: expect.any(Number) as number }) as unknown,
         // D-138: el código aparece en una sola página.
         ubicaciones: [],
+        // D-167: nadie movió su botón todavía.
+        botonFijo: false,
       },
     ]);
     const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;
@@ -321,8 +323,9 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
       })
       .expect(200);
     expect((respuesta.body as { elementos: { zona: unknown; corregido: boolean }[] }).elementos).toEqual([
-      expect.objectContaining({ zona, corregido: false }),
-      expect.objectContaining({ zona: null, corregido: false }),
+      // D-167: mover o quitar el botón lo deja fijo.
+      expect.objectContaining({ zona, corregido: false, botonFijo: true }),
+      expect.objectContaining({ zona: null, corregido: false, botonFijo: true }),
     ]);
     const despues = (await indice(vendedor, id)).elementos as unknown as { id: string; zona: unknown }[];
     expect(despues.find((c) => c.id === primero?.id)?.zona).toEqual(zona);
