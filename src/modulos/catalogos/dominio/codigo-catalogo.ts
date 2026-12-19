@@ -2,7 +2,7 @@ import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
 import type { BorradorExtraido } from './lectura/borrador-extraido.js';
 import type { ZonaPagina } from './lectura/texto-pagina.js';
-import { nombreDelProducto, recorteDeProducto, unirZonas } from './lectura/aspecto-revista.js';
+import { nombreDelProducto, recorteDeProducto, textosFueraDeLaFoto, unirZonas } from './lectura/aspecto-revista.js';
 
 /**
  * Código del PDF de una campaña (D-91 a D-93): lo que el Cliente pide **por encargo**
@@ -427,6 +427,8 @@ export function codigosDesdeLectura(
   return conRecortes(indiceDesdeLectura(idCatalogo, borradores, generarId), textosPorPagina);
 }
 
+const PREFIJO_SET = 'set:';
+
 /**
  * D-139: el recorte de la foto de cada producto en cada página donde aparece: el área sin texto más
  * cercana a sus códigos. Los tonos de un producto (mismo nombre y precio) comparten el recorte.
@@ -437,7 +439,9 @@ function conRecortes(
 ): CodigoCatalogo[] {
   const recortes = new Map<string, ZonaPagina>();
   const grupos = new Map<string, ZonaPagina[]>();
-  const clave = (pagina: number, c: CodigoCatalogo) => `${pagina}|${nombreDelProducto(c.nombre)}|${c.precio ?? ''}`;
+  // D-158: las dos partes de un SET «Elige 1 + 1» comparten la foto del SET completo.
+  const clave = (pagina: number, c: CodigoCatalogo) =>
+    `${pagina}|${c.combinacion ? `${PREFIJO_SET}${c.combinacion.grupo}` : nombreDelProducto(c.nombre)}|${c.precio ?? ''}`;
   const apariciones = (c: CodigoCatalogo) => [
     { pagina: c.pagina, zona: c.zona },
     ...c.ubicaciones.map((u) => ({ pagina: u.pagina, zona: u.zona })),
@@ -451,7 +455,9 @@ function conRecortes(
   }
   for (const [k, zonas] of grupos) {
     const pagina = Number(k.slice(0, k.indexOf('|')));
-    recortes.set(k, recorteDeProducto(unirZonas(zonas), textosPorPagina.get(pagina) ?? []));
+    const textos = textosPorPagina.get(pagina) ?? [];
+    const esSet = k.slice(k.indexOf('|') + 1).startsWith(PREFIJO_SET);
+    recortes.set(k, recorteDeProducto(unirZonas(zonas), esSet ? textosFueraDeLaFoto(textos) : textos));
   }
   repartirRecortesCompartidos(recortes, grupos);
   return codigos.map((c) => {
