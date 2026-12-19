@@ -30,7 +30,8 @@ async function aBytes(contenido: Readable): Promise<Uint8Array> {
  * 1. Marca la lectura `PROCESANDO`.
  * 2. Lee el texto del PDF (pdfjs, sin ejecutar nada del PDF) y lo pasa por los perfiles de
  *    Yanbal y Leonisa (`leerCatalogo`).
- * 3. Reemplaza el índice en una transacción y marca `LISTA`. Si el archivo falta, no se
+ * 3. Reemplaza el índice en una transacción y marca `LISTA`, conservando lo que el Vendedor
+ *    ajustó a mano en la lectura anterior (botón fijo y correcciones, D-167). Si el archivo falta, no se
  *    puede leer o no tiene códigos, marca `FALLIDA` y no deja un índice a medias.
  */
 export class LeerCodigosCatalogoCasoUso {
@@ -67,8 +68,14 @@ export class LeerCodigosCatalogoCasoUso {
         await this.catalogos.actualizarLectura(catalogo.conLectura('FALLIDA'));
         return { estado: 'FALLIDA', motivo: 'El PDF no tiene códigos reconocibles.' };
       }
+      // D-167: lo que el Vendedor ajustó en la lectura anterior (botón fijo, correcciones) se conserva.
+      const anteriores = new Map((await this.codigos.listar(catalogo.id)).map((c) => [c.codigo, c]));
+      const conAjustes = indice.map((codigo) => {
+        const anterior = anteriores.get(codigo.codigo);
+        return anterior === undefined ? codigo : codigo.conAjustesDe(anterior);
+      });
       await this.unidadTrabajo.ejecutar(async () => {
-        await this.codigos.reemplazar(catalogo.id, indice);
+        await this.codigos.reemplazar(catalogo.id, conAjustes);
         await this.catalogos.actualizarLectura(catalogo.conLectura('LISTA'));
       });
       return { estado: 'LISTA', codigos: indice.length };

@@ -485,3 +485,47 @@ describe('D-165: tira de tonos (cada código con su tono justo encima)', () => {
     ]);
   });
 });
+
+describe('D-166: frase antes del nombre y productos gratis a la descripción', () => {
+  it('C13 p. 2: «Un aroma inolvidable para celebrar. Ícono» se llama «Ícono»; «Gratis Loción Perfumada» va a la descripción', () => {
+    const [icono] = resumen([
+      pagina(2, [
+        r('Un aroma inolvidable', 323, 310),
+        r('para celebrar.', 323, 320),
+        l('Ícono', 323, 332),
+        r('Eau de Parfum', 323, 342),
+        r('Gratis Loción Perfumada', 323, 352),
+        l('OFERTA US$ 32.00 CÓD. 2191', 323, 362, 6),
+      ]),
+    ]);
+    expect(icono.nombre).toBe('Ícono');
+    expect(icono.descripcion).toContain('Un aroma inolvidable para celebrar.');
+    expect(icono.descripcion).toContain('¡GRATIS! Loción Perfumada.');
+  });
+
+  it('C13 p. 7: el bloque «¡GRATIS!» bajo el código va a la descripción del producto que lo trae', () => {
+    const [ccori] = resumen([
+      pagina(7, [
+        l('US$ 37.00', 391, 95, 14),
+        l('1. Ccori', 391, 125),
+        r('Parfum', 391, 135),
+        r('Cont. 50 ml', 391, 145),
+        l('CÓD. 231', 391, 157),
+        l('+', 391, 172, 14),
+        l('¡GRATIS!', 391, 187, 14),
+        l('Loción Perfumada', 391, 207),
+        r('Cont. 200 ml', 391, 217),
+        r('Por la compra de cada', 391, 227),
+        r('Ccori Parfum.', 391, 237),
+      ]),
+    ]);
+    expect(ccori.nombre).toBe('Ccori');
+    expect(ccori.descripcion).toContain('¡GRATIS! Loción Perfumada. Cont. 200 ml. Por la compra de cada Ccori Parfum.');
+  });
+
+  it('una marca corta con signo («Ya! Labial Mate») no es una frase: el nombre queda igual', () => {
+    const [labial] = resumen([pagina(78, [l('Ya! Labial Mate', 68, 500), l('US$ 9.00 CÓD. 5438', 68, 510)])]);
+    expect(labial.nombre).toBe('Ya! Labial Mate');
+  });
+});
+
