@@ -50,7 +50,8 @@ describe('RF-PRO-01: perfil Yanbal (páginas de referencia)', () => {
       pagina: 9,
       codigo: '236',
       nombre: 'Liberatta',
-      descripcion: 'Perfume (Parfum). Cont. 50 ml.',
+      // D-166: el producto gratis va en la descripción del que lo trae.
+      descripcion: 'Perfume (Parfum). Cont. 50 ml. ¡GRATIS! Hydra-Lip Líquido Mate Caramel Nude.',
       precio: '41.00',
       precioNormal: '82.00',
       advertencias: ['PRECIO_EN_OFERTA'],

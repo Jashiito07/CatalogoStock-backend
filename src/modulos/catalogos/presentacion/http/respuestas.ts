@@ -95,6 +95,8 @@ export interface RespuestaCodigoCliente {
   recorte: ZonaPagina | null;
   /** D-138: otras páginas donde aparece, con su zona y recorte (vacío si solo está en `pagina`). */
   ubicaciones: UbicacionCodigo[];
+  /** D-167: el Vendedor movió el botón «Pedir» a mano; no se acomoda solo. */
+  botonFijo: boolean;
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -113,6 +115,8 @@ export interface RespuestaCodigoVendedor {
   color: string | null;
   recorte: ZonaPagina | null;
   ubicaciones: UbicacionCodigo[];
+  /** D-167: el Vendedor movió el botón «Pedir» a mano; no se acomoda solo. */
+  botonFijo: boolean;
 }
 
 export interface RespuestaIndiceCodigos {
@@ -140,6 +144,7 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     color: codigo.color,
     recorte: codigo.recorte,
     ubicaciones: codigo.ubicaciones,
+    botonFijo: codigo.botonFijo,
   };
 }
 
@@ -159,6 +164,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     color: codigo.color,
     recorte: codigo.recorte,
     ubicaciones: codigo.ubicaciones,
+    botonFijo: codigo.botonFijo,
   };
 }
 

@@ -90,7 +90,9 @@ export class AjustarZonasCatalogoCasoUso {
         }
         antes.push(actual);
         const conZona = 'zona' in cambio ? actual.conZona(cambio.zona) : actual;
-        despues.push(conZona.conAspecto({ color: cambio.color, recorte: cambio.recorte }));
+        const ajustado = conZona.conAspecto({ color: cambio.color, recorte: cambio.recorte });
+        // D-167: si el Vendedor movió o quitó el botón, queda fijo donde lo dejó.
+        despues.push('zona' in cambio || cambio.recorte !== undefined ? ajustado.conBotonFijo() : ajustado);
       }
       for (const codigo of despues) {
         await this.codigos.actualizar(codigo);

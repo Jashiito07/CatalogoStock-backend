@@ -2703,6 +2703,145 @@ function fichaDeSuPrecio(c: Candidato, precio: Precio, lineas: readonly Linea[])
   return { nombre: elegido, descripcion, precio };
 }
 
+/** D-166: el encabezado del regalo («¡GRATIS!», «GRATIS»). */
+const PATRON_GRATIS = /^¡?\s*gratis\s*!?$/i;
+/** D-166: salto máximo (puntos) entre dos líneas del bloque del regalo. */
+const SALTO_REGALO = 24;
+/** D-166: hasta dónde, por encima del «¡GRATIS!», se busca el código del producto que lo trae. */
+const DISTANCIA_REGALO_CODIGO = 160;
+
+/** D-166: un producto gratis («¡GRATIS! / Loción Perfumada / Cont. 200 ml / Por la compra de cada Ccori Parfum.»). */
+interface Regalo {
+  inicio: Linea;
+  /** Texto para la descripción: «¡GRATIS! Loción Perfumada. Cont. 200 ml. Por la compra de cada Ccori Parfum.» */
+  descripcion: string;
+  /** Lo que hay que comprar («Ccori Parfum»), si la revista lo dice. */
+  compraDe: string | null;
+  /** «Gratis Loción Perfumada» dentro de la ficha: el código va justo debajo. */
+  enLinea?: boolean;
+}
+
+/** D-166: «Gratis Loción Perfumada» en la misma línea. */
+const GRATIS_EN_LINEA = /^¡?\s*gratis\s*!?\s+(\p{Lu}.{2,60})$/iu;
+/** D-166: palabras que no cuentan para reconocer el producto que se compra («SPF», «50+»). */
+const PALABRA_TECNICA = /\d|^spf$/i;
+
+/** D-166: los bloques «¡GRATIS!» de la página, con el producto que se regala. */
+function regalosDeLaPagina(lineas: readonly Linea[]): Regalo[] {
+  const regalos: Regalo[] = [];
+  // «Gratis Loción Perfumada» en una sola línea, dentro de la ficha (C13 p. 2).
+  for (const linea of lineas) {
+    const enLinea = GRATIS_EN_LINEA.exec(linea.texto.trim());
+    if (enLinea !== null && !linea.conCodigo && linea.precios.length === 0) {
+      regalos.push({ inicio: linea, descripcion: `¡GRATIS! ${limpiarNombre(enLinea[1])}.`, compraDe: null, enLinea: true });
+    }
+  }
+  for (const inicio of lineas.filter((l) => PATRON_GRATIS.test(l.texto.trim()))) {
+    const columna = lineas
+      .filter((l) => Math.abs(l.x0 - inicio.x0) <= 6 && l.y1 > inicio.y1)
+      .toSorted((a, b) => a.y1 - b.y1);
+    const partes: string[] = [];
+    let anterior = inicio;
+    for (const linea of columna) {
+      const texto = linea.texto.trim();
+      if (
+        linea.y1 - anterior.y1 > SALTO_REGALO ||
+        linea.conCodigo ||
+        linea.precios.length > 0 ||
+        esLineaDePagina(linea) ||
+        PATRON_GRATIS.test(texto)
+      ) {
+        break;
+      }
+      partes.push(texto);
+      anterior = linea;
+      if (texto.endsWith('.') && partes.some((p) => /\bpor la compra\b/i.test(p))) {
+        break;
+      }
+    }
+    const texto = partes.join(' ').replace(/\s+/g, ' ').trim();
+    if (texto === '') {
+      continue;
+    }
+    const corte = texto.search(/\bpor la compra\b/i);
+    const producto = limpiarNombre(corte < 0 ? texto : texto.slice(0, corte));
+    const compra = corte < 0 ? null : texto.slice(corte).trim();
+    const [nombre = '', ...contenido] = producto.split(CONTENIDO_EN_LINEA);
+    if (nombre.trim() === '') {
+      continue;
+    }
+    regalos.push({
+      inicio,
+      descripcion: componerDescripcion(['¡GRATIS!', nombre.trim(), ...contenido, compra]) ?? '',
+      compraDe:
+        compra === null
+          ? null
+          : compra
+              .replace(/^por la compra de\s+(?:cada\s+)?/i, '')
+              .replace(/\.$/, '')
+              .trim(),
+    });
+  }
+  return regalos;
+}
+
+const palabrasDelRegalo = (texto: string): string[] =>
+  texto
+    .toLocaleLowerCase('es')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .split(/[^\p{L}\p{N}+]+/u)
+    .filter((p) => p.length > 2);
+
+/**
+ * D-166: a qué códigos va un regalo. Primero los que nombra «Por la compra de cada …» (todas las
+ * palabras de su nombre están en esa frase); si no, el código más cercano por encima del
+ * «¡GRATIS!» en su columna. Ante la duda, a ninguno (RN-13).
+ */
+function destinosDelRegalo(
+  regalo: Regalo,
+  borradores: readonly { nombre: string; codigo: string | null; ancla: Linea; tope: Linea | null }[],
+): number[] {
+  const conCodigo = borradores.map((b, i) => ({ b, i })).filter(({ b }) => b.codigo !== null);
+  const enColumna = (l: Linea) => Math.abs(l.x0 - regalo.inicio.x0) <= 6;
+  if (regalo.enLinea === true) {
+    const debajo = conCodigo
+      .filter(({ b }) => enColumna(b.ancla) && b.ancla.y1 >= regalo.inicio.y1 && b.ancla.y1 - regalo.inicio.y1 <= SALTO_REGALO)
+      .toSorted((x, y) => x.b.ancla.y1 - y.b.ancla.y1);
+    return debajo.length > 0 ? [debajo[0].i] : [];
+  }
+  if (regalo.compraDe !== null) {
+    const compra = new Set(palabrasDelRegalo(regalo.compraDe));
+    const nombrados = conCodigo
+      .filter(({ b }) => {
+        const propias = palabrasDelRegalo(b.nombre).filter((p) => !PALABRA_TECNICA.test(p));
+        return propias.length > 0 && propias.every((p) => compra.has(p));
+      })
+      .map(({ i }) => i);
+    if (nombrados.length > 0) {
+      return nombrados;
+    }
+  }
+  const arriba = (l: Linea) => enColumna(l) && l.y1 < regalo.inicio.y1 && regalo.inicio.y1 - l.y1 <= DISTANCIA_REGALO_CODIGO;
+  // El precio de la ficha justo encima («US$ 11.90» del Shampoo): todos los códigos de ese precio.
+  const precios = conCodigo
+    .map(({ b }) => b.tope)
+    .filter((t): t is Linea => t !== null && arriba(t))
+    .toSorted((x, y) => y.y1 - x.y1);
+  if (precios.length > 0) {
+    return conCodigo.filter(({ b }) => b.tope === precios[0]).map(({ i }) => i);
+  }
+  const codigos = conCodigo.filter(({ b }) => arriba(b.ancla)).toSorted((x, y) => y.b.ancla.y1 - x.b.ancla.y1);
+  return codigos.length > 0 ? [codigos[0].i] : [];
+}
+
+/**
+ * D-166: «Un aroma inolvidable para celebrar. Ícono»: la frase de la revista va a la descripción y
+ * el nombre es lo que sigue («Ícono»). Solo si la frase tiene tres palabras o más.
+ */
+const FRASE_ANTES_DEL_NOMBRE = /^((?:\S+\s+){2,}\S+[.!?])\s+(\p{Lu}.*)$/u;
+
+
 /**
  * Perfil Yanbal (`CÓD. 43873`, precios `US$ 35.00`): extrae los borradores de
  * todas las páginas. Los productos se reconocen por su «CÓD.»; el precio y el
@@ -2725,6 +2864,7 @@ export function extraerBorradoresYanbal(
       separados.map((s, i) => candidatosPagina[i].nombreFijo ?? s.nombre),
       pagina,
     );
+    const desde = resultado.length;
     candidatosPagina.forEach((candidato, posicion) => {
       const {
         nombre: textoNombre,
@@ -2750,10 +2890,14 @@ export function extraerBorradoresYanbal(
       const [nombreSinContenido = '', ...contenido] = nombreLimpio.split(CONTENIDO_EN_LINEA);
       // D-164: las medidas («18 x 26 x 7 cm» de una bolsa) van a la descripción, no al nombre.
       const medidas = MEDIDAS_EN_NOMBRE.exec(nombreSinContenido);
-      const nombre = (medidas === null ? nombreSinContenido : nombreSinContenido.replace(medidas[0], ' '))
+      const sinMedidas = (medidas === null ? nombreSinContenido : nombreSinContenido.replace(medidas[0], ' '))
         .replace(/\s+/g, ' ')
         .trim();
+      // D-166: la frase publicitaria antes del nombre («Un aroma inolvidable para celebrar. Ícono»).
+      const frase = FRASE_ANTES_DEL_NOMBRE.exec(sinMedidas);
+      const nombre = frase === null ? sinMedidas : frase[2].trim();
       const descripcion = componerDescripcion([
+        frase?.[1],
         candidato.tonoDeTira,
         tipo,
         candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida,
@@ -2805,6 +2949,21 @@ export function extraerBorradoresYanbal(
         zona: zonaDeLineas(candidato.pilaLejana === true ? [candidato.ancla] : [candidato.ancla, ...candidato.pila.lineas], pagina),
       });
     });
+    // D-166: el producto que se regala va en la descripción del que lo trae.
+    const dePagina = resultado
+      .slice(desde)
+      .map((b, i) => ({ ...b, ancla: candidatosPagina[i].ancla, tope: candidatosPagina[i].precio?.tope ?? null }));
+    for (const regalo of regalosDeLaPagina(leida?.lineas ?? [])) {
+      for (const i of destinosDelRegalo(regalo, dePagina)) {
+        const borrador = resultado[desde + i];
+        if (!(borrador.descripcion ?? '').includes(regalo.descripcion)) {
+          resultado[desde + i] = {
+            ...borrador,
+            descripcion: componerDescripcion([borrador.descripcion, regalo.descripcion]),
+          };
+        }
+      }
+    }
   }
   return resultado;
 }

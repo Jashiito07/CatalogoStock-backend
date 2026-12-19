@@ -121,6 +121,10 @@ export class CodigoCatalogoOrmEntity {
    */
   @Column({ type: 'jsonb', default: () => "'[]'" })
   ubicaciones: UbicacionCodigoFila[];
+
+  /** D-167: el Vendedor movió el botón «Pedir» a mano. Migración: AgregarBotonFijoCodigos. */
+  @Column({ name: 'boton_fijo', type: 'boolean', default: false })
+  botonFijo: boolean;
 }
 
 /** Forma guardada en `ubicaciones` (jsonb). */
