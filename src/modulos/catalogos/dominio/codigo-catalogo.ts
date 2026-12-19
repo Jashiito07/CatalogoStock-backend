@@ -195,6 +195,8 @@ export interface CodigoCatalogoPublico {
   recorte: ZonaPagina | null;
   /** D-138: las otras páginas donde aparece (sin la principal). */
   ubicaciones: UbicacionCodigo[];
+  /** D-167: el Vendedor movió el botón «Pedir» a mano: no se acomoda solo ni cambia al releer. */
+  botonFijo: boolean;
 }
 
 export interface DatosCodigoCatalogo {
@@ -217,6 +219,8 @@ export interface DatosCodigoCatalogo {
   recorte?: ZonaPagina | null;
   /** D-138: vacío en catálogos leídos antes de esta versión. */
   ubicaciones?: UbicacionCodigo[];
+  /** D-167: `false` o ausente si el botón no se movió a mano. */
+  botonFijo?: boolean;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -297,6 +301,38 @@ export class CodigoCatalogo {
   }
   get combinacion(): CombinacionCodigo | null {
     return this.datos.combinacion ? { ...this.datos.combinacion } : null;
+  }
+  /** D-167: el Vendedor dejó el botón «Pedir» donde quiere. */
+  get botonFijo(): boolean {
+    return this.datos.botonFijo === true;
+  }
+
+  /** D-167: el botón queda fijo donde lo dejó el Vendedor. Instancia nueva. */
+  conBotonFijo(): CodigoCatalogo {
+    return new CodigoCatalogo({ ...this.datos, advertencias: [...this.datos.advertencias], botonFijo: true });
+  }
+
+  /**
+   * D-167: al releer el PDF, este código (recién leído) conserva lo que el Vendedor ajustó en la
+   * lectura anterior del mismo código: el lugar del botón si lo fijó, y el nombre, la descripción y
+   * los precios si los corrigió. Lo demás (página, combinación, ubicaciones) es lo nuevo. Instancia nueva.
+   */
+  conAjustesDe(anterior: CodigoCatalogo): CodigoCatalogo {
+    const datos: DatosCodigoCatalogo = { ...this.datos, advertencias: [...this.datos.advertencias] };
+    if (anterior.botonFijo) {
+      datos.zona = anterior.zona;
+      datos.recorte = anterior.recorte;
+      datos.botonFijo = true;
+    }
+    if (anterior.corregido) {
+      datos.nombre = anterior.nombre;
+      datos.descripcion = anterior.descripcion;
+      datos.precio = anterior.precio;
+      datos.precioNormal = anterior.precioNormal;
+      datos.advertencias = anterior.advertencias;
+      datos.corregido = true;
+    }
+    return new CodigoCatalogo(datos);
   }
 
   /** D-91: solo se puede pedir por encargo si tiene precio (RN-07). */
@@ -389,6 +425,7 @@ export class CodigoCatalogo {
       color: this.color,
       recorte: this.recorte,
       ubicaciones: this.ubicaciones,
+      botonFijo: this.botonFijo,
     };
   }
 }

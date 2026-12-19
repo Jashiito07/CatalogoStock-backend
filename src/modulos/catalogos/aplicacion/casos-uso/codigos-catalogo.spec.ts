@@ -324,6 +324,37 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
       });
     });
 
+    it('D-167: el botón movido o quitado queda fijo; cambiar solo el color no lo fija', async () => {
+      await intentar([
+        { idCodigo: perfume.id, recorte: { x: 10, y: 10, ancho: 30, alto: 30 } },
+        { idCodigo: labial.id, color: '#aa0000' },
+      ]);
+      expect(codigos.codigos.find((c) => c.id === perfume.id)?.botonFijo).toBe(true);
+      expect(codigos.codigos.find((c) => c.id === labial.id)?.botonFijo).toBe(false);
+      await intentar([{ idCodigo: labial.id, zona: null }]);
+      expect(codigos.codigos.find((c) => c.id === labial.id)?.aPublico().botonFijo).toBe(true);
+    });
+
+    it('D-167: al releer el PDF, el botón fijo y las correcciones se conservan; lo demás se lee de nuevo', async () => {
+      await intentar([{ idCodigo: perfume.id, zona: { x: 70, y: 80, ancho: 10, alto: 5 }, recorte: { x: 60, y: 60, ancho: 25, alto: 25 } }]);
+      const corregir2 = new CorregirCodigoCatalogoCasoUso(catalogos, codigos, unidad, auditoria);
+      await corregir2.ejecutar({
+        idVendedor: ID_VENDEDOR,
+        idCatalogo: ID_CAT_YANBAL,
+        idCodigo: labial.id,
+        cambios: { nombre: 'Labial Hidra Color Rojo', precio: '12.00' },
+      });
+      await leer.ejecutar(ID_CAT_YANBAL);
+      const ohm = codigos.codigos.find((c) => c.codigo === '2037')!;
+      expect(ohm.id).not.toBe(perfume.id);
+      expect(ohm.botonFijo).toBe(true);
+      expect(ohm.zona).toEqual({ x: 70, y: 80, ancho: 10, alto: 5 });
+      expect(ohm.recorte).toEqual({ x: 60, y: 60, ancho: 25, alto: 25 });
+      expect(ohm.nombre).toBe('Ohm Now');
+      const rojo = codigos.codigos.find((c) => c.codigo === '51234')!;
+      expect(rojo).toMatchObject({ nombre: 'Labial Hidra Color Rojo', precio: '12.00', corregido: true, botonFijo: false });
+    });
+
     it('todo o nada: una zona fuera de la página no guarda ningún cambio', async () => {
       const antes = codigos.codigos.find((c) => c.id === perfume.id)!.zona;
       await expect(
