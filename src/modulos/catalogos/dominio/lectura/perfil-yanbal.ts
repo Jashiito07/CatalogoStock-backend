@@ -3,6 +3,7 @@ import {
   type BorradorExtraido,
 } from './borrador-extraido.js';
 import {
+  esNombreDudoso,
   LONGITUD_MAXIMA_NOMBRE_CONFIABLE,
   PREFIJO_NOMBRE_NO_LEIDO,
 } from './advertencias.js';
@@ -17,7 +18,7 @@ import {
   PATRON_NOTAS,
 } from './descripcion-producto.js';
 import { normalizarPrecio } from './precio-catalogo.js';
-import { type BloqueTexto, type PaginaTexto, zonaDeLineas } from './texto-pagina.js';
+import { type BloqueTexto, type PaginaTexto, type TramoTexto, zonaDeLineas } from './texto-pagina.js';
 
 /**
  * Lector del catálogo (RF-PRO-01, D-49): convierte el texto con posición de
@@ -44,6 +45,8 @@ const DISTANCIA_MAXIMA_PRECIO = 120;
 const FACTOR_SALTO = 1.8;
 /** Idem, para el primer salto: del bloque de precio a la primera línea del nombre. */
 const FACTOR_SALTO_INICIAL = 3;
+/** D-159: idem, después de saltar una etiqueta entre el precio y el nombre («A TAN SOLO»). */
+const FACTOR_SALTO_TRAS_ETIQUETA = 5;
 /** Cuántas líneas de ruido (precio, oferta, etc.) se atraviesan antes del nombre. */
 const RUIDO_MAXIMO_ANTES_NOMBRE = 8;
 
@@ -94,6 +97,8 @@ interface Precio {
 interface Pila {
   /** Líneas de arriba hacia abajo. */
   lineas: Linea[];
+  /** D-159: la fuente de «CÓD.» de su código (la del nombre, en negrita), si se conoce. */
+  fuenteNombre?: string;
 }
 
 function extraerPrecios(bloque: BloqueTexto): PrecioEnLinea[] {
@@ -185,6 +190,194 @@ function siguienteArriba(
     }
   }
   return mejor;
+}
+
+/** D-159: el tono impreso justo encima de un código («Natural», «Black Cherry»), o `null`. */
+function tonoSobreElCodigo(codigo: Linea, lineas: readonly Linea[]): string | null {
+  const arriba = siguienteArriba(lineas, codigo, codigo);
+  if (
+    arriba === null ||
+    codigo.y1 - arriba.y1 > 4 * Math.max(codigo.altura, arriba.altura) + 1 ||
+    arriba.conCodigo ||
+    esRuido(arriba) ||
+    esEtiqueta(arriba) ||
+    !/\p{L}{2}/u.test(arriba.texto) ||
+    arriba.texto.trim().split(/\s+/).length > 3
+  ) {
+    return null;
+  }
+  return arriba.texto.trim().replace(/[.,;:]+$/, '');
+}
+
+/** D-159: el nombre impreso justo debajo de un precio («US$ 7.00 c/u» / «BB Lips» / «Cont. 3.80 g»). */
+function pilaBajoElPrecio(precio: Pick<Precio, 'tope' | 'lineas'>, lineas: readonly Linea[]): Pila {
+  let actual = precio.lineas.reduce((a, b) => (b.y1 > a.y1 ? b : a), precio.tope);
+  const pila: Linea[] = [];
+  for (let paso = 0; paso < 8; paso++) {
+    const siguiente = siguienteAbajo(lineas, actual, precio.tope);
+    // «P. Normal US$ 14.00» todavía es parte del precio.
+    if (siguiente !== null && pila.length === 0 && esRuido(siguiente) && siguiente.y1 - actual.y1 <= 2 * siguiente.altura + 4) {
+      actual = siguiente;
+      continue;
+    }
+    if (
+      siguiente === null ||
+      siguiente.y1 - actual.y1 > saltoMaximo(actual, siguiente, FACTOR_SALTO_INICIAL) ||
+      siguiente.conCodigo ||
+      esRuido(siguiente) ||
+      esEtiqueta(siguiente)
+    ) {
+      break;
+    }
+    pila.push(siguiente);
+    actual = siguiente;
+    if (PATRON_CONTENIDO.test(siguiente.texto)) break;
+  }
+  return { lineas: pila };
+}
+
+/** D-159: el único precio «c/u» de la página (la oferta que comparten sus tonos), o `null`. */
+function precioCompartidoDeLaPagina(lineas: readonly Linea[]): Pick<Precio, 'tope' | 'lineas'> | null {
+  const compartidos = lineas.filter((l) => l.precios.some((p) => !p.normal) && /c\/u/i.test(l.texto));
+  return compartidos.length === 1 ? { tope: compartidos[0], lineas: [compartidos[0]] } : null;
+}
+
+/**
+ * D-159 (C13 p. 75): tonos y códigos impresos de lado, en columnas («Sunset» | «Bronzer» |
+ * «CÓD. 6261»). El tono son las columnas pegadas a la izquierda del código; el producto y el precio,
+ * los de la oferta «c/u» de la página («US$ 9.50 c/u» / «Ya! Barra Multiusos»). Sin esa oferta no
+ * se inventa nada: el código no se lee.
+ */
+function codigosDeLado(deLado: readonly Linea[], lineas: readonly Linea[]): Candidato[] {
+  const codigos = deLado.filter((l) => l.codigo !== null);
+  const compartido = precioCompartidoDeLaPagina(lineas);
+  if (codigos.length === 0 || compartido === null) return [];
+  const producto = pilaBajoElPrecio(compartido, lineas);
+  const nombreProducto = producto.lineas.length > 0 ? aNombreYDescripcion(producto).nombre : '';
+  const vigente = compartido.tope.precios.find((p) => !p.normal)?.valor;
+  if (nombreProducto === '' || esNombreDudoso(nombreProducto) || vigente === undefined) return [];
+  const debajo = siguienteAbajo(lineas, compartido.tope, compartido.tope);
+  const normal =
+    debajo !== null && debajo.y1 - compartido.tope.y1 <= 2 * compartido.tope.altura
+      ? (debajo.precios.find((p) => p.normal)?.valor ?? null)
+      : null;
+  const precio: Precio = { vigente, normal, tope: compartido.tope, lineas: [compartido.tope] };
+  const candidatos: Candidato[] = [];
+  for (const codigo of codigos) {
+    const tono: string[] = [];
+    let derecha = codigo;
+    for (let paso = 0; paso < 4; paso++) {
+      const vecina = deLado.find(
+        (l) =>
+          l !== derecha &&
+          l.codigo === null &&
+          !l.conCodigo &&
+          derecha.x0 - l.x1 >= -0.5 &&
+          derecha.x0 - l.x1 <= 0.6 * derecha.altura &&
+          Math.abs(l.y1 - derecha.y1) <= derecha.altura,
+      );
+      if (vecina === undefined) break;
+      tono.unshift(vecina.texto.trim());
+      derecha = vecina;
+    }
+    if (tono.length === 0) continue;
+    candidatos.push({
+      ancla: codigo,
+      codigo: codigo.codigo,
+      precio,
+      pila: producto,
+      pilaLejana: true,
+      compartido: true,
+      nombreFijo: `${nombreProducto}${SEPARADOR_FICHA}${tono.join(' ')}`,
+    });
+  }
+  return candidatos;
+}
+
+/**
+ * D-159: suma los códigos leídos de lado que faltaban y reemplaza los que el lector normal dejó sin
+ * nombre; los que ya tenían nombre no se tocan (C12 p. 59 se leía bien así).
+ */
+function conCodigosDeLado(candidatos: readonly Candidato[], deLado: readonly Candidato[]): Candidato[] {
+  const resultado = [...candidatos];
+  for (const nuevo of deLado) {
+    const indice = resultado.findIndex((c) => c.codigo === nuevo.codigo);
+    if (indice < 0) {
+      resultado.push(nuevo);
+    } else if (resultado[indice].nombreFijo === undefined && resultado[indice].pila.lineas.length === 0) {
+      resultado[indice] = nuevo;
+    }
+  }
+  return resultado;
+}
+
+/** «TALLA 6 CÓD. 43846»: la talla de una línea de código. */
+const TALLA_EN_LINEA = /^TALLA\s+(\S+)\s+C[ÓO]D/i;
+
+/** Cuánto más arriba del precio puede empezar el nombre de la columna de la izquierda (en puntos). */
+const ALTURA_MAXIMA_BLOQUE_IZQUIERDA = 120;
+
+/** La fuente con que está escrito «CÓD.» en la línea del código (la del nombre, en negrita). */
+function fuenteDelCodigo(linea: Linea): string | null {
+  return linea.tramos?.find((t) => PATRON_CODIGO.test(t.texto) || /C[ÓO]D/i.test(t.texto))?.fuente ?? null;
+}
+
+/**
+ * D-159: algunas páginas ponen el nombre y la descripción en una columna y el precio con el código
+ * a la derecha («Óleo Reparación Intensa» / descripción / «Cont. 30 ml» | «OFERTA US$ 35.70 CÓD. 161»).
+ * Se toma el bloque más cercano a la izquierda que empieza con una línea en la fuente de «CÓD.» y
+ * sigue con su descripción justo debajo. Vacío si no hay uno claro.
+ */
+function pilaALaIzquierda(codigo: Linea, tope: Linea, lineas: readonly Linea[]): Pila {
+  const fuente = fuenteDelCodigo(codigo);
+  if (fuente === null) return { lineas: [] };
+  const bajar = (inicio: Linea): Linea[] => {
+    const bloque = [inicio];
+    let actual = inicio;
+    for (let paso = 0; paso < 12; paso++) {
+      // El bloque termina en el contenido («Cont. 30 ml»); «Alto poder antiedad…» no es una medida.
+      if (PATRON_CONTENIDO.test(actual.texto)) break;
+      const siguiente = siguienteAbajo(lineas, actual, inicio);
+      if (
+        siguiente === null ||
+        siguiente.y1 - actual.y1 > saltoMaximo(actual, siguiente, FACTOR_SALTO) ||
+        siguiente.conCodigo ||
+        esRuido(siguiente) ||
+        siguiente.altura / Math.max(1, inicio.altura) > 1.4
+      ) {
+        break;
+      }
+      bloque.push(siguiente);
+      actual = siguiente;
+    }
+    return bloque;
+  };
+  let mejor: Linea[] | null = null;
+  for (const linea of lineas) {
+    if (
+      linea.x0 > tope.x0 - 20 ||
+      linea.y1 > codigo.y1 + 2 ||
+      linea.y1 < tope.y1 - ALTURA_MAXIMA_BLOQUE_IZQUIERDA ||
+      linea.tramos?.[0]?.fuente !== fuente ||
+      linea.conCodigo ||
+      esRuido(linea) ||
+      esEtiqueta(linea) ||
+      esLineaDePagina(linea) ||
+      // «3. Collar Brilia» es el nombre de su propio código en una lista numerada.
+      /^\d{1,2}\s*[.)]\s/.test(linea.texto.trim()) ||
+      !/\p{L}{2}/u.test(linea.texto)
+    ) {
+      continue;
+    }
+    const bloque = bajar(linea);
+    // Un producto de esta forma lleva descripción y termina en su contenido («Cont. 30 ml»); así no
+    // se toma un titular ni «Antes» / «Después» sobre una foto.
+    // También vale un bloque que empieza a la altura del precio («Set de Brochas x 4 incluye:» y su lista).
+    const alLado = linea.y1 >= tope.y0 - 5;
+    if (bloque.length < 2 || (!alLado && !PATRON_CONTENIDO.test(bloque.at(-1)?.texto ?? ''))) continue;
+    if (mejor === null || linea.x0 > mejor[0].x0) mejor = bloque;
+  }
+  return { lineas: mejor ?? [] };
 }
 
 /** La línea más cercana por debajo de `desde` (misma columna que `columna`). */
@@ -314,18 +507,22 @@ function pilaDeNombre(
   desde: Linea,
   columna: Linea,
   lineas: readonly Linea[],
+  saltarEtiqueta = false,
 ): Pila {
   const pila: Linea[] = [];
   let actual = desde;
   let ruidoSaltado = 0;
+  let trasEtiqueta = false;
   for (let paso = 0; paso < 40; paso++) {
     const siguiente = siguienteArriba(lineas, actual, columna);
     if (siguiente === null) {
       break;
     }
     // Entre el bloque de precio y la primera línea del nombre se admite un
-    // espacio mayor que entre las líneas de un mismo texto.
-    const factor = pila.length === 0 ? FACTOR_SALTO_INICIAL : FACTOR_SALTO;
+    // espacio mayor que entre las líneas de un mismo texto. D-159: tras saltar una etiqueta
+    // («A TAN SOLO») el nombre puede quedar algo más arriba (C12 p. 146).
+    const factor =
+      pila.length === 0 ? (trasEtiqueta ? FACTOR_SALTO_TRAS_ETIQUETA : FACTOR_SALTO_INICIAL) : FACTOR_SALTO;
     if (
       actual.y1 - siguiente.y1 >
       saltoMaximo(actual, siguiente, factor)
@@ -335,7 +532,9 @@ function pilaDeNombre(
     if (siguiente.conCodigo || esLineaDePagina(siguiente)) {
       break;
     }
-    if (esRuido(siguiente)) {
+    // D-159: con `saltarEtiqueta`, una etiqueta entre el precio y el nombre («A TAN SOLO») se salta
+    // como el ruido; encima del nombre, en cambio, lo termina.
+    if (esRuido(siguiente) || (saltarEtiqueta && pila.length === 0 && esEtiqueta(siguiente))) {
       if (pila.length > 0) {
         break;
       }
@@ -343,6 +542,7 @@ function pilaDeNombre(
       if (ruidoSaltado > RUIDO_MAXIMO_ANTES_NOMBRE) {
         break;
       }
+      trasEtiqueta = esEtiqueta(siguiente);
       actual = siguiente;
       continue;
     }
@@ -371,13 +571,95 @@ interface NombreYDescripcion {
 function limpiarNombre(texto: string): string {
   return texto
     .replace(ETIQUETA_AL_INICIO, '')
+    // «Set de Brochas x 4 incluye:»: lo que sigue es la lista de lo que trae.
+    .replace(/\s+incluye:?\s*$/i, '')
     .replace(/^\d{1,2}\s*[.)]\s+/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+/** Los tramos de una línea si cuadran con su texto (una línea recortada por el lector ya no cuadra). */
+function tramosConfiables(linea: Linea): readonly TramoTexto[] | null {
+  const tramos = linea.tramos;
+  if (tramos === undefined || tramos.length === 0) return null;
+  const unido = tramos.map((t) => t.texto).join('').replace(/\s+/g, '');
+  return unido === linea.texto.replace(/\s+/g, '') ? tramos : null;
+}
+
+/**
+ * D-159: en Yanbal el nombre va en negrita y la descripción en letra normal, a veces en la misma
+ * línea («Intensivo SPF 20 Efecto reafirmante…»). El nombre son los tramos del comienzo con la fuente
+ * de la primera palabra; desde el primer tramo con otra fuente, todo es descripción. `null` si no se
+ * puede saber (sin fuentes, o todo con la misma fuente): entonces sigue la regla de antes.
+ */
+/** Une tramos en un texto con espacios simples. */
+const unirTramos = (partes: readonly TramoTexto[]) => partes.map((t) => t.texto).join('').replace(/\s+/g, ' ').trim();
+const tramoConLetras = (t: TramoTexto) => /\p{L}/u.test(t.texto);
+
+function partirPorFuente(
+  lineas: readonly Linea[],
+  fuenteCodigo?: string,
+): { nombre: string; resto: string } | null {
+  const tramos: TramoTexto[] = [];
+  for (const linea of lineas) {
+    const deLaLinea = tramosConfiables(linea);
+    if (deLaLinea === null) return null;
+    // Entre líneas va un espacio; dentro de la línea, el tramo ya trae el suyo.
+    tramos.push(...deLaLinea.map((t, i) => (i === 0 ? { ...t, texto: ` ${t.texto}` } : t)));
+  }
+  const unir = unirTramos;
+  const conLetras = tramoConLetras;
+  // C13 p. 77: la pila empieza con viñetas de descripción y el nombre («Ya! Rímel a Prueba de Agua»)
+  // va después, en la fuente de «CÓD.». Entonces el nombre es ese tramo seguido y lo demás, descripción.
+  const primero = tramos.findIndex(conLetras);
+  if (fuenteCodigo !== undefined && primero >= 0 && tramos[primero].fuente !== fuenteCodigo) {
+    const inicio = tramos.findIndex((t) => t.fuente === fuenteCodigo && conLetras(t));
+    if (inicio > 0) {
+      let fin = inicio;
+      while (fin + 1 < tramos.length && (tramos[fin + 1].fuente === fuenteCodigo || !conLetras(tramos[fin + 1]))) fin++;
+      const nombre = unir(tramos.slice(inicio, fin + 1));
+      if (/\p{L}{2}/u.test(limpiarNombre(nombre))) {
+        return { nombre, resto: unir([...tramos.slice(0, inicio), ...tramos.slice(fin + 1)]) };
+      }
+    }
+  }
+  const fuenteNombre = tramos[0]?.fuente;
+  // El tipo de fragancia («Parfum», «Eau de Toilette») va en letra normal pero es del nombre.
+  const corte = tramos.findIndex(
+    (t) => t.fuente !== fuenteNombre && /\p{L}/u.test(t.texto) && !TIPO_FRAGANCIA_SUELTO.test(t.texto.trim()),
+  );
+  if (fuenteNombre === undefined || corte <= 0) return null;
+  const nombre = unir(tramos.slice(0, corte));
+  if (!/\p{L}{2}/u.test(limpiarNombre(nombre))) return null;
+  return { nombre, resto: unir(tramos.slice(corte)) };
+}
+
+/** «Parfum», «Eau de Parfum», «Eau de Toilette», «Colonia» solos en su tramo. */
+const TIPO_FRAGANCIA_SUELTO = /^(?:Eau de (?:Parfum|Toilette|Cologne)|Parfum|Perfume|Colonia|Fragancia)$/i;
+
 /** Las líneas de la pila pasan a nombre hasta la primera especificación («Cont. 50 ml»); el resto, a la descripción. */
 function aNombreYDescripcion(pila: Pila): NombreYDescripcion {
+  const comoAntes = nombreYDescripcionPorTexto(pila);
+  // D-159: solo si el nombre salió recortado (dudoso) se separa por la negrita. En los recuadros,
+  // «Parfum», «Wood Essence» o «Colonia» van en letra normal y siguen siendo parte del nombre.
+  // También si el nombre trae frases de descripción («Baño Líquido Limpia sin resecar.»).
+  const conFrases = /[.!?](\s+\p{Lu}|\s*$)/u.test(comoAntes.nombre);
+  const porFuente = comoAntes.recortado || conFrases ? partirPorFuente(pila.lineas, pila.fuenteNombre) : null;
+  if (porFuente === null) return comoAntes;
+  {
+    const [textoNombre = '', ...contenido] = porFuente.nombre.split(CONTENIDO_EN_LINEA);
+    const descripcion = [...contenido, porFuente.resto].join(' ').replace(/\s+/g, ' ').trim();
+    return {
+      // «¡Arma tu pack ideal para regalar! Caja Especial…»: la frase de promoción no es el nombre.
+      nombre: limpiarNombre(textoNombre.replace(/^¡[^!]*!\s*/u, '')),
+      recortado: false,
+      descripcion: descripcion === '' ? null : [...descripcion].slice(0, LONGITUD_MAXIMA_DESCRIPCION).join(''),
+    };
+  }
+}
+
+/** La regla de antes: nombre hasta la primera especificación y, si es muy largo, recortado. */
+function nombreYDescripcionPorTexto(pila: Pila): NombreYDescripcion {
   const indiceEspecificacion = pila.lineas.findIndex((linea) =>
     PATRON_ESPECIFICACION.test(linea.texto.trim()),
   );
@@ -451,6 +733,10 @@ interface Candidato {
   combinacion?: { grupo: string; parte: 1 | 2; nombreParte: string };
   /** Nombre ya armado (set, D-103, o elemento numerado de su propia línea): no se recompone. */
   nombreFijo?: string;
+  /** D-159: el nombre del producto sin la talla, para las tallas que siguen debajo. */
+  nombreBase?: string;
+  /** D-159: la pila (el producto) está lejos del código: no cuenta para la zona del botón. */
+  pilaLejana?: boolean;
   /** D-155: descripción armada desde la ficha principal (tono o color y contenido). */
   descripcionFija?: string | null;
 }
@@ -1393,6 +1679,8 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     .flatMap(separarDosPrecios)
     .map(analizar)
     .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
+  // D-159: el texto impreso de lado, bien unido, para los códigos que así no se entienden.
+  const deLado = (pagina.girados ?? []).map(analizar);
   const reclamadas = new Set<Linea>();
   const candidatos: Candidato[] = [];
 
@@ -1428,6 +1716,15 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     if (pila.lineas.length === 0) {
       pila = pilaDeNombre(linea, linea, lineas);
     }
+    if (pila.lineas.length === 0 && precio !== null) {
+      // D-159 (C13 p. 7): «2. Aretes Ccori» / descripción / «A TAN SOLO» / precio / código.
+      pila = pilaDeNombre(precio.tope, linea, lineas, true);
+    }
+    if (pila.lineas.length === 0 && textoAntesDelCodigo(linea) === '') {
+      // D-159 (C13 p. 86 y 92): el nombre y su descripción en la columna de la izquierda del precio.
+      // No si el código ya trae su nombre en la línea («2. Aclarante CÓD. 732»).
+      pila = pilaALaIzquierda(linea, precio?.tope ?? linea, lineas);
+    }
     if (pila.lineas.length === 0) {
       // «1. Gaïa CÓD. 354»: el nombre puede ir en la misma línea, antes del código.
       const previo = textoAntesDelCodigo(linea);
@@ -1446,11 +1743,56 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
           esDescripcion(pila.lineas[1])
         ? primeraDelNombre.texto
         : '';
+    // D-159 (C13 p. 98): el tono va sobre su código («Natural» / «CÓD. 170») y el producto, debajo
+    // del precio compartido («US$ 7.00 c/u» / «BB Lips» / «Cont. 3.80 g»): «BB Lips – Natural».
+    const precioDelProducto = precio ?? precioCompartidoDeLaPagina(lineas);
+    if (pila.lineas.length === 0 && precioDelProducto !== null && nombreDeLinea === '') {
+      const tono = tonoSobreElCodigo(linea, lineas);
+      const producto = pilaBajoElPrecio(precioDelProducto, lineas);
+      const nombreProducto = producto.lineas.length > 0 ? aNombreYDescripcion(producto).nombre : '';
+      if (tono !== null && nombreProducto !== '' && !esNombreDudoso(nombreProducto)) {
+        candidatos.push({
+          ancla: linea,
+          codigo: linea.codigo,
+          precio,
+          pila: producto,
+          pilaLejana: true,
+          nombreFijo: `${nombreProducto}${SEPARADOR_FICHA}${tono}`,
+        });
+        continue;
+      }
+    }
+    // D-159 (C12 p. 43): «TALLA 6 CÓD. 43846» / «TALLA 7 CÓD. 43847»…: cada talla es una opción del
+    // mismo producto; las de abajo no tienen nombre propio y toman el de la talla de arriba.
+    const talla = TALLA_EN_LINEA.exec(linea.texto.trim());
+    if (talla !== null && nombreDeLinea === '') {
+      const anterior = candidatos.findLast(
+        (c) => TALLA_EN_LINEA.test(c.ancla.texto.trim()) && mismaColumna(c.ancla, linea) && c.ancla.y1 < linea.y1,
+      );
+      const base =
+        pila.lineas.length > 0
+          ? aNombreYDescripcion(pila).nombre
+          : anterior === undefined
+            ? ''
+            : (anterior.nombreBase ?? anterior.nombreFijo ?? aNombreYDescripcion(anterior.pila).nombre);
+      if (base !== '') {
+        candidatos.push({
+          ancla: linea,
+          codigo: linea.codigo,
+          precio: precio ?? anterior?.precio ?? null,
+          pila: pila.lineas.length > 0 ? pila : (anterior?.pila ?? pila),
+          nombreBase: base,
+          nombreFijo: `${base}${SEPARADOR_FICHA}Talla ${talla[1]}`,
+        });
+        continue;
+      }
+    }
+    const fuenteNombre = fuenteDelCodigo(linea);
     candidatos.push({
       ancla: linea,
       codigo: linea.codigo,
       precio,
-      pila,
+      pila: fuenteNombre === null ? pila : { ...pila, fuenteNombre },
       ...(nombreDeLinea === '' ? {} : { nombreFijo: limpiarNombre(nombreDeLinea) }),
     });
   }
@@ -1483,13 +1825,16 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     });
   }
 
-  const finales = heredarDeFichaPrincipal(
-    heredarDeLaLista(
-      heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+  const finales = conCodigosDeLado(
+    heredarDeFichaPrincipal(
+      heredarDeLaLista(
+        heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+        lineas,
+      ),
       lineas,
+      pagina,
     ),
-    lineas,
-    pagina,
+    codigosDeLado(deLado, lineas),
   ).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
   return {
     candidatos: finales,
@@ -2019,8 +2364,10 @@ function heredarDeFichaPrincipal(
  * nombre es el texto sobre el precio (o el título de la ficha, si se heredó) y su contenido.
  */
 function fichaDeSuPrecio(c: Candidato, precio: Precio, lineas: readonly Linea[]): Ficha | null {
+  const fuenteNombre = fuenteDelCodigo(c.ancla);
+  const pila = pilaDeNombre(precio.tope, precio.tope, lineas);
   const { nombre, descripcion, recortado } = aNombreYDescripcion(
-    pilaDeNombre(precio.tope, precio.tope, lineas),
+    fuenteNombre === null ? pila : { ...pila, fuenteNombre },
   );
   const titulo = (c.tituloFicha ?? '').trim();
   // Un título demasiado largo (promoción de varios productos) o recortado no es confiable.
@@ -2122,7 +2469,9 @@ export function extraerBorradoresYanbal(
           ? { combinacion: { grupo: candidato.combinacion.grupo, parte: candidato.combinacion.parte } }
           : {}),
         // D-119: el botón «Pedir» de la revista va sobre el código y su nombre.
-        zona: zonaDeLineas([candidato.ancla, ...candidato.pila.lineas], pagina),
+        // D-159: si el nombre salió de otra parte de la página (el producto bajo el precio
+        // compartido), el botón va solo sobre el código y su tono.
+        zona: zonaDeLineas(candidato.pilaLejana === true ? [candidato.ancla] : [candidato.ancla, ...candidato.pila.lineas], pagina),
       });
     });
   }

@@ -103,13 +103,40 @@ export const LONGITUD_MAXIMA_NOMBRE_CONFIABLE = 80;
 /** Texto con el que se reemplaza un nombre que el lector no pudo leer. */
 export const PREFIJO_NOMBRE_NO_LEIDO = 'Sin nombre';
 
+/** Largo máximo del nombre de un SET armado por el lector (igual al máximo del índice de códigos). */
+export const LONGITUD_MAXIMA_NOMBRE_SET = 160;
+
+/**
+ * D-159: «Set: Ccori Rosé Parfum 50 ml + Loción Perfumada 200 ml + …» lo arma el lector con los
+ * nombres de sus partes (D-103): es largo por tener varias partes, no por estar mal leído. Solo es
+ * dudoso si una parte pasa del máximo o el total no cabe.
+ */
+function esSetConPartesCortas(nombre: string): boolean {
+  if (!nombre.startsWith('Set: ') || [...nombre].length > LONGITUD_MAXIMA_NOMBRE_SET) return false;
+  const partes = nombre.slice('Set: '.length).split(' + ');
+  return partes.length >= 2 && partes.every((p) => [...p.trim()].length <= LONGITUD_MAXIMA_NOMBRE_CONFIABLE);
+}
+
+/**
+ * D-159: «Polo fred perry con abertura… · Rojo · Talla S» (Leonisa, D-91): el color y la talla van
+ * después de « · ». Lo que se mide es el nombre del producto, no sus opciones.
+ */
+function esOpcionDeNombreCorto(nombre: string): boolean {
+  const [producto = '', ...opciones] = nombre.split(' · ');
+  return (
+    opciones.length > 0 &&
+    [...producto.trim()].length <= LONGITUD_MAXIMA_NOMBRE_CONFIABLE &&
+    [...nombre].length <= LONGITUD_MAXIMA_NOMBRE_SET
+  );
+}
+
 /** `true` si el nombre es muy corto, muy largo, solo números o el marcador de «no leído». */
 export function esNombreDudoso(nombre: string): boolean {
   const recortado = nombre.trim();
   const longitud = [...recortado].length;
   return (
     longitud < LONGITUD_MINIMA_NOMBRE_CONFIABLE ||
-    longitud > LONGITUD_MAXIMA_NOMBRE_CONFIABLE ||
+    (longitud > LONGITUD_MAXIMA_NOMBRE_CONFIABLE && !esSetConPartesCortas(recortado) && !esOpcionDeNombreCorto(recortado)) ||
     !/\p{L}/u.test(recortado) ||
     recortado.startsWith(PREFIJO_NOMBRE_NO_LEIDO)
   );

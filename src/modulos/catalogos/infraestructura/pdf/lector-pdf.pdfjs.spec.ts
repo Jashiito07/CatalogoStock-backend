@@ -1,5 +1,5 @@
 import { leerCatalogo } from '../../dominio/lectura/lector-catalogo.js';
-import { LectorPdfPdfjs } from './lector-pdf.pdfjs.js';
+import { agruparGirados, LectorPdfPdfjs } from './lector-pdf.pdfjs.js';
 import {
   crearPdfDanadoSintetico,
   crearPdfLeonisaSintetico,
@@ -145,5 +145,22 @@ describe('RF-PRO-01: lector de PDF con pdfjs (PDF sintéticos)', () => {
     await lector.leer(pdf);
 
     expect(pdf.equals(copia)).toBe(true);
+  });
+});
+
+describe('D-159: texto impreso de lado (C13 p. 75)', () => {
+  it('une «CÓD.» y «5442» de una misma columna, de abajo hacia arriba, y separa las columnas', () => {
+    const girados = agruparGirados([
+      { texto: 'Bronce', x: 159, inicio: 523, largo: 25.8, altura: 8, fuente: 'f1' },
+      { texto: '5442', x: 169, inicio: 503, largo: 19, altura: 8, fuente: 'f1' },
+      { texto: 'CÓD.', x: 169, inicio: 523, largo: 18.1, altura: 8, fuente: 'f1' },
+      { texto: 'Sunset', x: 194, inicio: 523, largo: 25.1, altura: 8, fuente: 'f1' },
+    ]);
+    expect(girados.map((g) => [g.texto, g.x0, g.x1, g.girado])).toEqual([
+      ['Bronce', 151, 159, true],
+      ['CÓD. 5442', 161, 169, true],
+      ['Sunset', 186, 194, true],
+    ]);
+    expect(girados[1]).toMatchObject({ y1: 523, y0: 484 });
   });
 });

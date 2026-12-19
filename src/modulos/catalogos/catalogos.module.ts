@@ -107,13 +107,14 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     { provide: RENDERIZADOR_PAGINAS, useFactory: () => new RenderizadorPaginasPdfjs() },
     {
       provide: GenerarPaginasCatalogoCasoUso,
-      inject: [CATALOGO_REPOSITORIO, ALMACEN_CATALOGOS, RENDERIZADOR_PAGINAS, CODIGO_CATALOGO_REPOSITORIO],
+      inject: [CATALOGO_REPOSITORIO, ALMACEN_CATALOGOS, RENDERIZADOR_PAGINAS, CODIGO_CATALOGO_REPOSITORIO, LECTOR_PDF],
       useFactory: (
         catalogos: CatalogoRepositorio,
         almacen: AlmacenCatalogos,
         renderizador: RenderizadorPaginas,
         codigos: CodigoCatalogoRepositorio,
-      ) => new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador, codigos),
+        lector: LectorPdf,
+      ) => new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador, codigos, lector),
     },
     {
       provide: ObtenerPaginaCatalogoCasoUso,
