@@ -69,6 +69,9 @@ export function componerDescripcion(partes: readonly (string | null | undefined)
   if (limpias.length === 0) {
     return null;
   }
-  const texto = `${limpias.join('. ')}.`;
+  // Después de «!» o «?» no va otro punto («¡el toque final para celebrar!»).
+  const texto = limpias
+    .map((parte, i) => (/[!?]$/.test(parte) ? parte : `${parte}.`) + (i < limpias.length - 1 ? ' ' : ''))
+    .join('');
   return [...texto].slice(0, LONGITUD_MAXIMA_DESCRIPCION_LECTOR).join('');
 }

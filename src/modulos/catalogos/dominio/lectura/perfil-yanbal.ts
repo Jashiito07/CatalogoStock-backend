@@ -311,6 +311,118 @@ function conCodigosDeLado(candidatos: readonly Candidato[], deLado: readonly Can
   return resultado;
 }
 
+/** D-164: medidas impresas en el nombre («18 x 26 x 7 cm», «20.5 × 6.95 × 2.9 cm»). */
+const MEDIDAS_EN_NOMBRE = /\s*\d+(?:[.,]\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?)?\s*cm\.?/i;
+
+/** Palabras que no cuentan para saber si un aroma ya trae el nombre general. */
+const PALABRAS_VACIAS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'con', 'para', 'en', '&']);
+
+/** «Lociones de Seda» → «Loción de Seda»: la primera palabra de un nombre general, en singular. */
+function enSingular(nombre: string): string {
+  return nombre.replace(/^(\p{L}+)/u, (palabra) => {
+    if (/iones$/i.test(palabra)) return `${palabra.slice(0, -5)}ión`;
+    if (/[aeo]s$/i.test(palabra) && palabra.length > 4) return palabra.slice(0, -1);
+    return palabra;
+  });
+}
+
+/**
+ * D-164 (C13 p. 3 y 4): una lista con nombre general y aromas, como la imprime Yanbal en las
+ * páginas de destacados:
+ *
+ *   «Piel luminosa / y perfumada, / ¡el toque final / para celebrar!»   ← frase (descripción)
+ *   «EDICIÓN LIMITADA»                                                  ← etiqueta
+ *   «Lociones de Seda»                                                  ← nombre general
+ *   «OFERTA US$ 10.50»                                                  ← precio de todos
+ *   «Magnolia y Vainilla» / «CÓD. 864» · «Ámbar y Miel» / «CÓD. 862»…   ← cada aroma
+ *   «Pág. 111»
+ *
+ * Cada código se llama «tipo + aroma» («Loción de Seda Magnolia y Vainilla»; si el aroma ya trae el
+ * nombre, como «Te Deseo Felicidad», se deja así) y lleva la frase como descripción. Solo con dos
+ * códigos o más bajo un mismo precio «OFERTA».
+ */
+function aplicarListasConAromas(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  const enColumna = (base: Linea) =>
+    lineas.filter((l) => Math.abs(l.x0 - base.x0) <= 6).toSorted((a, b) => a.y1 - b.y1);
+  const resultado = [...candidatos];
+  const vistos = new Set<Linea>();
+  for (const candidato of candidatos) {
+    const ancla = candidato.ancla;
+    if (ancla.codigo === null || vistos.has(ancla) || candidato.combinacion !== undefined) continue;
+    const columna = enColumna(ancla);
+    const indice = columna.indexOf(ancla);
+    // Hacia arriba: los aromas con su código, hasta el precio «OFERTA».
+    let precio = -1;
+    for (let i = indice - 1; i >= 0 && indice - i <= 12; i--) {
+      if (columna[i + 1].y1 - columna[i].y1 > 3 * Math.max(columna[i].altura, 8)) break;
+      if (/^OFERTA\b/i.test(columna[i].texto.trim()) && columna[i].precios.length > 0) {
+        precio = i;
+        break;
+      }
+    }
+    if (precio < 1) continue;
+    // Los códigos de la lista: desde el precio hasta «Pág.» o un salto grande.
+    const codigos: Linea[] = [];
+    let fin = precio;
+    for (let i = precio + 1; i < columna.length; i++) {
+      if (columna[i].y1 - columna[i - 1].y1 > 3 * Math.max(columna[i].altura, 8)) break;
+      if (esLineaDePagina(columna[i]) || columna[i].precios.some((p) => !p.normal)) break;
+      if (columna[i].codigo !== null) codigos.push(columna[i]);
+      fin = i;
+    }
+    if (codigos.length < 2) continue;
+    // El nombre general: una o dos líneas sobre el precio, debajo de la etiqueta o la frase.
+    const general: Linea[] = [];
+    let i = precio - 1;
+    while (i >= 0 && general.length < 2 && !esEtiqueta(columna[i]) && !esRuido(columna[i]) && !columna[i].conCodigo) {
+      if (columna[i + 1].y1 - columna[i].y1 > 1.6 * Math.max(columna[i].altura, 8)) break;
+      general.unshift(columna[i]);
+      i--;
+    }
+    if (general.length === 0 || i < 0 || !esEtiqueta(columna[i])) continue;
+    const nombreGeneral = limpiarNombre(general.map((l) => l.texto).join(' '));
+    // La frase: las líneas seguidas sobre la etiqueta.
+    const frase: Linea[] = [];
+    for (let j = i - 1; j >= 0 && frase.length < 5; j--) {
+      const debajo = frase[0] ?? columna[i];
+      // Entre la frase y la etiqueta hay más aire que entre las líneas de la frase.
+      const factor = frase.length === 0 ? 3 : 1.8;
+      if (debajo.y1 - columna[j].y1 > factor * Math.max(columna[j].altura, 8) || columna[j].conCodigo || esRuido(columna[j])) break;
+      frase.unshift(columna[j]);
+    }
+    const descripcion = frase.length > 0 ? frase.map((l) => l.texto.trim()).join(' ').replace(/\s+/g, ' ') : null;
+    const palabrasGenerales = new Set(nombreGeneral.toLocaleLowerCase('es').split(/\s+/));
+    for (const codigo of codigos) {
+      vistos.add(codigo);
+      const posicion = resultado.findIndex((c) => c.ancla === codigo);
+      if (posicion < 0) continue;
+      const enLinea = textoAntesDelCodigo(codigo);
+      const indiceCodigo = columna.indexOf(codigo);
+      const arriba = columna[indiceCodigo - 1];
+      const aroma =
+        enLinea !== ''
+          ? enLinea
+          : arriba !== undefined && arriba.codigo === null && !arriba.conCodigo && !esRuido(arriba) && columna.indexOf(arriba) > precio
+            ? arriba.texto.trim()
+            : '';
+      if (aroma === '') continue;
+      // «Te Deseo Felicidad» ya dice de qué es; «Magnolia y Vainilla» necesita el tipo delante.
+      const comparte = aroma
+        .toLocaleLowerCase('es')
+        .split(/\s+/)
+        .some((p) => p.length >= 2 && !PALABRAS_VACIAS.has(p) && palabrasGenerales.has(p));
+      const nombre = comparte ? aroma : `${enSingular(nombreGeneral)} ${aroma}`;
+      resultado[posicion] = {
+        ...resultado[posicion],
+        nombreFijo: limpiarNombre(nombre),
+        ...(descripcion === null ? {} : { descripcionFija: descripcion }),
+      };
+    }
+    void fin;
+  }
+  return resultado;
+}
+
 /** «TALLA 6 CÓD. 43846»: la talla de una línea de código. */
 const TALLA_EN_LINEA = /^TALLA\s+(\S+)\s+C[ÓO]D/i;
 
@@ -739,6 +851,8 @@ interface Candidato {
   pilaLejana?: boolean;
   /** D-155: descripción armada desde la ficha principal (tono o color y contenido). */
   descripcionFija?: string | null;
+  /** D-165: el tono leído en una tira de tonos, que va al inicio de la descripción. */
+  tonoDeTira?: string;
 }
 
 /** Texto de un artículo promocional (bolsa, caja, regalo): su precio no es el de una ficha de variantes. */
@@ -1825,7 +1939,7 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     });
   }
 
-  const finales = conCodigosDeLado(
+  const finales = tonosDeFichaSinCodigo(tonosDeLaTira(aplicarListasConAromas(conCodigosDeLado(
     heredarDeFichaPrincipal(
       heredarDeLaLista(
         heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
@@ -1835,7 +1949,7 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
       pagina,
     ),
     codigosDeLado(deLado, lineas),
-  ).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
+  ), lineas), lineas), lineas).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
   return {
     candidatos: finales,
     conPrecios: lineas.some((linea) => linea.precios.some((p) => !p.normal)),
@@ -2148,7 +2262,7 @@ function precioDeLaFicha(desde: Linea, lineas: readonly Linea[], sentido: 'abajo
  * precio cerca). Si el número va en la línea de arriba («1. Base Líquida» / «Hidratante
  * Cont. 30 g»), el título junta las dos. La descripción son el detalle hasta el contenido.
  */
-function fichaPorTitulo(etiqueta: string, lineas: readonly Linea[]): Ficha | null {
+function fichaPorTitulo(etiqueta: string, lineas: readonly Linea[], excluir?: Linea): Ficha | null {
   const palabra = new RegExp(`(?:^|\\s)${etiqueta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\s)`, 'iu');
   const fichas: Ficha[] = [];
   for (const linea of lineas) {
@@ -2158,7 +2272,8 @@ function fichaPorTitulo(etiqueta: string, lineas: readonly Linea[]): Ficha | nul
       linea.precios.length > 0 ||
       !palabra.test(texto) ||
       texto.split(/\s+/).length > 6 ||
-      texto.toLowerCase() === etiqueta.toLowerCase()
+      // D-165: un encabezado de la tira busca la ficha que se llama igual, salvo él mismo.
+      (excluir === undefined ? texto.toLowerCase() === etiqueta.toLowerCase() : linea === excluir)
     ) {
       continue;
     }
@@ -2288,11 +2403,221 @@ function tonoDe(ancla: Linea, lineas: readonly Linea[]): string | null {
   if (tono === undefined) {
     return null;
   }
-  const grupo = arriba
+  const grupo =
+    arriba
+      .filter((l) => l.y1 <= tono.y1 && tono.y1 - l.y1 <= DISTANCIA_GRUPO_TONOS)
+      .map((l) => PATRON_GRUPO_TONOS.exec(l.texto.trim()))
+      .find((m) => m !== null) ?? grupoPorLetra(tono, lineas);
+  return grupo ? `Tono: ${tono.texto.trim()} (${grupo[1]})` : `Tono: ${tono.texto.trim()}`;
+}
+
+/** D-165: códigos en la misma fila (diferencia de altura en puntos) y cuántos hacen una tira de tonos. */
+const MISMA_FILA_TIRA = 3;
+const MINIMO_TIRA = 3;
+/** D-165: la etiqueta de tono va justo encima de su código, alineada a su izquierda. */
+const DISTANCIA_ETIQUETA_TIRA = 14;
+const DESVIO_ETIQUETA_TIRA = 8;
+/** D-165: el encabezado de producto («BB Cream Matificante») va poco encima de las etiquetas. */
+const DISTANCIA_ENCABEZADO_TIRA = 40;
+/** D-165: la descripción ya empieza con su tono o color. */
+const CON_TONO = /^(?:Tono|Color):/;
+
+/** D-165: la etiqueta corta impresa justo encima del código («Golden Wish», «Claro»). */
+function etiquetaEncima(ancla: Linea, lineas: readonly Linea[]): Linea | null {
+  return (
+    lineas
+      .filter(
+        (l) =>
+          !l.conCodigo &&
+          l.precios.length === 0 &&
+          Math.abs(l.x0 - ancla.x0) <= DESVIO_ETIQUETA_TIRA &&
+          ancla.y1 - l.y1 > 0 &&
+          ancla.y1 - l.y1 <= DISTANCIA_ETIQUETA_TIRA &&
+          esCorta(l.texto.trim()),
+      )
+      .toSorted((a, b) => b.y1 - a.y1)[0] ?? null
+  );
+}
+
+/**
+ * D-165: el encabezado de producto de una tira con varios productos (C13 p. 99: «BB Cream
+ * Matificante · BB Cream Hidratante · BB Cream Antiedad», y debajo «Claro / CÓD. 176»…). Es una
+ * fila de dos títulos o más sobre las etiquetas; cada código va con el más cercano y toma la ficha
+ * que se llama igual en la página, con su precio. Ante la duda, nada (RN-13).
+ */
+function fichaDelEncabezado(etiqueta: Linea, ancla: Linea, lineas: readonly Linea[]): Ficha | null {
+  const encabezados = lineas.filter(
+    (l) =>
+      !l.conCodigo &&
+      l.precios.length === 0 &&
+      !PATRON_TONO.test(l.texto.trim()) &&
+      etiqueta.y1 - l.y1 > DISTANCIA_ETIQUETA_TIRA / 2 &&
+      etiqueta.y1 - l.y1 <= DISTANCIA_ENCABEZADO_TIRA,
+  );
+  const enFila = encabezados.filter(
+    (l) => encabezados.filter((o) => Math.abs(o.y1 - l.y1) <= MISMA_FILA_TIRA).length >= 2,
+  );
+  const cercano = enFila.toSorted((a, b) => Math.abs(a.x0 - ancla.x0) - Math.abs(b.x0 - ancla.x0))[0];
+  if (cercano === undefined) {
+    return null;
+  }
+  const ficha = fichaPorTitulo(cercano.texto.trim(), lineas, cercano);
+  return ficha !== null && ficha.nombre.toLowerCase() === limpiarNombre(cercano.texto.trim()).toLowerCase()
+    ? ficha
+    : null;
+}
+
+/** D-165: cuántos colores sueltos hacen una ficha de tonos sin código. */
+const MINIMO_TONOS_SUELTOS = 4;
+
+/**
+ * D-165: ficha numerada que no tiene código propio («2. Esmalte / de Uñas / Cont. 8 ml»): su
+ * nombre y su contenido. Se recorre hacia abajo en su columna; si aparece un código, es de ella.
+ */
+function fichaSinCodigo(numerada: Linea, lineas: readonly Linea[]): { nombre: string; contenido: string | null } | null {
+  const titulo = [numerada.texto.trim()];
+  let contenido: string | null = null;
+  let actual = numerada;
+  for (let paso = 0; paso < 6; paso++) {
+    const siguiente = siguienteAbajo(lineas, actual, numerada);
+    if (siguiente === null || siguiente.y1 - actual.y1 > saltoMaximo(actual, siguiente, FACTOR_SALTO)) {
+      break;
+    }
+    if (siguiente.conCodigo || siguiente.precios.length > 0) {
+      return null;
+    }
+    if (esElementoNumerado(siguiente) || esRuido(siguiente)) {
+      break;
+    }
+    if (PATRON_CONTENIDO.test(siguiente.texto)) {
+      contenido = siguiente.texto.trim();
+      // Un código justo debajo del contenido es el de la ficha.
+      const despues = siguienteAbajo(lineas, siguiente, numerada);
+      if (despues !== null && despues.conCodigo && despues.y1 - siguiente.y1 <= saltoMaximo(siguiente, despues, FACTOR_SALTO)) {
+        return null;
+      }
+      break;
+    }
+    titulo.push(siguiente.texto.trim());
+    actual = siguiente;
+  }
+  const nombre = limpiarNombre(titulo.join(' '));
+  return contenido === null || nombre.split(' ').length < 2 ? null : { nombre, contenido };
+}
+
+/**
+ * D-165 (C13 p. 73): página de colores sueltos («Pasión / CÓD. 4729», «Arena / CÓD. 5057»…) de
+ * la única ficha numerada sin código («2. Esmalte de Uñas, Cont. 8 ml»). Cada color se llama
+ * como la ficha y lleva su color como tono. Solo con una ficha así y cuatro colores o más.
+ */
+function tonosDeFichaSinCodigo(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  const fichas = lineas
+    .filter((l) => esElementoNumerado(l) && !l.conCodigo && l.precios.length === 0)
+    .map((l) => fichaSinCodigo(l, lineas))
+    .filter((f) => f !== null);
+  if (fichas.length !== 1) {
+    return [...candidatos];
+  }
+  const [ficha] = fichas;
+  const esColorSuelto = (c: Candidato): boolean =>
+    c.codigo !== null &&
+    c.combinacion === undefined &&
+    c.descripcionFija === undefined &&
+    (c.nombreFijo === undefined || c.nombreFijo === etiquetaPropia(c)) &&
+    // «Iconic 67» y «Lila & Rosé» también son colores: el número del final y el «&» no cuentan.
+    esCorta(etiquetaPropia(c).replace(/\s\d{1,3}$/, '').replace(/\s&\s/g, ' y ')) &&
+    primera(etiquetaPropia(c)) !== primera(ficha.nombre);
+  const sueltos = candidatos.filter(esColorSuelto);
+  if (sueltos.length < MINIMO_TONOS_SUELTOS) {
+    return [...candidatos];
+  }
+  return candidatos.map((c) =>
+    sueltos.includes(c)
+      ? {
+          ...c,
+          nombreFijo: ficha.nombre,
+          descripcionFija: componerDescripcion([`Tono: ${etiquetaPropia(c)}`, ficha.contenido]),
+        }
+      : c,
+  );
+}
+
+/**
+ * D-165: tira de tonos. Yanbal imprime al pie de la ficha una fila de códigos, cada uno con su tono
+ * justo encima («Pure Gold / CÓD. 787 · Golden Wish / CÓD. 788…»). Cada código de la fila lleva su
+ * tono en la descripción, aunque el lector lo haya tomado por el producto principal (el código que
+ * cae bajo el precio). Si sobre las etiquetas hay una fila de títulos, el código toma el producto
+ * y el precio de su título. Una etiqueta de grupo («1N», D-155) también cuenta como tono.
+ */
+function tonosDeLaTira(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  const conCodigo = candidatos.filter((c) => c.codigo !== null && c.combinacion === undefined);
+  return candidatos.map((c) => {
+    if (c.codigo === null || c.combinacion !== undefined) {
+      return c;
+    }
+    const fila = conCodigo.filter((o) => Math.abs(o.ancla.y1 - c.ancla.y1) <= MISMA_FILA_TIRA);
+    if (fila.length < MINIMO_TIRA) {
+      return c;
+    }
+    const etiqueta = etiquetaEncima(c.ancla, lineas);
+    const ficha = etiqueta === null ? null : fichaDelEncabezado(etiqueta, c.ancla, lineas);
+    if (etiqueta !== null && ficha !== null) {
+      return {
+        ...c,
+        precio: ficha.precio,
+        compartido: true,
+        nombreFijo: ficha.nombre,
+        descripcionFija: componerDescripcion([`Tono: ${etiqueta.texto.trim()}`, ficha.descripcion]),
+      };
+    }
+    if (CON_TONO.test(c.descripcionFija ?? '')) {
+      return c;
+    }
+    // Una etiqueta de grupo («1N (Tonos Neutros)»), aunque el código se nombre por su tipo.
+    const deGrupo = tonoDe(c.ancla, lineas);
+    if (deGrupo !== null) {
+      const propia = etiquetaPropia(c);
+      const completo =
+        c.nombreFijo === undefined && /^\p{Lu}\p{L}+$/u.test(propia) ? nombreDelTitulo(propia, lineas) : null;
+      return { ...c, tonoDeTira: deGrupo, ...(completo === null ? {} : { nombreFijo: completo }) };
+    }
+    // Las demás de la fila ya tienen su tono: a esta le faltó porque cayó bajo el precio.
+    const hermanas = fila.filter((o) => o !== c && CON_TONO.test(o.descripcionFija ?? ''));
+    if (etiqueta === null || hermanas.length < 2 || etiquetaPropia(c) === etiqueta.texto.trim()) {
+      return c;
+    }
+    const tipo = hermanas.every((o) => (o.descripcionFija ?? '').startsWith('Color:')) ? 'Color' : 'Tono';
+    return { ...c, tonoDeTira: `${tipo}: ${etiqueta.texto.trim()}` };
+  });
+}
+
+/**
+ * D-165: el grupo de un tono por su letra, aunque no esté en su columna («2N» → «N: Tonos
+ * Neutros», impreso una sola vez al inicio de la tira). Solo si hay uno con esa letra.
+ */
+function grupoPorLetra(tono: Linea, lineas: readonly Linea[]): RegExpExecArray | null {
+  const letra = /[A-Z]{1,2}$/.exec(tono.texto.trim())?.[0];
+  const grupos = lineas
     .filter((l) => l.y1 <= tono.y1 && tono.y1 - l.y1 <= DISTANCIA_GRUPO_TONOS)
     .map((l) => PATRON_GRUPO_TONOS.exec(l.texto.trim()))
-    .find((m) => m !== null);
-  return grupo ? `Tono: ${tono.texto.trim()} (${grupo[1]})` : `Tono: ${tono.texto.trim()}`;
+    .filter((m): m is RegExpExecArray => m !== null && m[0].split(':')[0].trim() === letra);
+  return grupos.length === 1 ? grupos[0] : null;
+}
+
+/**
+ * D-165: «Hidratante» bajo un título que lo nombra completo («Base Hidratante y Base
+ * Matificante»): el nombre es «Base Hidratante». Solo si el título lo nombra una vez.
+ */
+function nombreDelTitulo(palabra: string, lineas: readonly Linea[]): string | null {
+  const patron = new RegExp(`(?:^|\\s)(\\p{Lu}[\\p{L}-]*)\\s+${palabra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s,.])`, 'u');
+  const nombres = new Set(
+    lineas
+      .filter((l) => !l.conCodigo && l.precios.length === 0)
+      .map((l) => patron.exec(l.texto.trim()))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .map((m) => `${m[1]} ${palabra}`),
+  );
+  return nombres.size === 1 ? [...nombres][0] : null;
 }
 
 // D-155, como en las variantes de ficha (D-104): hasta 3 palabras con peso («Rosa de mis Sueños»).
@@ -2423,10 +2748,16 @@ export function extraerBorradoresYanbal(
       const { nombre: nombreLimpio, tipo } = limpiarNombreFragancia(nombreCompleto);
       // D-155: el contenido («Cont. 30 g») nunca queda en el nombre.
       const [nombreSinContenido = '', ...contenido] = nombreLimpio.split(CONTENIDO_EN_LINEA);
-      const nombre = nombreSinContenido.trim();
+      // D-164: las medidas («18 x 26 x 7 cm» de una bolsa) van a la descripción, no al nombre.
+      const medidas = MEDIDAS_EN_NOMBRE.exec(nombreSinContenido);
+      const nombre = (medidas === null ? nombreSinContenido : nombreSinContenido.replace(medidas[0], ' '))
+        .replace(/\s+/g, ' ')
+        .trim();
       const descripcion = componerDescripcion([
+        candidato.tonoDeTira,
         tipo,
         candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida,
+        medidas?.[0].trim(),
         ...contenido,
         notas.get(posicion),
       ]);

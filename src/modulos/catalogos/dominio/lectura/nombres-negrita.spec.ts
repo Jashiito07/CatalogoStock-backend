@@ -287,3 +287,201 @@ describe('D-159: Leonisa p. 54, precio pegado a la línea de la otra columna', (
     expect(separarPreciosPegados([sola])).toEqual([sola]);
   });
 });
+
+describe('D-164: listas con nombre general y aromas (C13 p. 3 y 4)', () => {
+  it('cada aroma se llama «tipo + aroma» y lleva la frase de la cabecera como descripción', () => {
+    const borradores = resumen([
+      pagina(3, [
+        r('Piel luminosa', 34, 498),
+        r('y perfumada,', 34, 508),
+        r('¡el toque final', 34, 518),
+        r('para celebrar!', 34, 528),
+        l('EDICIÓN LIMITADA', 36, 545, 7),
+        l('Lociones de Seda', 34, 558),
+        l('OFERTA US$ 10.50', 34, 568, 6),
+        l('Magnolia y Vainilla', 34, 578),
+        l('CÓD. 864', 34, 588),
+        l('Ámbar y Miel', 34, 598),
+        l('CÓD. 862', 34, 608),
+        l('Rosa y Musk', 34, 618),
+        l('CÓD. 863', 34, 628),
+        r('Pág. 111', 34, 638),
+      ]),
+    ]);
+    expect(borradores.map((b) => [b.codigo, b.nombre, b.descripcion])).toEqual([
+      ['864', 'Loción de Seda Magnolia y Vainilla', 'Piel luminosa y perfumada, ¡el toque final para celebrar!'],
+      ['862', 'Loción de Seda Ámbar y Miel', 'Piel luminosa y perfumada, ¡el toque final para celebrar!'],
+      ['863', 'Loción de Seda Rosa y Musk', 'Piel luminosa y perfumada, ¡el toque final para celebrar!'],
+    ]);
+  });
+
+  it('si el aroma ya trae el nombre («Te Deseo Felicidad») queda así; con el código en la línea también sirve', () => {
+    const colonias = resumen([
+      pagina(3, [
+        r('Regala tus mejores', 391, 200),
+        r('deseos con aromas', 391, 210),
+        r('irresistibles.', 391, 220),
+        l('EDICIÓN LIMITADA', 393, 232, 7),
+        l('Colonias Te Deseo', 391, 244),
+        l('OFERTA US$ 11.50', 391, 254, 6),
+        l('Te Deseo Amor', 391, 264),
+        l('COD. 906', 391, 274),
+        l('Te Deseo Felicidad', 391, 284),
+        l('CÓD. 907', 391, 294),
+        r('Pág. 25', 391, 324),
+      ]),
+    ]);
+    expect(colonias.map((b) => [b.codigo, b.nombre])).toEqual([
+      ['906', 'Te Deseo Amor'],
+      ['907', 'Te Deseo Felicidad'],
+    ]);
+    const exfoliantes = resumen([
+      pagina(4, [
+        r('Estas Fiestas,', 221, 405),
+        r('disfruta una deliciosa', 221, 415),
+        r('experiencia en tu piel.', 221, 425),
+        l('NUEVOS', 223, 446, 7),
+        l('Azúcar Exfoliante', 221, 459),
+        l('Corporal Mix & Chic', 221, 469),
+        l('OFERTA US$ 22.00 c/u', 221, 479, 6),
+        l('Berry CÓD. 798', 221, 489),
+        l('Apple CÓD. 796', 221, 499),
+        r('Pág. 114', 221, 519),
+      ]),
+    ]);
+    expect(exfoliantes.map((b) => b.nombre)).toEqual([
+      'Azúcar Exfoliante Corporal Mix & Chic Berry',
+      'Azúcar Exfoliante Corporal Mix & Chic Apple',
+    ]);
+  });
+
+  it('las medidas de una bolsa van a la descripción, no al nombre', () => {
+    const [bolsa] = resumen([
+      pagina(3, [
+        l('Bolsa de Regalo', 272, 586),
+        r('18 x 26 x 7 cm', 272, 596),
+        l('US$ 0.50 CÓD. 60121', 272, 606),
+      ]),
+    ]);
+    expect(bolsa.nombre).toBe('Bolsa de Regalo');
+    expect(bolsa.descripcion).toContain('18 x 26 x 7 cm');
+  });
+});
+
+describe('D-165: tira de tonos (cada código con su tono justo encima)', () => {
+  it('C13 p. 51: el código que cae bajo el precio también lleva su tono («Golden Wish»)', () => {
+    const esmaltes = resumen([
+      pagina(51, [
+        l('2. Esmalte de Uñas', 204, 542),
+        r('Cont. 8 ml', 204, 552),
+        l('OFERTA', 204, 562, 6),
+        l('US$ 6.00 c/u', 204, 577, 14),
+        r('Pure Gold', 77, 640),
+        r('Ever Green', 153, 640),
+        r('Golden Wish', 226, 640),
+        r('Golden Orange', 300, 640),
+        l('CÓD. 787', 77, 650),
+        l('CÓD. 786', 153, 650),
+        l('CÓD. 788', 226, 650),
+        l('CÓD. 785', 300, 650),
+      ]),
+    ]);
+    expect(esmaltes.map((b) => [b.codigo, b.nombre, b.descripcion?.split('.')[0]])).toEqual([
+      ['787', 'Esmalte de Uñas', 'Tono: Pure Gold'],
+      ['786', 'Esmalte de Uñas', 'Tono: Ever Green'],
+      ['788', 'Esmalte de Uñas', 'Tono: Golden Wish'],
+      ['785', 'Esmalte de Uñas', 'Tono: Golden Orange'],
+    ]);
+  });
+
+  it('C13 p. 99: con una fila de títulos encima, cada código toma su producto y su precio', () => {
+    const cremas = extraerBorradoresYanbal([
+      pagina(99, [
+        l('BB Cream Matificante', 68, 478),
+        r('Matifica y controla el brillo. SPF 30. Cont. 30 ml', 68, 488),
+        l('BB Cream Antiedad', 356, 478),
+        r('Piel rejuvenecida al instante. SPF 30. Cont. 30 ml', 356, 488),
+        l('OFERTA', 68, 568, 6),
+        l('OFERTA', 356, 568, 6),
+        l('US$ 20.40', 68, 583, 14),
+        l('US$ 24.00', 356, 583, 14),
+        l('BB Cream Matificante', 43, 651, 9),
+        l('BB Cream Antiedad', 389, 651, 9),
+        r('Claro', 34, 681),
+        r('Mediano', 102, 681),
+        r('Claro', 358, 681),
+        r('Mediano', 442, 681),
+        l('CÓD. 174', 34, 691),
+        l('CÓD. 67', 102, 691),
+        l('CÓD. 6399', 358, 691),
+        l('CÓD. 6400', 442, 691),
+      ]),
+    ]);
+    expect(cremas.map((b) => [b.codigo, b.nombre, b.descripcion?.split('.')[0], b.precio?.toString()])).toEqual([
+      ['174', 'BB Cream Matificante', 'Tono: Claro', '20.40'],
+      ['67', 'BB Cream Matificante', 'Tono: Mediano', '20.40'],
+      ['6399', 'BB Cream Antiedad', 'Tono: Claro', '24.00'],
+      ['6400', 'BB Cream Antiedad', 'Tono: Mediano', '24.00'],
+    ]);
+  });
+
+  it('C12 p. 56: «Hidratante» bajo «Base Hidratante y Base Matificante» con su tono de grupo', () => {
+    const bases = resumen([
+      pagina(56, [
+        l('Base Hidratante y Base Matificante', 51, 589, 11),
+        r('N: Tonos Neutros', 17, 635),
+        r('C: Tonos Cálidos', 85, 635),
+        l('1N', 17, 648),
+        l('2N', 113, 648),
+        l('2C', 213, 648),
+        r('Hidratante', 17, 661),
+        r('Hidratante', 113, 661),
+        r('Hidratante', 213, 661),
+        l('CÓD. 5187', 17, 671),
+        l('CÓD. 5188', 113, 671),
+        l('CÓD. 5189', 213, 671),
+      ]),
+    ]);
+    expect(bases.map((b) => [b.codigo, b.nombre, b.descripcion])).toEqual([
+      ['5187', 'Base Hidratante', 'Tono: 1N (Tonos Neutros).'],
+      ['5188', 'Base Hidratante', 'Tono: 2N (Tonos Neutros).'],
+      ['5189', 'Base Hidratante', 'Tono: 2C (Tonos Cálidos).'],
+    ]);
+  });
+
+  it('C13 p. 73: colores sueltos de la única ficha sin código se llaman «Esmalte de Uñas» con su tono', () => {
+    const pagina73 = resumen([
+      pagina(73, [
+        l('2 X 1', 408, 27, 14),
+        l('US$ 10.00', 408, 49, 14),
+        r('Pasión', 445, 208),
+        l('CÓD. 4729', 445, 218),
+        r('Iconic 67', 445, 265),
+        l('CÓD. 6415', 445, 275),
+        r('Arena', 378, 425),
+        l('CÓD. 5057', 378, 435),
+        r('Lila & Rosé', 378, 532),
+        l('CÓD. 4180', 378, 542),
+        r('Amantes de', 445, 469),
+        r('Medianoche', 445, 479),
+        l('CÓD. 4167', 445, 489),
+        l('1. Base', 68, 616),
+        l('2. Esmalte', 170, 616),
+        l('Fortalecedora', 68, 626),
+        l('de Uñas', 170, 626),
+        l('de Uñas', 68, 636),
+        r('Cont. 8 ml', 170, 636),
+        r('Cont. 8 ml', 68, 646),
+        l('CÓD. 4854', 68, 659),
+      ]),
+    ]);
+    expect(pagina73.map((b) => [b.codigo, b.nombre, b.descripcion])).toEqual([
+      ['4729', 'Esmalte de Uñas', 'Tono: Pasión. Cont. 8 ml.'],
+      ['6415', 'Esmalte de Uñas', 'Tono: Iconic 67. Cont. 8 ml.'],
+      ['5057', 'Esmalte de Uñas', 'Tono: Arena. Cont. 8 ml.'],
+      ['4167', 'Esmalte de Uñas', 'Tono: Amantes de Medianoche. Cont. 8 ml.'],
+      ['4180', 'Esmalte de Uñas', 'Tono: Lila & Rosé. Cont. 8 ml.'],
+      ['4854', 'Base Fortalecedora de Uñas', 'Cont. 8 ml.'],
+    ]);
+  });
+});
