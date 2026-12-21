@@ -529,3 +529,256 @@ describe('D-166: frase antes del nombre y productos gratis a la descripción', (
   });
 });
 
+describe('D-168: limpieza de nombres', () => {
+  it('«OFERTA MILLONARIA» y «¡NUEVO! OFERTA DE LANZAMIENTO» son el título de la oferta, no el nombre', () => {
+    const [temptation] = resumen([
+      pagina(17, [
+        l('OFERTA', 391, 27, 14),
+        l('MILLONARIA', 391, 42, 14),
+        l('50%', 391, 70, 24),
+        l('dscto.', 391, 85, 14),
+        l('US$ 30.00', 391, 110, 14),
+        r('P. Normal US$ 60.00', 391, 120),
+        l('1. Temptation', 391, 140),
+        r('Eau de Parfum', 391, 150),
+        r('Cont. 50 ml', 391, 160),
+        l('CÓD. 238', 391, 173),
+      ]),
+    ]);
+    expect(temptation.nombre).toBe('Temptation');
+    const [rimel] = resumen([
+      pagina(61, [
+        l('¡NUEVO!', 406, 28, 20),
+        l('OFERTA DE', 408, 73, 11),
+        l('LANZAMIENTO', 408, 85, 11),
+        l('US$ 11.00', 408, 107, 14),
+        r('P. Normal US$ 20.00', 408, 132),
+        l('Max Impact Rímel', 408, 152),
+        l('Máximo Volumen y', 408, 162),
+        l('Alargamiento', 408, 172),
+        r('Cont. 11 g', 408, 182),
+        l('CÓD. 4725', 408, 195),
+      ]),
+    ]);
+    expect(rimel.nombre).toBe('Max Impact Rímel Máximo Volumen y Alargamiento');
+  });
+
+  it('lista numerada bajo el tipo de producto: «Desodorante Aerosol Clinical», con el contenido', () => {
+    const desodorantes = resumen([
+      pagina(121, [
+        l('A TAN SOLO', 408, 25, 11),
+        l('US$ 6.50 c/u', 408, 47, 14),
+        r('P. Normal US$ 13.00', 408, 57),
+        l('Desodorante Aerosol', 408, 77),
+        r('Cont. 150 ml', 408, 87),
+        l('1. Clinical CÓD. 733', 408, 97),
+        l('2. Aclarante CÓD. 732', 408, 107),
+      ]),
+    ]);
+    expect(desodorantes.map((b) => [b.nombre, b.descripcion])).toEqual([
+      ['Desodorante Aerosol Clinical', 'Cont. 150 ml.'],
+      ['Desodorante Aerosol Aclarante', 'Cont. 150 ml.'],
+    ]);
+  });
+
+  it('el tipo puede ir encima del precio, debajo de la lista o a su izquierda; el plural pasa a singular', () => {
+    const cremas = resumen([
+      pagina(116, [
+        l('Crema para Cuerpo', 357, 557),
+        r('Cont. 400 ml', 357, 567),
+        l('OFERTA', 357, 579, 6),
+        l('US$ 17.40 c/u', 357, 594, 14),
+        r('P. Normal US$ 29.00', 357, 619),
+        l('1. Uña de Gato CÓD. 304', 357, 644),
+        l('2. Cacao CÓD. 634', 357, 654),
+      ]),
+    ]);
+    expect(cremas.map((b) => b.nombre)).toEqual(['Crema para Cuerpo Uña de Gato', 'Crema para Cuerpo Cacao']);
+    const batidos = resumen([
+      pagina(114, [
+        l('1. Apple CÓD. 800', 147, 574),
+        l('2. Berry CÓD. 799', 147, 584),
+        l('3. Mango CÓD. 801', 147, 594),
+        l('Mix & Chic Batido', 147, 612),
+        l('Hidratante Corporal', 147, 622),
+        r('Cont. 400 ml', 147, 632),
+        l('OFERTA', 147, 645, 6),
+        l('US$ 14.80 c/u', 147, 660, 14),
+      ]),
+    ]);
+    expect(batidos.map((b) => b.nombre)).toEqual([
+      'Mix & Chic Batido Hidratante Corporal Apple',
+      'Mix & Chic Batido Hidratante Corporal Berry',
+      'Mix & Chic Batido Hidratante Corporal Mango',
+    ]);
+    const rollOn = resumen([
+      pagina(121, [
+        l('Desodorantes Perfumados', 42, 599),
+        r('Cont. 50 g', 42, 609),
+        l('A TAN SOLO', 42, 622, 6),
+        l('US$ 4.00', 42, 637, 14),
+        l('1. Clinical CÓD. 516', 153, 599),
+        l('2. Sensitive CÓD. 613', 153, 612),
+      ]),
+    ]);
+    expect(rollOn.map((b) => b.nombre)).toEqual(['Desodorante Perfumado Clinical', 'Desodorante Perfumado Sensitive']);
+  });
+
+  it('sin asteriscos de nota y con las medidas de la joya en la descripción', () => {
+    const [esponja] = resumen([pagina(58, [l('Esponja*', 68, 500), l('US$ 5.00 CÓD. 60098', 68, 510)])]);
+    expect(esponja.nombre).toBe('Esponja');
+    const [astra] = resumen([
+      pagina(35, [
+        l('Colección Astra Collar (largo aprox. 41 a 47 cm, dije 1.6 cm) y aretes', 68, 500),
+        r('con pasador (aprox. 2.8 cm).', 68, 510),
+        l('US$ 45.00 CÓD. 43916', 68, 520),
+      ]),
+    ]);
+    expect(astra.nombre).toBe('Colección Astra Collar y aretes');
+    expect(astra.descripcion).toBe('Collar (largo aprox. 41 a 47 cm, dije 1.6 cm) y aretes con pasador (aprox. 2.8 cm).');
+  });
+});
+
+describe('D-170: letras, códigos sin «CÓD.» y ofertas «2 X 1»', () => {
+  it('C13 p. 47: cada letra es un código del mismo producto, con su precio; las columnas no se mezclan', () => {
+    const borradores = extraerBorradoresYanbal([
+      pagina(47, [
+        l('4. Collar Inicial Dorezzi', 272, 495),
+        r('Largo aprox. 41 a 46 cm.', 272, 505),
+        l('OFERTA', 272, 528, 6),
+        l('US$ 28.00 c/u', 272, 543, 14),
+        r('P. Normal US$ 35.00', 272, 553),
+        l('CÓD. A 43231, B 43232,', 272, 562, 7),
+        l('C 43233, D 43234.', 272, 571, 7),
+        l('5. Pulsera Inicial Doretti', 391, 495),
+        r('Largo aprox. 15 a 18 cm.', 391, 505),
+        l('OFERTA', 391, 528, 6),
+        l('US$ 27.00 c/u', 391, 543, 14),
+        r('P. Normal US$ 34.00', 391, 553),
+        l('CÓD. A 43490, B 43491,', 391, 562, 7),
+        l('Z 43514.', 391, 571, 7),
+      ]),
+    ]);
+    expect(borradores.map((b) => [b.codigo, b.nombre, b.precio, b.precioNormal])).toEqual([
+      ['43231', 'Collar Inicial Dorezzi – A', '28.00', '35.00'],
+      ['43232', 'Collar Inicial Dorezzi – B', '28.00', '35.00'],
+      ['43233', 'Collar Inicial Dorezzi – C', '28.00', '35.00'],
+      ['43234', 'Collar Inicial Dorezzi – D', '28.00', '35.00'],
+      ['43490', 'Pulsera Inicial Doretti – A', '27.00', '34.00'],
+      ['43491', 'Pulsera Inicial Doretti – B', '27.00', '34.00'],
+      ['43514', 'Pulsera Inicial Doretti – Z', '27.00', '34.00'],
+    ]);
+  });
+
+  it('C13 p. 28: el número final es el código si los vecinos de la lista llevan «CÓD.»; si no, no se inventa', () => {
+    const precio = [l('US$ 3.50 c/u', 17, 547, 14), r('P. Normal US$ 7.00', 17, 557)];
+    const lista = extraerBorradoresYanbal([
+      pagina(28, [
+        ...precio,
+        l('3. Gaïa CÓD. 354', 34, 617),
+        l('4. Ccori Rosé 505', 34, 627),
+        l('5. Osadía CÓD. 358', 34, 637),
+      ]),
+    ]);
+    expect(lista.map((b) => [b.codigo, b.nombre, b.precio])).toEqual([
+      ['354', 'Gaïa', '3.50'],
+      ['505', 'Ccori Rosé', '3.50'],
+      ['358', 'Osadía', '3.50'],
+    ]);
+    const brochas = extraerBorradoresYanbal([pagina(58, [l('1. Brocha para base N° 101', 340, 322), l('2. Brocha para polvos N° 102', 340, 330)])]);
+    expect(brochas.filter((b) => b.codigo !== null)).toEqual([]);
+  });
+
+  it('C13 p. 27 y 137: «2 X 1» marca los códigos de la oferta, con precio propio o compartido', () => {
+    const colonias = extraerBorradoresYanbal([
+      pagina(27, [
+        l('2 X 1', 408, 26, 14),
+        l('US$ 26.00', 408, 48, 14),
+        l('Mix & Chic', 408, 68),
+        r('Colonia', 408, 78),
+        r('Cont. 200 ml', 408, 88),
+        l('1. Mix & Chic Mango', 408, 127),
+        l('Tonic CÓD. 2190', 408, 137),
+        l('2. Mix & Chic Berry', 408, 151),
+        l('Tonic CÓD. 2189', 408, 161),
+      ]),
+    ]);
+    expect(colonias.map((b) => [b.codigo, b.nombre, b.precio])).toEqual([
+      ['2190', 'Mix & Chic Mango Tonic', '26.00'],
+      ['2189', 'Mix & Chic Berry Tonic', '26.00'],
+    ]);
+    expect(colonias.every((b) => b.advertencias.includes('OFERTA_DOS_POR_UNO'))).toBe(true);
+    const musk = extraerBorradoresYanbal([
+      pagina(137, [
+        l('2 X 1', 408, 27, 14),
+        l('US$ 50.00', 408, 49, 14),
+        l('Musk', 408, 69),
+        r('Cont. 100 ml', 408, 89),
+        l('CÓD. 216', 408, 102),
+        r('Pide 1, recibe 2.', 408, 116),
+        // Otro producto de la página, con su precio aparte: no es de la oferta.
+        l('Gaïa', 60, 500),
+        l('US$ 20.00', 60, 515, 14),
+        l('CÓD. 299', 60, 530),
+      ]),
+    ]);
+    expect(musk.map((b) => [b.codigo, b.advertencias.includes('OFERTA_DOS_POR_UNO')])).toEqual([
+      ['216', true],
+      ['299', false],
+    ]);
+  });
+
+  it('C13 p. 78: con el precio pegado al título de lado, cada cuadrícula lleva su propia ficha', () => {
+    const tono = (nombre: string, codigo: string, x: number, y: number) => [l(nombre, x, y), l(`CÓD. ${codigo}`, x, y + 10)];
+    const labiales = extraerBorradoresYanbal([
+      {
+        ...pagina(78, [
+          l('US$ 6.00', 17, 47, 14),
+          l('c/u', 17, 62, 14),
+          r('P. Normal US$ 12.00', 17, 72),
+          l('Ya! Labial Mate', 17, 92),
+          r('Cont. 2 g', 17, 102),
+          ...tono('Canela', '5438', 75, 264),
+          ...tono('Caramelo', '6263', 158, 264),
+          ...tono('Cereza', '5440', 233, 264),
+          l('Ya! Labial Hidratante', 136, 453),
+          r('Cont. 3.60 g', 136, 463),
+          l('OFERTA', 136, 475, 6),
+          l('Comienza a MaquiYArteUS$ 6.00', 30, 490, 24),
+          l('40% dscto.', 136, 505, 14),
+          r('P. Normal US$ 10.00', 136, 515),
+          ...tono('Alma Nude', '6139', 73, 585),
+          ...tono('Rojo Corazón', '6135', 158, 585),
+          ...tono('Marrón Chocolate', '6136', 238, 585),
+          ...tono('Rosa Natural', '6137', 74, 645),
+        ]),
+        girados: [l('Comienza a MaquiYArte', 30, 490, 24)],
+      },
+    ]);
+    const hidratantes = labiales.filter((b) => b.nombre === 'Ya! Labial Hidratante');
+    expect(hidratantes.map((b) => b.codigo).toSorted()).toEqual(['6135', '6136', '6137', '6139']);
+    expect(hidratantes.every((b) => b.precio === '6.00' && b.precioNormal === '10.00')).toBe(true);
+    expect(hidratantes.find((b) => b.codigo === '6136')?.descripcion).toBe('Tono: Marrón Chocolate. Cont. 3.60 g.');
+    expect(labiales.filter((b) => ['5438', '6263', '5440'].includes(b.codigo ?? '')).every((b) => b.precioNormal === '12.00')).toBe(true);
+  });
+
+  it('C13 p. 28: la lista lejos de la oferta lleva el tipo de producto de su título', () => {
+    const lista = extraerBorradoresYanbal([
+      pagina(28, [
+        l('US$ 3.50 c/u', 17, 47, 14),
+        r('P. Normal US$ 7.00', 17, 57),
+        l('Desodorante', 17, 77),
+        l('Perfumado Roll on', 17, 87),
+        r('Cont. 50 g', 17, 97),
+        l('3. Gaïa CÓD. 354', 34, 617),
+        l('4. Ccori Rosé 505', 34, 627),
+        l('5. Osadía CÓD. 358', 34, 637),
+      ]),
+    ]);
+    expect(lista.map((b) => b.nombre)).toEqual([
+      'Desodorante Perfumado Roll on Gaïa',
+      'Desodorante Perfumado Roll on Ccori Rosé',
+      'Desodorante Perfumado Roll on Osadía',
+    ]);
+  });
+});

@@ -159,12 +159,18 @@ export interface UbicacionCodigo {
   pagina: number;
   zona: ZonaPagina | null;
   recorte: ZonaPagina | null;
+  /** D-169: el Vendedor movió el botón en esta página; ausente si no (así no cambia la respuesta). */
+  botonFijo?: true;
 }
+
+/** D-169: la zona o el recorte que envía el Vendedor; `null` lo quita. */
+const zonaNueva = (valor: unknown): ZonaPagina | null => (valor === null ? null : validarZona(valor));
 
 const copiarUbicacion = (u: UbicacionCodigo): UbicacionCodigo => ({
   pagina: u.pagina,
   zona: u.zona ? { ...u.zona } : null,
   recorte: u.recorte ? { ...u.recorte } : null,
+  ...(u.botonFijo === true ? { botonFijo: true as const } : {}),
 });
 
 export interface CombinacionCodigo {
@@ -197,6 +203,8 @@ export interface CodigoCatalogoPublico {
   ubicaciones: UbicacionCodigo[];
   /** D-167: el Vendedor movió el botón «Pedir» a mano: no se acomoda solo ni cambia al releer. */
   botonFijo: boolean;
+  /** D-172: la foto del tono (uña, labio, base) en su página, en %; `null` si no se encontró. */
+  muestra: ZonaPagina | null;
 }
 
 export interface DatosCodigoCatalogo {
@@ -221,6 +229,8 @@ export interface DatosCodigoCatalogo {
   ubicaciones?: UbicacionCodigo[];
   /** D-167: `false` o ausente si el botón no se movió a mano. */
   botonFijo?: boolean;
+  /** D-172: se calcula al dibujar las páginas. */
+  muestra?: ZonaPagina | null;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -307,6 +317,11 @@ export class CodigoCatalogo {
     return this.datos.botonFijo === true;
   }
 
+  /** D-172: la foto del tono en su página principal. */
+  get muestra(): ZonaPagina | null {
+    return this.datos.muestra ? { ...this.datos.muestra } : null;
+  }
+
   /** D-167: el botón queda fijo donde lo dejó el Vendedor. Instancia nueva. */
   conBotonFijo(): CodigoCatalogo {
     return new CodigoCatalogo({ ...this.datos, advertencias: [...this.datos.advertencias], botonFijo: true });
@@ -324,6 +339,11 @@ export class CodigoCatalogo {
       datos.recorte = anterior.recorte;
       datos.botonFijo = true;
     }
+    // D-169: también los botones que fijó en las otras páginas donde aparece el código.
+    datos.ubicaciones = this.ubicaciones.map((u) => {
+      const fija = anterior.ubicaciones.find((a) => a.pagina === u.pagina && a.botonFijo === true);
+      return fija ?? u;
+    });
     if (anterior.corregido) {
       datos.nombre = anterior.nombre;
       datos.descripcion = anterior.descripcion;
@@ -383,18 +403,48 @@ export class CodigoCatalogo {
    * REV2: cambia el color del tono y el recorte de la foto (D-130, D-131). `undefined` deja el valor
    * actual; `null` lo quita. No cuenta como revisión. Instancia nueva.
    */
-  conAspecto(cambios: { color?: unknown; recorte?: unknown }): CodigoCatalogo {
+  conAspecto(cambios: { color?: unknown; recorte?: unknown; muestra?: ZonaPagina | null }): CodigoCatalogo {
+    const color = cambios.color === undefined ? this.color : cambios.color === null ? null : validarColor(cambios.color);
+    // D-172: si el Vendedor corrige el color, el círculo muestra ese color y no la foto.
+    const muestra = cambios.muestra === undefined ? (color === this.color ? this.muestra : null) : cambios.muestra;
     return new CodigoCatalogo({
       ...this.datos,
       advertencias: [...this.datos.advertencias],
-      color:
-        cambios.color === undefined ? this.color : cambios.color === null ? null : validarColor(cambios.color),
+      color,
       recorte:
         cambios.recorte === undefined
           ? this.recorte
           : cambios.recorte === null
             ? null
             : validarZona(cambios.recorte),
+      muestra: muestra === null ? null : validarZona(muestra),
+    });
+  }
+
+  /** D-169: el código aparece en esa página (la principal o una de sus ubicaciones). */
+  apareceEn(pagina: number): boolean {
+    return pagina === this.datos.pagina || this.ubicaciones.some((u) => u.pagina === pagina);
+  }
+
+  /**
+   * D-169: el Vendedor mueve (`zona`/`recorte`) o quita (`zona: null`) el botón «Pedir» de este
+   * código en otra página donde aparece; ese botón queda fijo allí. `undefined` no cambia el valor.
+   * Instancia nueva.
+   */
+  conAjusteEn(pagina: number, cambios: { zona?: unknown; recorte?: unknown }): CodigoCatalogo {
+    return new CodigoCatalogo({
+      ...this.datos,
+      advertencias: [...this.datos.advertencias],
+      ubicaciones: this.ubicaciones.map((u) =>
+        u.pagina === pagina
+          ? {
+              ...u,
+              zona: cambios.zona === undefined ? u.zona : zonaNueva(cambios.zona),
+              recorte: cambios.recorte === undefined ? u.recorte : zonaNueva(cambios.recorte),
+              botonFijo: true,
+            }
+          : u,
+      ),
     });
   }
 
@@ -426,6 +476,7 @@ export class CodigoCatalogo {
       recorte: this.recorte,
       ubicaciones: this.ubicaciones,
       botonFijo: this.botonFijo,
+      muestra: this.muestra,
     };
   }
 }

@@ -125,6 +125,10 @@ export class CodigoCatalogoOrmEntity {
   /** D-167: el Vendedor movió el botón «Pedir» a mano. Migración: AgregarBotonFijoCodigos. */
   @Column({ name: 'boton_fijo', type: 'boolean', default: false })
   botonFijo: boolean;
+
+  /** D-172: la foto del tono en la página, en %, o NULL. Migración: AgregarMuestraCodigos. */
+  @Column({ type: 'jsonb', nullable: true })
+  muestra: { x: number; y: number; ancho: number; alto: number } | null;
 }
 
 /** Forma guardada en `ubicaciones` (jsonb). */
@@ -132,4 +136,6 @@ export interface UbicacionCodigoFila {
   pagina: number;
   zona: { x: number; y: number; ancho: number; alto: number } | null;
   recorte: { x: number; y: number; ancho: number; alto: number } | null;
+  /** D-169: el Vendedor movió el botón en esta página (sin migración: es parte del jsonb). */
+  botonFijo?: true;
 }

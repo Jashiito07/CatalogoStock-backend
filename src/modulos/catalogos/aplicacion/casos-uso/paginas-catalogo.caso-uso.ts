@@ -20,6 +20,7 @@ import {
 } from '../../dominio/lectura/aspecto-revista.js';
 import { type PaginaTexto, type ZonaPagina, zonaDeLineas } from '../../dominio/lectura/texto-pagina.js';
 import { recortesPorFoto, type ProductoEnPagina } from '../../dominio/lectura/fotos-pagina.js';
+import { muestrasDeTonos } from '../../dominio/lectura/muestra-tono.js';
 import type { LectorPdf } from '../puertos/lector-pdf.puerto.js';
 import { colorPorNombre } from '../../dominio/lectura/color-por-nombre.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
@@ -164,29 +165,83 @@ export function aspectosDePagina(
   for (const grupo of grupos.values()) {
     // D-139: el recorte se calcula al leer el PDF (área sin texto); esto es solo el respaldo.
     const recorte = recorteSugerido(unirZonas(grupo.map((a) => a.zona)));
+    const muestras = texto === undefined ? new Map<string, never>() : muestrasDelProducto(grupo, pixeles, texto);
     for (const a of grupo) {
       if (!a.principal) {
-        if (a.recorte === null) cambiados.push(a.c.conRecorteEn(numero, recorte));
+        if (a.recorte === null && !fijadoEn(a.c, numero)) cambiados.push(a.c.conRecorteEn(numero, recorte));
         continue;
       }
       let color = a.c.color;
+      // D-172: si ya tiene color (lo corrigió el Vendedor), se respeta y no se le pone foto.
+      const muestra = color === null ? muestras.get(a.c.id) : undefined;
       // Un producto con varias opciones (tonos, colores, tallas) lleva muestra en todos sus códigos,
       // también en el que se llama solo como el producto (p. ej. «Hydra-Lip» sin el nombre del tono).
       // D-157: primero el color que dice el nombre («– Azul», «– Negro Mate»); si no dice ninguno,
       // el de la foto (D-131).
-      if (color === null && (grupo.length > 1 || tieneOpcion(a.c.nombre))) {
+      // D-170: una letra («Collar Inicial – A») no es un color: el Cliente la elige por su letra.
+      if (color === null && !LETRA_SOLA.test(opcionDelNombre(a.c.nombre)) && (grupo.length > 1 || tieneOpcion(a.c.nombre))) {
         color = colorPorNombre(opcionDelNombre(a.c.nombre));
+        if (color === null && muestra !== undefined) color = muestra.color;
         if (color === null) {
           generales ??= coloresDePagina(pixeles);
           color = colorDeTono(pixeles, a.zona, generales);
         }
       }
-      if (color !== a.c.color || a.c.recorte === null) {
-        cambiados.push(a.c.conAspecto({ color, recorte: a.c.recorte ?? recorte }));
+      const sinFoto = a.c.recorte === null && !a.c.botonFijo;
+      if (color !== a.c.color || sinFoto) {
+        cambiados.push(
+          a.c.conAspecto({
+            color,
+            recorte: sinFoto ? recorte : a.c.recorte,
+            ...(muestra === undefined ? {} : { muestra: muestra.zona }),
+          }),
+        );
       }
     }
   }
   return texto === undefined ? cambiados : conFotosDeLaImagen(numero, conZona, cambiados, pixeles, texto);
+}
+
+/**
+ * D-172: la foto de cada tono de un producto (la uña, el labio, la base), por id. Las prendas
+ * por talla y los productos en que todos los colores ya los dice el nombre («– Negro», «– Azul») no la
+ * necesitan: su círculo sale del nombre.
+ */
+function muestrasDelProducto(
+  grupo: readonly { c: CodigoCatalogo; zona: ZonaPagina; principal: boolean }[],
+  pixeles: PixelesPagina,
+  texto: PaginaTexto,
+): ReturnType<typeof muestrasDeTonos> {
+  const tonos = grupo.filter((a) => a.principal && !LETRA_SOLA.test(opcionDelNombre(a.c.nombre)));
+  const opciones = tonos.map((a) => opcionDelNombre(a.c.nombre));
+  if (tonos.length < 2 || opciones.some((o) => PRENDA.test(o)) || opciones.every((o) => colorPorNombre(o) !== null)) {
+    return new Map();
+  }
+  const textos = texto.bloques.map((b) => zonaDeLineas([b], texto)).filter((z): z is ZonaPagina => z !== null);
+  return muestrasDeTonos(pixeles, tonos.map((a) => ({ clave: a.c.id, zona: a.zona })), textos);
+}
+
+/** Opciones de ropa: «Negro · Copa B · Talla M». */
+const PRENDA = /\b(talla|copa)\b/i;
+
+/** D-170: la opción es una sola letra (joyas con iniciales). */
+const LETRA_SOLA = /^[A-ZÑ]$/;
+
+/** D-170: el Vendedor dejó a mano el botón (y su foto) de este código en la página `numero`. */
+const fijadoEn = (c: CodigoCatalogo, numero: number): boolean =>
+  c.pagina === numero ? c.botonFijo : c.ubicaciones.some((u) => u.pagina === numero && u.botonFijo === true);
+
+/** Dentro de 0 y `maximo`, con dos decimales. */
+const limitar = (v: number, maximo: number) => Math.round(Math.min(maximo, Math.max(0, v)) * 100) / 100;
+
+/**
+ * D-170 (C13 p. 47): en una página que es toda una foto no se puede recortar cada producto; el de las
+ * letras va alrededor de su número impreso («5» junto a la pulsera), en % de la página.
+ */
+function recorteJuntoALaMarca(marca: { x: number; y: number }): ZonaPagina {
+  const ancho = 40;
+  const alto = 30;
+  return { x: limitar(marca.x - 17, 100 - ancho), y: limitar(marca.y - 17, 100 - alto), ancho, alto };
 }
 
 /** «2. Hidratante Reparador…»: el número de un producto en una lista numerada. */
@@ -220,10 +275,16 @@ function conFotosDeLaImagen(
     const marca = marcaDelProducto(g.zona, [...grupos.values()].map((o) => o.zona), texto, zonasTexto);
     return marca === null ? { clave, zona: g.zona } : { clave, zona: g.zona, marca };
   });
-  const recortes = recortesPorFoto(pixeles, zonasTexto, productos);
+  const recortes = new Map(recortesPorFoto(pixeles, zonasTexto, productos));
+  for (const { clave, marca } of productos) {
+    const deLetras = grupos.get(clave)?.apariciones.every((a) => LETRA_SOLA.test(opcionDelNombre(a.c.nombre))) === true;
+    if (deLetras && marca !== undefined && !recortes.has(clave)) recortes.set(clave, recorteJuntoALaMarca(marca));
+  }
   const porId = new Map(cambiados.map((c) => [c.id, c]));
   for (const [clave, recorte] of recortes) {
     for (const a of grupos.get(clave)?.apariciones ?? []) {
+      // D-167/D-170: lo que el Vendedor dejó a mano no se recalcula al volver a dibujar la página.
+      if (fijadoEn(a.c, numero)) continue;
       const actual = porId.get(a.c.id) ?? a.c;
       porId.set(a.c.id, a.principal ? actual.conAspecto({ recorte }) : actual.conRecorteEn(numero, recorte));
     }

@@ -12,7 +12,10 @@ import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repos
 /** Un botón agrupa los tonos de un producto: se ajustan juntos, hasta este máximo. */
 export const MAXIMO_CAMBIOS_ZONA = 50;
 
-export const MENSAJE_CAMBIOS_ZONA_INVALIDOS = `Envía de 1 a ${MAXIMO_CAMBIOS_ZONA} cambios { idCodigo, zona?, color?, recorte? } (al menos uno), sin repetir códigos.`;
+export const MENSAJE_CAMBIOS_ZONA_INVALIDOS = `Envía de 1 a ${MAXIMO_CAMBIOS_ZONA} cambios { idCodigo, pagina?, zona?, color?, recorte? } (al menos uno), sin repetir códigos.`;
+
+/** D-169: la página del cambio no es una donde aparece el código. */
+export const MENSAJE_PAGINA_SIN_CODIGO = 'El código no aparece en esa página de la revista.';
 
 const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,6 +27,11 @@ export interface CambioZona {
   color?: unknown;
   /** REV2 (D-130): recuadro de la foto en %, o `null`; sin la clave, no cambia. */
   recorte?: unknown;
+  /**
+   * D-169: página donde está el botón que se mueve. Sin la clave (o la principal del código), el
+   * cambio es en su página principal; si es otra donde aparece, solo en esa.
+   */
+  pagina?: number;
 }
 
 const CLAVES_CAMBIO = ['zona', 'color', 'recorte'] as const;
@@ -37,7 +45,9 @@ export function validarCambiosZona(entrada: unknown): CambioZona[] {
   return entrada.map((cambio: unknown) => {
     const c = (typeof cambio === 'object' && cambio !== null ? cambio : {}) as Record<string, unknown>;
     const id = c['idCodigo'];
+    const pagina = c['pagina'];
     if (
+      (pagina !== undefined && (typeof pagina !== 'number' || !Number.isSafeInteger(pagina) || pagina < 1)) ||
       typeof id !== 'string' ||
       !PATRON_UUID.test(id) ||
       vistos.has(id.toLowerCase()) ||
@@ -47,6 +57,7 @@ export function validarCambiosZona(entrada: unknown): CambioZona[] {
     }
     vistos.add(id.toLowerCase());
     const cambioValido: CambioZona = { idCodigo: id };
+    if (typeof pagina === 'number') cambioValido.pagina = pagina;
     for (const clave of CLAVES_CAMBIO) {
       if (clave in c) cambioValido[clave] = c[clave];
     }
@@ -89,6 +100,15 @@ export class AjustarZonasCatalogoCasoUso {
           throw new CodigoNoEncontradoError();
         }
         antes.push(actual);
+        if (cambio.pagina !== undefined && cambio.pagina !== actual.pagina) {
+          // D-169: el botón de otra página donde aparece el código se mueve solo allí y queda fijo.
+          if (!actual.apareceEn(cambio.pagina)) {
+            throw errorDeCampo('cambios', MENSAJE_PAGINA_SIN_CODIGO);
+          }
+          const enLaPagina = actual.conAjusteEn(cambio.pagina, { zona: cambio.zona, recorte: cambio.recorte });
+          despues.push(enLaPagina.conAspecto({ color: cambio.color }));
+          continue;
+        }
         const conZona = 'zona' in cambio ? actual.conZona(cambio.zona) : actual;
         const ajustado = conZona.conAspecto({ color: cambio.color, recorte: cambio.recorte });
         // D-167: si el Vendedor movió o quitó el botón, queda fijo donde lo dejó.
@@ -105,6 +125,8 @@ export class AjustarZonasCatalogoCasoUso {
         detalle: {
           ajuste: 'ZONA',
           codigos: antes.map((c) => c.codigo),
+          // D-169: en qué página se movió cada botón.
+          paginas: cambios.map((c, i) => String(c.pagina ?? antes[i].pagina)),
           zonasAnteriores: antes.map((c) => zonaEnTexto(c.zona)),
           zonasNuevas: despues.map((c) => zonaEnTexto(c.zona)),
           // REV2: color del tono y recorte de la foto (D-130, D-131).
