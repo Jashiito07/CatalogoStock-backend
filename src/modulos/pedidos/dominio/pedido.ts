@@ -134,7 +134,8 @@ function lineaDe(entrada: unknown): LineaEntrada {
     codigos.length <= 2
   ) {
     const normalizados = codigos.map((c) => (typeof c === 'string' ? c.replace(/\s+/g, '').toUpperCase() : ''));
-    if (normalizados.every((c) => FORMATO_CODIGO.test(c)) && new Set(normalizados).size === normalizados.length) {
+    // D-171: en una oferta 2x1 el segundo puede ser el mismo producto (el catálogo decide si vale).
+    if (normalizados.every((c) => FORMATO_CODIGO.test(c))) {
       return {
         tipo: 'ENCARGO',
         catalogoId: l['catalogoId'].toLowerCase(),

@@ -67,9 +67,10 @@ const PATRON_CONTENIDO = /\bCont\.\s*\d/i;
 
 /** Etiquetas sueltas del catálogo que acompañan al producto pero no son su nombre. */
 const ETIQUETAS =
-  /^(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N LIMITADA|COMPRA ESPECIAL|A TAN SOLO|DESDE|DESTACADOS?|OFERTA TOP|OFERTA|TOP)$/i;
+  // D-168: también «¡NUEVO!» y «EDICIÓN ESPECIAL».
+  /^¡?(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N (?:LIMITADA|ESPECIAL)|COMPRA ESPECIAL|A TAN SOLO|DESDE|DESTACADOS?|OFERTA TOP|OFERTA|TOP)!?$/i;
 const ETIQUETA_AL_INICIO =
-  /^(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N LIMITADA|COMPRA ESPECIAL|A TAN SOLO)\s+/i;
+  /^¡?(NUEVOS?|NOVEDAD(ES)?|EDICI[ÓO]N (?:LIMITADA|ESPECIAL)|COMPRA ESPECIAL|A TAN SOLO)!?\s+/i;
 
 interface PrecioEnLinea {
   valor: string;
@@ -84,6 +85,15 @@ interface Linea extends BloqueTexto {
   /** La línea menciona algún «CÓD.» (aunque no se reconozca): corta toda búsqueda. */
   conCodigo: boolean;
   precios: PrecioEnLinea[];
+  /** D-168: la segunda línea del título de la oferta («OFERTA / MILLONARIA», «OFERTA DE / LANZAMIENTO»). */
+  encabezado?: boolean;
+  /** D-170: los códigos por letra de la ficha («CÓD. A 43231, B 43232…»); el primero es `codigo`. */
+  letras?: readonly CodigoDeLetra[];
+}
+
+interface CodigoDeLetra {
+  letra: string;
+  codigo: string;
 }
 
 interface Precio {
@@ -138,6 +148,7 @@ function esLineaDePagina(linea: Linea): boolean {
 function esRuido(linea: Linea): boolean {
   const texto = linea.texto.trim();
   return (
+    linea.encabezado === true ||
     linea.precios.length > 0 ||
     /US\$/i.test(texto) ||
     /^OFERTA\b/i.test(texto) ||
@@ -853,6 +864,10 @@ interface Candidato {
   descripcionFija?: string | null;
   /** D-165: el tono leído en una tira de tonos, que va al inicio de la descripción. */
   tonoDeTira?: string;
+  /** D-168: el contenido de la ficha de una lista numerada («Cont. 150 ml»), al final de la descripción. */
+  detalleDeLista?: string;
+  /** D-170: la letra de este código («Collar Inicial Dorezzi – A»). */
+  letra?: string;
 }
 
 /** Texto de un artículo promocional (bolsa, caja, regalo): su precio no es el de una ficha de variantes. */
@@ -874,6 +889,8 @@ const LONGITUD_MAXIMA_VARIANTE = 40;
 const PALABRAS_DE_ENLACE = /^(de|del|la|las|los|el|mi|mis|tu|y|e)$/i;
 /** Un título de ficha más largo describe varios productos a la vez: no se antepone a la variante. */
 const LONGITUD_MAXIMA_TITULO = 50;
+/** D-170 (C13 p. 106): sin comas es un solo producto y puede ser algo más largo. */
+const LONGITUD_MAXIMA_TITULO_SIMPLE = 60;
 const SEPARADOR_FICHA = ' – ';
 
 /** Hasta dónde, por encima del código, se buscan las partes de un set y su precio (D-103). */
@@ -1313,7 +1330,7 @@ function nombreConFicha(nombre: string, titulo: string | null | undefined): stri
   }
   const palabras = nombre.split(/\s+/).filter((p) => p !== '');
   if (
-    [...titulo].length > LONGITUD_MAXIMA_TITULO ||
+    [...titulo].length > (titulo.includes(',') ? LONGITUD_MAXIMA_TITULO : LONGITUD_MAXIMA_TITULO_SIMPLE) ||
     palabras[0]?.toLowerCase() === titulo.split(/\s+/)[0].toLowerCase() ||
     palabras.length === 0 ||
     palabras.filter((p) => !PALABRAS_DE_ENLACE.test(p)).length > PALABRAS_MAXIMAS_VARIANTE ||
@@ -1786,13 +1803,341 @@ function separarDosPrecios(bloque: BloqueTexto): BloqueTexto[] {
   ];
 }
 
+/** D-168: «1. Clinical CÓD. 733»: un elemento numerado con su código en la misma línea. */
+const NUMERADO_CON_CODIGO = /^\d{1,2}\s*[.)]\s+(.+?)\s+C[ÓO]D\.\s*\S+\s*$/i;
+/** D-168: salto máximo (puntos) entre dos elementos de la lista. */
+const SALTO_LISTA = 20;
+/** D-168: salto máximo al buscar su título (el bloque de precio deja más aire: C13 p. 116). */
+const SALTO_TITULO_LISTA = 26;
+
+/** D-168: el bloque de precio de una ficha («OFERTA», «US$ 17.40 c/u», «40% dscto.», «P. Normal…»). */
+const esDelPrecio = (linea: Linea): boolean =>
+  esRuido(linea) || esEtiqueta(linea) || /P\.\s*Normal/i.test(linea.texto);
+
+/** D-168: separa «Roll on Cont. 50 g» en título y contenido. */
+function partirContenido(texto: string, titulo: string[], contenido: string[]): void {
+  const [antes = '', ...cont] = texto.split(CONTENIDO_EN_LINEA);
+  if (PATRON_CONTENIDO.test(antes)) {
+    contenido.push(antes.trim());
+  } else if (antes.trim() !== '') {
+    titulo.push(antes.trim());
+  }
+  contenido.push(...cont.map((c) => c.trim()));
+}
+
+/** D-168: las líneas seguidas de una columna desde `inicio` hacia `sentido`, hasta un salto o un código. */
+function seguidas(inicio: Linea, lineas: readonly Linea[], sentido: 1 | -1, incluirInicio: boolean): Linea[] {
+  const columna = lineas
+    .filter((l) => Math.abs(l.x0 - inicio.x0) <= 6 && (sentido === 1 ? l.y1 > inicio.y1 : l.y1 < inicio.y1))
+    .toSorted((a, b) => sentido * (a.y1 - b.y1));
+  const resultado: Linea[] = incluirInicio ? [inicio] : [];
+  let anterior = inicio;
+  for (const linea of columna) {
+    if (Math.abs(linea.y1 - anterior.y1) > SALTO_TITULO_LISTA || linea.conCodigo) break;
+    resultado.push(linea);
+    anterior = linea;
+  }
+  return resultado;
+}
+
+/**
+ * D-168: el tipo de producto de una lista numerada y el contenido de su ficha. Se busca encima de la
+ * lista (saltando el bloque de precio), debajo (C13 p. 114) o a su izquierda, en la misma altura que
+ * el primer elemento (C13 p. 121: «Desodorante Roll on / Cont. 50 g»). Ante la duda, nada (RN-13).
+ */
+function tituloDeLista(anclas: readonly Linea[], lineas: readonly Linea[]): { titulo: string[]; contenido: string | null } | null {
+  const primera = anclas[0];
+  const ultima = anclas[anclas.length - 1];
+  const leer = (candidatas: readonly Linea[], haciaArriba: boolean): { titulo: string[]; contenido: string | null } | null => {
+    const titulo: string[] = [];
+    const contenido: string[] = [];
+    let precioVisto = false;
+    for (const linea of candidatas) {
+      if (esDelPrecio(linea)) {
+        // El bloque de precio se salta una vez, antes del título (encima: «Crema para Cuerpo / Cont. /
+        // OFERTA / US$…»); después del título, corta.
+        if (titulo.length > 0 || contenido.length > 0 || (precioVisto && !haciaArriba)) break;
+        precioVisto = true;
+        continue;
+      }
+      if (precioVisto && !haciaArriba) break;
+      const partes: string[] = [];
+      partirContenido(linea.texto.trim(), partes, contenido);
+      if (haciaArriba) titulo.unshift(...partes);
+      else titulo.push(...partes);
+    }
+    const unido = titulo.join(' ').trim();
+    if (unido === '' || unido.split(/\s+/).length > 6 || /[.!?:]$/.test(unido) || /^\d/.test(unido)) return null;
+    return { titulo, contenido: contenido[0] ?? null };
+  };
+  const arriba = leer(seguidas(primera, lineas, -1, false), true);
+  if (arriba !== null) return arriba;
+  const abajo = leer(seguidas(ultima, lineas, 1, false), false);
+  if (abajo !== null) return abajo;
+  const izquierda = lineas
+    .filter((l) => !l.conCodigo && Math.abs(l.y1 - primera.y1) <= 3 && l.x0 < primera.x0 && primera.x0 - l.x0 <= 130)
+    .toSorted((a, b) => b.x0 - a.x0)[0];
+  return izquierda === undefined ? null : leer(seguidas(izquierda, lineas, 1, true), false);
+}
+
+/**
+ * D-168: «Desodorantes Perfumados» → «Desodorante Perfumado»: si la primera palabra va en plural,
+ * también los adjetivos que la acompañan («-os», «-as»).
+ */
+function tipoEnSingular(tipo: string): string {
+  const singular = enSingular(tipo);
+  if (singular === tipo) return tipo;
+  const [primeraPalabra = '', ...resto] = singular.split(' ');
+  return [primeraPalabra, ...resto.map((p) => (/^\p{Ll}*\p{L}{3,}[ao]s$/u.test(p) && !/^(de|del|las|los)$/i.test(p) ? p.slice(0, -1) : p))].join(' ');
+}
+
+/**
+ * D-168 (C13 p. 121, 116, 143): ficha con su tipo arriba y una lista numerada de variantes
+ * («Desodorante Aerosol / Cont. 150 ml / 1. Clinical CÓD. 733 / 2. Aclarante CÓD. 732»). Cada código
+ * se llama «tipo + variante» («Desodorante Aerosol Clinical») y lleva el contenido de la ficha. Solo
+ * con dos variantes o más y un título corto justo encima, sin cruzar un precio.
+ */
+function listasNumeradasConTitulo(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  const numerados = candidatos.filter(
+    (c) => c.codigo !== null && c.combinacion === undefined && NUMERADO_CON_CODIGO.test(c.ancla.texto.trim()),
+  );
+  const resultado = [...candidatos];
+  const vistos = new Set<Candidato>();
+  for (const primero of numerados.toSorted((a, b) => a.ancla.y1 - b.ancla.y1)) {
+    if (vistos.has(primero)) continue;
+    const grupo = [primero];
+    for (;;) {
+      const ultimo = grupo[grupo.length - 1];
+      const siguiente = numerados.find(
+        (c) => !grupo.includes(c) && Math.abs(c.ancla.x0 - ultimo.ancla.x0) <= 6 && c.ancla.y1 > ultimo.ancla.y1 && c.ancla.y1 - ultimo.ancla.y1 <= SALTO_LISTA,
+      );
+      if (siguiente === undefined) break;
+      grupo.push(siguiente);
+    }
+    grupo.forEach((c) => vistos.add(c));
+    if (grupo.length < 2) continue;
+    // D-170 (C13 p. 28 y 140): si la lista está lejos, su tipo es el título de la oferta que da el precio.
+    const deLaOferta = grupo.map((c) => c.tituloFicha).find((t) => t !== undefined && t !== null);
+    const encontrado =
+      tituloDeLista(grupo.map((c) => c.ancla), lineas) ??
+      (deLaOferta === undefined || deLaOferta === null ? null : { titulo: [deLaOferta], contenido: null });
+    if (encontrado === null) continue;
+    const { titulo, contenido } = encontrado;
+    const tipo = tipoEnSingular(limpiarNombre(titulo.join(' ')));
+    if (tipo === '' || tipo.split(/\s+/).length > 6 || /[.!?]$/.test(tipo)) continue;
+    for (const c of grupo) {
+      const variante = limpiarNombre(NUMERADO_CON_CODIGO.exec(c.ancla.texto.trim())?.[1] ?? '');
+      if (variante === '') continue;
+      const nombre = primera(variante) === primera(tipo) ? variante : `${tipo} ${variante}`;
+      const i = resultado.indexOf(c);
+      resultado[i] = { ...resultado[i], nombreFijo: nombre, ...(contenido === null ? {} : { detalleDeLista: contenido }) };
+    }
+  }
+  return resultado;
+}
+
+/** D-168: «OFERTA» o «OFERTA DE», primera línea del título de una oferta. */
+const INICIO_TITULO_OFERTA = /^OFERTA(?:\s+DE)?$/i;
+
+/**
+ * D-168: la palabra en mayúsculas justo debajo de «OFERTA» / «OFERTA DE» («MILLONARIA»,
+ * «LANZAMIENTO») es parte del título de la oferta, no el nombre del producto.
+ */
+function marcarEncabezadosDeOferta(lineas: readonly Linea[]): void {
+  for (const inicio of lineas.filter((l) => INICIO_TITULO_OFERTA.test(l.texto.trim()))) {
+    const debajo = lineas
+      .filter((l) => Math.abs(l.x0 - inicio.x0) <= 6 && l.y1 > inicio.y1 && l.y1 - inicio.y1 <= 20)
+      .toSorted((a, b) => a.y1 - b.y1)[0];
+    const texto = debajo?.texto.trim() ?? '';
+    if (debajo !== undefined && texto.split(/\s+/).length <= 3 && /\p{Lu}/u.test(texto) && texto === texto.toLocaleUpperCase('es')) {
+      debajo.encabezado = true;
+    }
+  }
+}
+
+/** D-170: «A 43231, B 43232,»: letras con su código, separadas por comas. */
+const LISTA_DE_LETRAS = /^(?:[A-ZÑ]\s+\d{4,6}\s*[,.]?\s*)+$/;
+const LETRA_CON_CODIGO = /([A-ZÑ])\s+(\d{4,6})/g;
+const CODIGO_AL_INICIO = /^C[ÓO]D\.?\s*/i;
+/** D-170: aire máximo entre dos renglones seguidos de la misma lista. */
+const SALTO_RENGLON = 14;
+/** D-170: «4. Ccori Rosé 505»: un elemento numerado que termina en un código sin «CÓD.». */
+const NUMERADO_SIN_COD = /^(\d{1,2}\s*[.)]\s+\p{L}.*?\p{L})\s+(\d{3,6})$/u;
+
+const seguidoDe = (a: BloqueTexto, b: BloqueTexto, salto: number): boolean =>
+  Math.abs(a.x0 - b.x0) <= 6 && b.y1 > a.y1 && b.y1 - a.y1 <= salto;
+
+/**
+ * D-170 (C13 p. 47 y 48): «CÓD. A 43231, B 43232,» / «C 43233, D 43234,»…: cada letra es una opción
+ * del mismo producto. La lista queda en un solo renglón con el primer código y todas sus letras.
+ */
+function juntarLetras(lineas: readonly Linea[]): Linea[] {
+  const usadas = new Set<Linea>();
+  const juntas = new Map<Linea, Linea>();
+  for (const inicio of lineas) {
+    const lista = inicio.texto.trim().replace(CODIGO_AL_INICIO, '');
+    if (lista === inicio.texto.trim() || !LISTA_DE_LETRAS.test(lista)) continue;
+    const renglones = [lista];
+    let ultima = inicio;
+    for (;;) {
+      const anterior = ultima;
+      const siguiente = lineas.find(
+        (l) => !usadas.has(l) && seguidoDe(anterior, l, SALTO_RENGLON) && LISTA_DE_LETRAS.test(l.texto.trim()),
+      );
+      if (siguiente === undefined) break;
+      renglones.push(siguiente.texto.trim());
+      usadas.add(siguiente);
+      ultima = siguiente;
+    }
+    const letras = [...renglones.join(' ').matchAll(LETRA_CON_CODIGO)].map((m) => ({ letra: m[1], codigo: m[2] }));
+    juntas.set(inicio, { ...inicio, texto: `CÓD. ${letras[0].codigo}`, codigo: letras[0].codigo, conCodigo: true, letras });
+  }
+  return lineas.filter((l) => !usadas.has(l)).map((l) => juntas.get(l) ?? l);
+}
+
+/**
+ * D-170 (C13 p. 28): en una lista numerada donde los demás llevan «CÓD.», el número final del que no
+ * lo trae («4. Ccori Rosé 505») también es su código. Con dos vecinos o más, para no inventar.
+ */
+function completarCodigosDeLista(bloques: readonly BloqueTexto[]): BloqueTexto[] {
+  return bloques.map((bloque) => {
+    const partes = NUMERADO_SIN_COD.exec(bloque.texto.trim());
+    if (partes === null) return bloque;
+    const vecinos = bloques.filter(
+      (b) =>
+        Math.abs(b.x0 - bloque.x0) <= 6 &&
+        Math.abs(b.y1 - bloque.y1) <= 2 * SALTO_LISTA &&
+        NUMERADO_CON_CODIGO.test(b.texto.trim()),
+    );
+    return vecinos.length < 2 ? bloque : { ...bloque, texto: `${partes[1]} CÓD. ${partes[2]}` };
+  });
+}
+
+/**
+ * D-170 (C13 p. 27): «1. Mix & Chic Mango» / «Tonic CÓD. 2190»: el nombre numerado sigue en el
+ * renglón del código. Se une en uno solo.
+ */
+function unirNombresPartidos(bloques: readonly BloqueTexto[]): BloqueTexto[] {
+  const usados = new Set<BloqueTexto>();
+  const unidos = bloques.map((bloque) => {
+    const texto = bloque.texto.trim();
+    if (!/^\p{L}[^.:]*\s+C[ÓO]D\.\s*\d+$/u.test(texto) || CODIGO_AL_INICIO.test(texto)) return bloque;
+    const arriba = bloques.find(
+      (b) => seguidoDe(b, bloque, SALTO_RENGLON) && /^\d{1,2}\s*[.)]\s+\S/.test(b.texto.trim()) && !PATRON_CODIGO.test(b.texto),
+    );
+    if (arriba === undefined) return bloque;
+    usados.add(arriba);
+    return { ...bloque, texto: `${arriba.texto.trim()} ${texto}`, x1: Math.max(arriba.x1, bloque.x1), y0: arriba.y0 };
+  });
+  return unidos.filter((b) => !usados.has(b));
+}
+
+/**
+ * D-170 (C13 p. 78): el PDF pega el título impreso de lado con el precio que le sigue («Comienza a
+ * MaquiYArteUS$ 6.00»). Se quita el título y el precio vuelve a la columna de su «OFERTA».
+ */
+function separarTituloDeLado(bloques: readonly BloqueTexto[], girados: readonly BloqueTexto[]): BloqueTexto[] {
+  return bloques.map((bloque) => {
+    const texto = bloque.texto.trim();
+    const titulo = girados.map((g) => g.texto.trim()).find((g) => g.length >= 4 && texto.startsWith(g) && /^\s*US\$/.test(texto.slice(g.length)));
+    if (titulo === undefined) return bloque;
+    const oferta = bloques
+      .filter((b) => /^OFERTA\b/i.test(b.texto.trim()) && b.y1 < bloque.y1 && bloque.y1 - b.y1 <= 20 && b.x0 >= bloque.x0)
+      .toSorted((a, b) => b.y1 - a.y1)[0];
+    if (oferta === undefined) return bloque;
+    const precio = texto.slice(titulo.length).trim();
+    const altura = 14;
+    return {
+      ...bloque,
+      texto: precio,
+      x0: oferta.x0,
+      x1: oferta.x0 + precio.length * altura * 0.55,
+      y0: bloque.y1 - altura,
+      altura,
+      tramos: [{ texto: precio, fuente: bloque.tramos?.[0]?.fuente ?? '', x0: oferta.x0 }],
+    };
+  });
+}
+
+/** D-170: una cuadrícula de tonos: códigos en la misma fila o en la fila siguiente. */
+const FILA_CUADRICULA = 3;
+const SALTO_CUADRICULA = 75;
+const ANCHO_CUADRICULA = 220;
+
+/**
+ * D-170 (C13 p. 78): dos fichas con su cuadrícula de tonos en la misma página, una «c/u» arriba y otra
+ * con su propia oferta. Los tonos sin precio de la cuadrícula de la segunda toman el precio de su
+ * ficha (el del código que ya lo tiene), no el «c/u» de la primera.
+ */
+function compartirEnLaCuadricula(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  if (!lineas.some((l) => l.precios.some((p) => !p.normal) && esCadaUno(l, lineas))) return [...candidatos];
+  const resultado = [...candidatos];
+  for (const dueno of candidatos) {
+    const precio = dueno.precio;
+    if (dueno.codigo === null || precio === null || precio.lineas.some((l) => esCadaUno(l, lineas))) continue;
+    const cerca = candidatos.filter(
+      (c) => c.codigo !== null && c.precio === null && c.combinacion === undefined && Math.abs(c.ancla.x0 - dueno.ancla.x0) <= ANCHO_CUADRICULA,
+    );
+    const fila = cerca.filter((c) => Math.abs(c.ancla.y1 - dueno.ancla.y1) <= FILA_CUADRICULA);
+    if (fila.length < 2 || !fila.every((c) => tonoSobreElCodigo(c.ancla, lineas) !== null)) continue;
+    const debajo = cerca.filter(
+      (c) => c.ancla.y1 - dueno.ancla.y1 > FILA_CUADRICULA && c.ancla.y1 - dueno.ancla.y1 <= SALTO_CUADRICULA && tonoSobreElCodigo(c.ancla, lineas) !== null,
+    );
+    const producto = aNombreYDescripcion(dueno.pila);
+    if (producto.nombre === '' || esNombreDudoso(producto.nombre)) continue;
+    for (const c of [dueno, ...fila, ...debajo]) {
+      const tono = tonoSobreElCodigo(c.ancla, lineas);
+      if (tono === null) continue;
+      resultado[resultado.indexOf(c)] = {
+        ...c,
+        precio,
+        compartido: true,
+        pilaLejana: true,
+        nombreFijo: producto.nombre,
+        tonoDeTira: `Tono: ${tono}`,
+        descripcionFija: producto.descripcion,
+      };
+    }
+  }
+  return resultado;
+}
+
+/** D-170: un candidato por letra, con el mismo producto y el mismo precio. */
+function repartirLetras(candidatos: readonly Candidato[]): Candidato[] {
+  return candidatos.flatMap((c) =>
+    c.ancla.letras === undefined ? [c] : c.ancla.letras.map(({ letra, codigo }) => ({ ...c, codigo, letra })),
+  );
+}
+
+/**
+ * D-170: el código lleva la nota «2 X 1» si su precio está justo debajo de ese título, también
+ * cuando el precio es el suyo («2 X 1» / «US$ 50.00» / «Musk» / «CÓD. 216» / «Pide 1, recibe 2.»).
+ */
+function marcarDosPorUno(candidatos: readonly Candidato[], lineas: readonly Linea[]): Candidato[] {
+  const titulos = lineas.filter((l) => PATRON_DOS_POR_UNO.test(l.texto.trim()));
+  if (titulos.length === 0) return [...candidatos];
+  return candidatos.map((c) => {
+    const precios = c.precio?.lineas.filter((l) => l.precios.some((p) => !p.normal)) ?? [];
+    const enOferta = precios.some((p) =>
+      titulos.some((t) => t.y1 < p.y1 && p.y1 - t.y1 <= VENTANA_ENCABEZADO && columnaCompartida(t, p)),
+    );
+    return c.codigo !== null && c.combinacion === undefined && enOferta ? { ...c, dosPorUno: true } : c;
+  });
+}
+
 function leerPagina(pagina: PaginaTexto): PaginaLeida {
-  const lineas = pagina.bloques
-    .filter((bloque) => bloque.texto.trim() !== '')
+  const bloques = separarTituloDeLado(
+    pagina.bloques.filter((bloque) => bloque.texto.trim() !== ''),
+    pagina.girados ?? [],
+  )
     .flatMap(separarPrecioDeOtraColumna)
-    .flatMap(separarDosPrecios)
-    .map(analizar)
-    .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0);
+    .flatMap(separarDosPrecios);
+  const lineas = juntarLetras(
+    unirNombresPartidos(completarCodigosDeLista(bloques))
+      .map(analizar)
+      .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0),
+  );
+  marcarEncabezadosDeOferta(lineas);
   // D-159: el texto impreso de lado, bien unido, para los códigos que así no se entienden.
   const deLado = (pagina.girados ?? []).map(analizar);
   const reclamadas = new Set<Linea>();
@@ -1939,17 +2284,18 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     });
   }
 
-  const finales = tonosDeFichaSinCodigo(tonosDeLaTira(aplicarListasConAromas(conCodigosDeLado(
+  const leidos = listasNumeradasConTitulo(tonosDeFichaSinCodigo(tonosDeLaTira(aplicarListasConAromas(conCodigosDeLado(
     heredarDeFichaPrincipal(
       heredarDeLaLista(
-        heredarPrecioDeFicha(heredarDeLaLista(candidatos, lineas), lineas, reclamadas),
+        heredarPrecioDeFicha(compartirEnLaCuadricula(heredarDeLaLista(candidatos, lineas), lineas), lineas, reclamadas),
         lineas,
       ),
       lineas,
       pagina,
     ),
     codigosDeLado(deLado, lineas),
-  ), lineas), lineas), lineas).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
+  ), lineas), lineas), lineas), lineas).toSorted((a, b) => a.ancla.y1 - b.ancla.y1 || a.ancla.x0 - b.ancla.x0);
+  const finales = repartirLetras(marcarDosPorUno(leidos, lineas));
   return {
     candidatos: finales,
     conPrecios: lineas.some((linea) => linea.precios.some((p) => !p.normal)),
@@ -2842,6 +3188,21 @@ function destinosDelRegalo(
 const FRASE_ANTES_DEL_NOMBRE = /^((?:\S+\s+){2,}\S+[.!?])\s+(\p{Lu}.*)$/u;
 
 
+/** D-168: una medida entre paréntesis en el nombre («(largo aprox. 41 a 47 cm, dije 1.6 cm)»). */
+const MEDIDAS_ENTRE_PARENTESIS = /\s*\([^()]*\d[^()]*\b(?:cm|mm|ml|g)\b[^()]*\)/gi;
+
+/**
+ * D-168: la descripción de una joya cuyo nombre traía medidas: el texto completo de la revista
+ * («Collar (largo aprox. 41 a 47 cm, dije 1.6 cm) y aretes con pasador (aprox. 2.8 cm)»), sin el
+ * nombre de la colección.
+ */
+function textoDeLaJoya(nombreConMedidas: string, descripcion: string | null | undefined): string {
+  const sinColeccion = nombreConMedidas.replace(/^Colecci[óo]n\s+\p{Lu}\p{L}*(?:\s+\p{Lu}\p{L}*)?\s+(?=\p{Lu})/u, '');
+  const resto = (descripcion ?? '').trim();
+  // La descripción sigue la frase del nombre («… y aretes» + «con pasador (aprox. 2.8 cm).»).
+  return /^\p{Ll}/u.test(resto) ? `${sinColeccion} ${resto}` : componerDescripcion([sinColeccion, resto]) ?? sinColeccion;
+}
+
 /**
  * Perfil Yanbal (`CÓD. 43873`, precios `US$ 35.00`): extrae los borradores de
  * todas las páginas. Los productos se reconocen por su «CÓD.»; el precio y el
@@ -2895,16 +3256,33 @@ export function extraerBorradoresYanbal(
         .trim();
       // D-166: la frase publicitaria antes del nombre («Un aroma inolvidable para celebrar. Ícono»).
       const frase = FRASE_ANTES_DEL_NOMBRE.exec(sinMedidas);
-      const nombre = frase === null ? sinMedidas : frase[2].trim();
+      const conNotas = frase === null ? sinMedidas : frase[2].trim();
+      // D-168: los asteriscos de nota («Esponja*», «Tierra de Rosas***») no son parte del nombre, y
+      // las medidas entre paréntesis («Collar (largo aprox. 41 a 47 cm, dije 1.6 cm) y aretes») van a
+      // la descripción con el texto completo.
+      const medidasEntreParentesis = MEDIDAS_ENTRE_PARENTESIS.test(conNotas);
+      const nombreBase = conNotas
+        .replace(MEDIDAS_ENTRE_PARENTESIS, ' ')
+        .replace(/\s*\*+(?=\s|$)/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      // D-170: la letra es la opción del producto («Collar Inicial Dorezzi – A»).
+      const nombre = candidato.letra === undefined ? nombreBase : `${nombreBase}${SEPARADOR_FICHA}${candidato.letra}`;
       const descripcion = componerDescripcion([
         frase?.[1],
+        medidasEntreParentesis ? textoDeLaJoya(conNotas, candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida) : undefined,
         candidato.tonoDeTira,
         tipo,
-        candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida,
+        medidasEntreParentesis ? undefined : candidato.descripcionFija !== undefined ? candidato.descripcionFija : descripcionLeida,
         medidas?.[0].trim(),
         ...contenido,
         notas.get(posicion),
       ]);
+      // D-168: el contenido de la ficha de la lista numerada, si no lo tiene ya.
+      const descripcionFinal =
+        candidato.detalleDeLista !== undefined && !(descripcion ?? '').includes(candidato.detalleDeLista)
+          ? componerDescripcion([descripcion, candidato.detalleDeLista])
+          : descripcion;
       const precio = candidato.precio?.vigente ?? null;
       const precioNormal = candidato.precio?.normal ?? null;
       const persistentes: (
@@ -2930,7 +3308,7 @@ export function extraerBorradoresYanbal(
         posicion,
         codigo: candidato.codigo,
         nombre,
-        descripcion,
+        descripcion: descripcionFinal,
         precio,
         precioNormal,
         advertencias: advertenciasDe(

@@ -355,6 +355,67 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
       expect(rojo).toMatchObject({ nombre: 'Labial Hidra Color Rojo', precio: '12.00', corregido: true, botonFijo: false });
     });
 
+    describe('D-169: botón en otra página donde se repite el código', () => {
+      let ohm: CodigoCatalogo;
+      let otra: number;
+
+      beforeEach(async () => {
+        // El mismo perfume sale también en la página 9 (como la bolsa de regalo en varias páginas).
+        lector.paginas = [
+          ...lector.paginas,
+          paginaYanbal(9, [{ nombre: 'Ohm Now Parfum', precio: '39.00', normal: '78.00', codigo: '2037' }]),
+        ];
+        await leer.ejecutar(ID_CAT_YANBAL);
+        ohm = codigos.codigos.find((c) => c.codigo === '2037')!;
+        otra = ohm.ubicaciones[0].pagina;
+      });
+
+      it('se mueve solo en esa página y queda fijo allí; la página principal no cambia', async () => {
+        expect(ohm.ubicaciones).toHaveLength(1);
+        const recorte = { x: 40, y: 50, ancho: 20, alto: 20 };
+        await intentar([{ idCodigo: ohm.id, pagina: otra, recorte }]);
+        const guardado = codigos.codigos.find((c) => c.id === ohm.id)!;
+        expect(guardado.ubicaciones[0]).toMatchObject({ pagina: otra, recorte, botonFijo: true });
+        expect(guardado.recorte).toEqual(ohm.recorte);
+        expect(guardado.zona).toEqual(ohm.zona);
+        expect(guardado.botonFijo).toBe(false);
+        expect(auditoria.registradas[0]).toMatchObject({ actividad: { detalle: { paginas: [String(otra)] } } });
+      });
+
+      it('la página principal enviada como `pagina` se ajusta como antes', async () => {
+        await intentar([{ idCodigo: ohm.id, pagina: ohm.pagina, zona: { x: 5, y: 5, ancho: 10, alto: 3 } }]);
+        const guardado = codigos.codigos.find((c) => c.id === ohm.id)!;
+        expect(guardado).toMatchObject({ zona: { x: 5, y: 5, ancho: 10, alto: 3 }, botonFijo: true });
+        expect(guardado.ubicaciones[0].botonFijo).toBeUndefined();
+      });
+
+      it('quitar el botón en esa página lo deja sin zona solo allí', async () => {
+        await intentar([{ idCodigo: ohm.id, pagina: otra, zona: null }]);
+        const guardado = codigos.codigos.find((c) => c.id === ohm.id)!;
+        expect(guardado.ubicaciones[0]).toMatchObject({ zona: null, botonFijo: true });
+        expect(guardado.zona).not.toBeNull();
+      });
+
+      it('al releer el PDF, el botón fijado en esa página se conserva', async () => {
+        const recorte = { x: 41, y: 51, ancho: 21, alto: 21 };
+        await intentar([{ idCodigo: ohm.id, pagina: otra, recorte }]);
+        await leer.ejecutar(ID_CAT_YANBAL);
+        const releido = codigos.codigos.find((c) => c.codigo === '2037')!;
+        expect(releido.ubicaciones[0]).toMatchObject({ pagina: otra, recorte, botonFijo: true });
+        expect(releido.aPublico().ubicaciones[0].botonFijo).toBe(true);
+      });
+
+      it('rechaza una página donde no está el código o mal escrita, sin guardar nada', async () => {
+        const recorte = { x: 1, y: 1, ancho: 5, alto: 5 };
+        for (const pagina of [55, 0, 1.5, '9']) {
+          await expect(intentar([{ idCodigo: ohm.id, pagina, recorte }])).rejects.toMatchObject({
+            codigo: 'DATOS_INVALIDOS',
+          });
+        }
+        expect(auditoria.registradas).toEqual([]);
+      });
+    });
+
     it('todo o nada: una zona fuera de la página no guarda ningún cambio', async () => {
       const antes = codigos.codigos.find((c) => c.id === perfume.id)!.zona;
       await expect(

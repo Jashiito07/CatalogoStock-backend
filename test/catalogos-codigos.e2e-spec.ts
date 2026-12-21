@@ -187,6 +187,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         ubicaciones: [],
         // D-167: nadie movió su botón todavía.
         botonFijo: false,
+        // D-172: solo los tonos llevan la foto de su muestra.
+        muestra: null,
       },
     ]);
     const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;
