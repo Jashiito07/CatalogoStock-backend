@@ -36,6 +36,9 @@ export const LONGITUD_MINIMA_JWT_SECRETO = 32;
 /** Longitud mínima de RECUPERACION_SECRETO (contrato de recuperación de clave). */
 export const LONGITUD_MINIMA_RECUPERACION_SECRETO = 32;
 
+/** Longitud mínima de REPLICA_CLAVE (D-174). */
+export const LONGITUD_MINIMA_REPLICA_CLAVE = 32;
+
 /**
  * Variables de entorno obligatorias de la API.
  * Cada variable está documentada en `.env.example` con valores falsos.
@@ -194,6 +197,28 @@ export class VariablesEntorno {
     message: 'R2_BUCKET debe ser un nombre de bucket válido',
   })
   R2_BUCKET!: string;
+
+  /**
+   * D-174: secreto compartido entre Pruebas y producción para llevar los ajustes de la revista. Sin él,
+   * esta API no recibe ajustes (503). Secreto: solo en el entorno, nunca en Git ni en logs.
+   */
+  @IsOptional()
+  @IsString()
+  @MinLength(LONGITUD_MINIMA_REPLICA_CLAVE, {
+    message: `REPLICA_CLAVE debe tener al menos ${LONGITUD_MINIMA_REPLICA_CLAVE} caracteres`,
+  })
+  REPLICA_CLAVE?: string;
+
+  /**
+   * D-174: API a la que esta envía cada ajuste de la revista. **Solo en Pruebas**; en producción no se
+   * define. Con https, salvo en la misma PC.
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|\/|$))[^\s?#]*[^\s?#/]$/, {
+    message: 'REPLICA_DESTINO debe ser una dirección https sin barra final (http solo en localhost)',
+  })
+  REPLICA_DESTINO?: string;
 
   /**
    * Dirección pública de la API (RF-USU-07): con ella se arman las URL de las

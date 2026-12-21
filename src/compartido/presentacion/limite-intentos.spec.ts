@@ -51,6 +51,7 @@ describe('D-17: límite de intentos por IP', () => {
       SUBIDA_IMAGENES: { limite: 30, ventanaMs: 60_000 },
       SUBIDA_CATALOGOS: { limite: 10, ventanaMs: 3_600_000 },
       SUBIDA_COMPROBANTES: { limite: 10, ventanaMs: 3_600_000 },
+      REPLICA_REVISTA: { limite: 120, ventanaMs: 60_000 },
     });
     // RF-USU-06 (contrato cuenta-y-politicas): eliminar la cuenta desde la web.
     expect(limitador('SOLICITUD_ELIMINACION_CUENTA')).toMatchObject({

@@ -130,6 +130,10 @@ export class LineaPedidoOrmEntity {
   @Column({ name: 'porcentaje_promocion', type: 'smallint', default: 0 })
   porcentajePromocion: number;
 
+  /** D-173: `true` en pedidos anteriores (una de cada par). Migración: AgregarReglaPromocionLineas. */
+  @Column({ name: 'promocion_por_pares', type: 'boolean', default: true })
+  promocionPorPares: boolean;
+
   @Column({ type: 'varchar', length: 20, nullable: true })
   senal: string | null;
 

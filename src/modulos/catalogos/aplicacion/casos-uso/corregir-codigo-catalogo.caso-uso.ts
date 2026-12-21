@@ -9,6 +9,7 @@ import {
   CodigoNoEncontradoError,
 } from '../../dominio/errores-catalogo.js';
 import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
+import { type ReplicaCatalogos, SIN_REPLICA } from '../puertos/replica-catalogos.puerto.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
 
 export interface DatosCorregirCodigo {
@@ -29,6 +30,7 @@ export class CorregirCodigoCatalogoCasoUso {
     private readonly codigos: CodigoCatalogoRepositorio,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly replica: ReplicaCatalogos = SIN_REPLICA,
   ) {}
 
   async ejecutar(datos: DatosCorregirCodigo): Promise<CodigoCatalogo> {
@@ -36,7 +38,7 @@ export class CorregirCodigoCatalogoCasoUso {
     if (catalogo === null || !catalogo.perteneceA(datos.idVendedor)) {
       throw new CatalogoNoEncontradoError();
     }
-    return this.unidadTrabajo.ejecutar(async () => {
+    const guardado = await this.unidadTrabajo.ejecutar(async () => {
       const actual = await this.codigos.buscarPorId(catalogo.id, datos.idCodigo);
       if (actual === null) {
         throw new CodigoNoEncontradoError();
@@ -60,5 +62,8 @@ export class CorregirCodigoCatalogoCasoUso {
       });
       return corregido;
     });
+    // D-174: ya guardado, se lleva a producción en segundo plano.
+    this.replica.programar(catalogo.id, [guardado.id]);
+    return guardado;
   }
 }

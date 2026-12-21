@@ -56,6 +56,14 @@ import {
   DIRECTORIO_MARCAS_CATALOGOS,
   type DirectorioMarcasCatalogos,
 } from './aplicacion/puertos/directorio-marcas.puerto.js';
+import {
+  REPLICA_CATALOGOS,
+  type ReplicaCatalogos,
+  SIN_REPLICA,
+} from './aplicacion/puertos/replica-catalogos.puerto.js';
+import { RecibirReplicaCasoUso } from './aplicacion/casos-uso/recibir-replica.caso-uso.js';
+import { ReplicaCatalogosHttp } from './infraestructura/replica/replica-catalogos.http.js';
+import { ReplicaController } from './presentacion/http/replica.controller.js';
 import { LECTOR_PDF, type LectorPdf } from './aplicacion/puertos/lector-pdf.puerto.js';
 import {
   PLANIFICADOR_LECTURAS,
@@ -84,7 +92,7 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     AuditoriaModule,
     MarcasModule,
   ],
-  controllers: [CatalogosController],
+  controllers: [ReplicaController, CatalogosController],
   // F6: los pedidos verifican los códigos por encargo con este servicio (D-114).
   exports: [CatalogosServicio],
   providers: [
@@ -178,6 +186,32 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
       ) => new BuscarCodigoCatalogoCasoUso(catalogos, codigos, marcas),
     },
     {
+      // D-174: solo en Pruebas (REPLICA_DESTINO) se envían los ajustes a producción.
+      provide: REPLICA_CATALOGOS,
+      inject: [ConfigService, CATALOGO_REPOSITORIO, CODIGO_CATALOGO_REPOSITORIO],
+      useFactory: (
+        configuracion: ConfigService<VariablesEntorno, true>,
+        catalogos: CatalogoRepositorio,
+        codigos: CodigoCatalogoRepositorio,
+      ): ReplicaCatalogos => {
+        const destino = configuracion.get('REPLICA_DESTINO', { infer: true });
+        const clave = configuracion.get('REPLICA_CLAVE', { infer: true });
+        return destino === undefined || clave === undefined
+          ? SIN_REPLICA
+          : new ReplicaCatalogosHttp(destino, clave, catalogos, codigos);
+      },
+    },
+    {
+      provide: RecibirReplicaCasoUso,
+      inject: [CATALOGO_REPOSITORIO, CODIGO_CATALOGO_REPOSITORIO, UNIDAD_DE_TRABAJO, SERVICIO_AUDITORIA],
+      useFactory: (
+        catalogos: CatalogoRepositorio,
+        codigos: CodigoCatalogoRepositorio,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) => new RecibirReplicaCasoUso(catalogos, codigos, unidadTrabajo, auditoria),
+    },
+    {
       // D-119, parte F: mover o quitar botones «Pedir» de la revista.
       provide: AjustarZonasCatalogoCasoUso,
       inject: [
@@ -185,13 +219,15 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
         CODIGO_CATALOGO_REPOSITORIO,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        REPLICA_CATALOGOS,
       ],
       useFactory: (
         catalogos: CatalogoRepositorio,
         codigos: CodigoCatalogoRepositorio,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
-      ) => new AjustarZonasCatalogoCasoUso(catalogos, codigos, unidadTrabajo, auditoria),
+        replica: ReplicaCatalogos,
+      ) => new AjustarZonasCatalogoCasoUso(catalogos, codigos, unidadTrabajo, auditoria, replica),
     },
     {
       provide: CorregirCodigoCatalogoCasoUso,
@@ -200,14 +236,16 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
         CODIGO_CATALOGO_REPOSITORIO,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        REPLICA_CATALOGOS,
       ],
       useFactory: (
         catalogos: CatalogoRepositorio,
         codigos: CodigoCatalogoRepositorio,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        replica: ReplicaCatalogos,
       ) =>
-        new CorregirCodigoCatalogoCasoUso(catalogos, codigos, unidadTrabajo, auditoria),
+        new CorregirCodigoCatalogoCasoUso(catalogos, codigos, unidadTrabajo, auditoria, replica),
     },
     {
       // D-65 / D-46: carpeta del servidor fuera de Git (RUTA_ALMACENAMIENTO).
