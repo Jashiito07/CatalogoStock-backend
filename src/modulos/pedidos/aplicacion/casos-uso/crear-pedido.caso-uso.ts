@@ -87,6 +87,28 @@ function formanSet(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
 }
 
 /**
+ * D-171: el 1.º y el 2.º de una oferta «2 X 1» (se pueden repetir). Solo se combinan productos de la
+ * misma oferta: la misma página del catálogo y el mismo precio. Se cobra ese precio una sola vez.
+ */
+function formanDosPorUno(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
+  return (
+    a.dosPorUno &&
+    b.dosPorUno &&
+    a.combinacion === null &&
+    b.combinacion === null &&
+    a.pagina === b.pagina &&
+    a.precio.esIgualA(b.precio)
+  );
+}
+
+/** Nombre de la línea: «2x1: Mango + Berry», «Set: A + B» o el del producto. */
+function nombreDeLinea(codigos: readonly CodigoParaPedido[]): string {
+  const nombres = codigos.map((c) => c.nombre).join(' + ');
+  if (codigos.length < 2) return nombres;
+  return codigos[0]?.combinacion === null ? `2x1: ${nombres}` : `Set: ${nombres}`;
+}
+
+/**
  * Crea un pedido desde el carrito (RF-PED-01; contrato pedidos.md). El servidor decide nombre,
  * precio, stock y estado (RN-07, RN-11): nunca confía en lo que envía el celular.
  *
@@ -190,7 +212,9 @@ export class CrearPedidoCasoUso {
       const valido =
         primero !== undefined &&
         codigos.length === entrada.codigos.length &&
-        (segundo === undefined ? primero.combinacion === null : formanSet(primero, segundo));
+        (segundo === undefined
+          ? primero.combinacion === null
+          : formanSet(primero, segundo) || formanDosPorUno(primero, segundo));
       const ordenados =
         valido && segundo !== undefined && primero.combinacion?.parte === 2 ? [segundo, primero] : codigos;
       resueltas.push({
@@ -198,9 +222,7 @@ export class CrearPedidoCasoUso {
         idVendedor: encontrado?.idVendedor ?? null,
         nombre: !valido
           ? `Código ${entrada.codigos.join(' + ')} (no vigente)`
-          : ordenados.length === 1
-            ? (ordenados[0] as CodigoParaPedido).nombre
-            : `Set: ${ordenados.map((c) => c.nombre).join(' + ')}`,
+          : nombreDeLinea(ordenados),
         precio: valido ? primero.precio : null,
         producto: null,
         codigoNoVigente: !valido,

@@ -45,6 +45,15 @@ export class MarcasModuloMarcas implements MarcasParaPedidos {
   }
 }
 
+/** El tono que el lector deja al inicio de la descripción (D-165): «Tono: Rojo Carmesí. Cont. 8 ml.». */
+const TONO_EN_DESCRIPCION = /^(?:Tono|Color):\s*([^.]+?)\s*\./;
+
+/** D-171: el pedido siempre dice el tono («Esmalte de Uñas – Rojo Carmesí»), como en la app. */
+export function nombreConTono(nombre: string, descripcion: string | null): string {
+  const tono = TONO_EN_DESCRIPCION.exec(descripcion?.trim() ?? '')?.[1];
+  return tono === undefined || nombre.toLowerCase().includes(tono.toLowerCase()) ? nombre : `${nombre} – ${tono}`;
+}
+
 export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
   constructor(private readonly catalogos: CatalogosServicio) {}
 
@@ -64,10 +73,11 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
           : [
               {
                 codigo: c.codigo,
-                nombre: c.nombre,
+                nombre: nombreConTono(c.nombre, c.descripcion),
                 precio: Dinero.desdeTexto(c.precio),
                 combinacion: c.combinacion,
                 dosPorUno: c.advertencias.includes('OFERTA_DOS_POR_UNO'),
+                pagina: c.pagina,
               },
             ],
       ),
