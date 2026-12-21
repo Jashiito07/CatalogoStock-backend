@@ -7,6 +7,7 @@ import {
   CodigoNoEncontradoError,
 } from '../../dominio/errores-catalogo.js';
 import type { CatalogoRepositorio } from '../puertos/catalogo.repositorio.js';
+import { type ReplicaCatalogos, SIN_REPLICA } from '../puertos/replica-catalogos.puerto.js';
 import type { CodigoCatalogoRepositorio } from '../puertos/codigo-catalogo.repositorio.js';
 
 /** Un botón agrupa los tonos de un producto: se ajustan juntos, hasta este máximo. */
@@ -83,6 +84,7 @@ export class AjustarZonasCatalogoCasoUso {
     private readonly codigos: CodigoCatalogoRepositorio,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly replica: ReplicaCatalogos = SIN_REPLICA,
   ) {}
 
   async ejecutar(datos: DatosAjustarZonas): Promise<CodigoCatalogo[]> {
@@ -91,7 +93,7 @@ export class AjustarZonasCatalogoCasoUso {
     if (catalogo === null || !catalogo.perteneceA(datos.idVendedor)) {
       throw new CatalogoNoEncontradoError();
     }
-    return this.unidadTrabajo.ejecutar(async () => {
+    const ajustados = await this.unidadTrabajo.ejecutar(async () => {
       const antes: CodigoCatalogo[] = [];
       const despues: CodigoCatalogo[] = [];
       for (const cambio of cambios) {
@@ -136,5 +138,8 @@ export class AjustarZonasCatalogoCasoUso {
       });
       return despues;
     });
+    // D-174: ya guardado, se lleva a producción en segundo plano.
+    this.replica.programar(catalogo.id, ajustados.map((c) => c.id));
+    return ajustados;
   }
 }

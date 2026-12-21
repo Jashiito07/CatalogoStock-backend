@@ -196,13 +196,13 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
       subtotalInmediata: '20.00',
       subtotalEncargo: '35.00',
       subtotal: '55.00',
-      // D-137: 2 cremas de stock → 20 % en la segunda (2.00); la revista con 1 unidad no descuenta.
-      descuentoPromociones: '2.00',
-      total: '53.00',
+      // D-173: 2 cremas de stock → 10 % en la segunda (1.00); la revista con 1 unidad no descuenta.
+      descuentoPromociones: '1.00',
+      total: '54.00',
     });
     expect(pedido.lineas.map((l) => [l.porcentajePromocion, l.descuentoPromocion])).toEqual([
-      [20, '2.00'],
-      [10, '0.00'],
+      [10, '1.00'],
+      [5, '0.00'],
     ]);
     expect(pedido.lineas.map((l) => [l.tipo, l.nombre, l.precioUnitario, l.cantidadReservada, l.senal])).toEqual([
       ['INMEDIATA', 'Crema hidratante', '10.00', 2, null],
@@ -293,7 +293,7 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
       nombre: expect.stringMatching(/^Set: Rímel/),
       precioUnitario: '19.50',
       senal: null,
-      porcentajePromocion: 5,
+      porcentajePromocion: 2,
     });
     expect(pedido.lineas[1]).toMatchObject({ senal: 'CODIGO_NO_VIGENTE', precioUnitario: null, total: '0.00' });
     expect(pedido.lineas[2]).toMatchObject({ senal: 'CODIGO_NO_VIGENTE', nombre: 'Código 99999 (no vigente)' });
@@ -311,8 +311,8 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
         .expect(200)
     ).body as CuerpoPedido;
     expect(modificado.lineas.map((l) => [l.nombre, l.cantidad, l.cantidadReservada])).toEqual([['Crema hidratante', 4, 4]]);
-    // D-137: 4 cremas → 2 pares → 20 % en dos unidades (4.00).
-    expect(modificado.total).toBe('36.00');
+    // D-173: 4 cremas → 10 % solo en la 2.ª (1.00).
+    expect(modificado.total).toBe('39.00');
     expect(await stock(crema)).toBe(1);
     expect(await stock(labial)).toBe(1);
 

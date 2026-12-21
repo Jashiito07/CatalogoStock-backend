@@ -302,6 +302,49 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
     ]);
   });
 
+  it('D-174: recibe los ajustes de Pruebas solo con la clave, los guarda y repetirlos no cambia nada', async () => {
+    const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
+    const [primero] = (await indice(vendedor, id)).elementos as unknown as { codigo: string; pagina: number }[];
+    const [{ tamanio_bytes: tamanioBytes }] = await contexto.fuente.query<{ tamanio_bytes: number }[]>(
+      'SELECT tamanio_bytes FROM catalogos',
+    );
+    const zona = { x: 60, y: 30, ancho: 20, alto: 10 };
+    const cuerpo = {
+      tamanioBytes: Number(tamanioBytes),
+      ajustes: [
+        {
+          codigo: primero?.codigo,
+          pagina: primero?.pagina,
+          color: null,
+          muestra: null,
+          otras: [],
+          boton: { zona, recorte: zona },
+          datos: { nombre: 'Nombre de Pruebas', descripcion: null, precio: '7.50', precioNormal: null },
+        },
+      ],
+    };
+    const enviar = (clave?: string) => {
+      const solicitud = http().post(`${RUTA}/replica`);
+      return (clave === undefined ? solicitud : solicitud.set('X-Clave-Replica', clave)).send(cuerpo);
+    };
+    await enviar().expect(401);
+    await enviar('otra').expect(401);
+    const clave = process.env['REPLICA_CLAVE'] ?? '';
+    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 1, noEncontrados: [] });
+    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 0, noEncontrados: [] });
+    expect((await indice(vendedor, id)).elementos.find((c) => c.codigo === primero?.codigo)).toMatchObject({
+      nombre: 'Nombre de Pruebas',
+      precio: '7.50',
+      zona,
+      recorte: zona,
+      botonFijo: true,
+      corregido: true,
+    });
+    // El estado del envío es del Vendedor; esta API no envía a ninguna otra.
+    await comoCliente(http().get(`${RUTA}/replica`)).expect(403);
+    expect((await comoVendedor(http().get(`${RUTA}/replica`)).expect(200)).body).toMatchObject({ activa: false, pendientes: 0 });
+  });
+
   it('D-119, parte F: el Vendedor mueve o quita botones de la revista; queda en la bitácora', async () => {
     const id = await publicarYLeer(yanbal, crearPdfYanbalSintetico());
     const elementos = (await indice(vendedor, id)).elementos;

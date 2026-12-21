@@ -138,11 +138,11 @@ describe('Programa de fidelidad (e2e): FID', () => {
     const conPremio = (await pedir(ana, true).expect(201)).body as CuerpoPedido;
     expect(conPremio).toMatchObject({
       subtotal: '70.00',
-      // D-137: 2 unidades de revista → 10 % en la segunda; luego el premio sobre lo que queda.
-      descuentoPromociones: '3.50',
+      // D-173: 2 unidades de revista → 5 % en la segunda; luego el premio sobre lo que queda.
+      descuentoPromociones: '1.75',
       premioFidelidad: true,
       descuentoFidelidad: '17.50',
-      total: '49.00',
+      total: '50.75',
     });
     expect((await album(ana)).premio).toEqual({ estado: 'RESERVADO', pedidoId: conPremio.id });
     // Uno a la vez: otro pedido que pide el premio sale sin descuento (no falla).
@@ -153,7 +153,7 @@ describe('Programa de fidelidad (e2e): FID', () => {
         .send({ idCambio: randomUUID(), motivo: null })
         .expect(200)
     ).body as CuerpoPedido;
-    expect(cancelado).toMatchObject({ premioFidelidad: false, descuentoFidelidad: '0.00', total: '66.50' });
+    expect(cancelado).toMatchObject({ premioFidelidad: false, descuentoFidelidad: '0.00', total: '68.25' });
     expect((await album(ana)).premio).toEqual({ estado: 'DISPONIBLE', pedidoId: null });
 
     // Usado al entregar: el álbum se reinicia y ese pedido es la primera ficha del nuevo.

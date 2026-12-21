@@ -173,6 +173,20 @@ const copiarUbicacion = (u: UbicacionCodigo): UbicacionCodigo => ({
   ...(u.botonFijo === true ? { botonFijo: true as const } : {}),
 });
 
+/** D-174: los ajustes del Vendedor sobre un código que viajan de Pruebas a producción. */
+export interface AjusteReplica {
+  codigo: string;
+  pagina: number;
+  color: string | null;
+  muestra: ZonaPagina | null;
+  /** Solo si el botón de su página principal está fijo (D-167); `zona: null` = botón quitado. */
+  boton?: { zona: ZonaPagina | null; recorte: ZonaPagina | null };
+  /** Solo si el Vendedor corrigió el código. */
+  datos?: { nombre: string; descripcion: string | null; precio: string | null; precioNormal: string | null };
+  /** Los botones fijos de otras páginas donde aparece (D-169). */
+  otras: { pagina: number; zona: ZonaPagina | null; recorte: ZonaPagina | null }[];
+}
+
 export interface CombinacionCodigo {
   grupo: string;
   parte: 1 | 2;
@@ -463,6 +477,49 @@ export class CodigoCatalogo {
       advertencias: [...this.datos.advertencias],
       zona: zona === null ? null : validarZona(zona),
     });
+  }
+
+  /**
+   * D-174: este código con lo que el Vendedor ajustó en el otro entorno (Pruebas): el botón y su foto,
+   * el color, y el nombre y los precios si los corrigió. Lo que no ajustó no cambia. Instancia nueva.
+   */
+  conReplica(ajuste: AjusteReplica): CodigoCatalogo {
+    let nuevo = this as CodigoCatalogo;
+    if (ajuste.datos !== undefined) {
+      const { nombre, descripcion, precio, precioNormal } = ajuste.datos;
+      nuevo = nuevo.corregir({ nombre, descripcion, precioNormal, ...(precio === null ? {} : { precio }) });
+    }
+    if (ajuste.boton !== undefined && ajuste.pagina === this.pagina) {
+      nuevo = nuevo.conZona(ajuste.boton.zona).conAspecto({ recorte: ajuste.boton.recorte }).conBotonFijo();
+    }
+    for (const { pagina, zona, recorte } of ajuste.otras) {
+      if (pagina !== this.pagina && nuevo.apareceEn(pagina)) nuevo = nuevo.conAjusteEn(pagina, { zona, recorte });
+    }
+    return nuevo.conAspecto({ color: ajuste.color, muestra: ajuste.pagina === this.pagina ? ajuste.muestra : undefined });
+  }
+
+  /** D-174: lo que el Vendedor ajustó en este código, para llevarlo al otro entorno. */
+  aReplica(): AjusteReplica {
+    return {
+      codigo: this.codigo,
+      pagina: this.pagina,
+      color: this.color,
+      muestra: this.muestra,
+      ...(this.botonFijo ? { boton: { zona: this.zona, recorte: this.recorte } } : {}),
+      ...(this.corregido
+        ? {
+            datos: {
+              nombre: this.nombre,
+              descripcion: this.descripcion,
+              precio: this.precio,
+              precioNormal: this.precioNormal,
+            },
+          }
+        : {}),
+      otras: this.ubicaciones
+        .filter((u) => u.botonFijo === true)
+        .map(({ pagina, zona, recorte }) => ({ pagina, zona, recorte })),
+    };
   }
 
   aPublico(): CodigoCatalogoPublico {

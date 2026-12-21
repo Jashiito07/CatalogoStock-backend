@@ -69,6 +69,7 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
           senal: l.senal as SenalLinea | null,
           precioAnterior: dinero(l.precioAnterior),
           porcentajePromocion: l.porcentajePromocion,
+          promocionPorPares: l.promocionPorPares === true,
         }),
       ),
   });
@@ -138,6 +139,7 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
           senal: l.senal,
           precioAnterior: l.precioAnterior?.aTexto() ?? null,
           porcentajePromocion: l.porcentajePromocion,
+          promocionPorPares: l.promocionPorPares === true,
         })),
       );
     }
