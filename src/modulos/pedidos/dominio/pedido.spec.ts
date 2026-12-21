@@ -60,9 +60,9 @@ function recibido(lineas: LineaPedido[] = [linea()]): Pedido {
 }
 
 /** D-137: una línea de stock a 12.50 y una de revista a 19.50 con su promoción. */
-const stock = (cantidad: number) => linea({ cantidad, precioUnitario: precio('12.50'), porcentajePromocion: 20 });
+const stock = (cantidad: number) => linea({ cantidad, precioUnitario: precio('12.50'), porcentajePromocion: 10 });
 const revista = (cantidad: number) =>
-  linea({ tipo: 'ENCARGO', productoId: null, cantidad, precioUnitario: precio('19.50'), porcentajePromocion: 10 });
+  linea({ tipo: 'ENCARGO', productoId: null, cantidad, precioUnitario: precio('19.50'), porcentajePromocion: 5 });
 
 describe('Pedido (F6, contrato pedidos.md)', () => {
   describe('validación de lo que envía el celular', () => {
@@ -236,25 +236,31 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
     });
   });
 
-  describe('promoción por productos iguales (D-137)', () => {
-    it('stock 20 %, revista 10 %, revista 2x1 o SET 5 %; sin precio, nada', () => {
-      expect(porcentajePromocionDe('INMEDIATA', true, false)).toBe(20);
-      expect(porcentajePromocionDe('ENCARGO', true, false)).toBe(10);
-      expect(porcentajePromocionDe('ENCARGO', true, true)).toBe(5);
+  describe('promoción por productos iguales (D-137, D-173)', () => {
+    it('stock 10 %, revista 5 %, revista 2x1 o SET 2 %; sin precio, nada', () => {
+      expect(porcentajePromocionDe('INMEDIATA', true, false)).toBe(10);
+      expect(porcentajePromocionDe('ENCARGO', true, false)).toBe(5);
+      expect(porcentajePromocionDe('ENCARGO', true, true)).toBe(2);
       expect(porcentajePromocionDe('ENCARGO', false, false)).toBe(0);
     });
 
     it('con 1 unidad no hay descuento; con 2, la segunda lleva el porcentaje', () => {
       expect(descuentoPromocionDe(stock(1)).aTexto()).toBe('0.00');
-      expect(descuentoPromocionDe(stock(2)).aTexto()).toBe('2.50');
+      expect(descuentoPromocionDe(stock(2)).aTexto()).toBe('1.25');
     });
 
-    it('una de cada par: con 3 unidades se descuenta 1; con 4, se descuentan 2', () => {
-      expect(descuentoPromocionDe(revista(3)).aTexto()).toBe('1.95');
-      expect(descuentoPromocionDe(revista(4)).aTexto()).toBe('3.90');
-      // SET o 2x1 al 5 %: un SET de 44.50 × 2 → 2.23 (redondeo al centavo).
-      const set = linea({ tipo: 'ENCARGO', productoId: null, cantidad: 2, precioUnitario: precio('44.50'), porcentajePromocion: 5 });
-      expect(descuentoPromocionDe(set).aTexto()).toBe('2.23');
+    it('solo la 2.ª unidad lleva descuento, aunque lleve 6 iguales', () => {
+      expect(descuentoPromocionDe(revista(3)).aTexto()).toBe('0.98');
+      expect(descuentoPromocionDe(revista(4)).aTexto()).toBe('0.98');
+      expect(descuentoPromocionDe(stock(6)).aTexto()).toBe('1.25');
+      // SET o 2x1 al 2 %: un SET de 44.50 × 2 → 0.89.
+      const set = linea({ tipo: 'ENCARGO', productoId: null, cantidad: 2, precioUnitario: precio('44.50'), porcentajePromocion: 2 });
+      expect(descuentoPromocionDe(set).aTexto()).toBe('0.89');
+    });
+
+    it('un pedido anterior conserva su descuento: una de cada par, con su porcentaje de entonces', () => {
+      const antes = linea({ cantidad: 4, precioUnitario: precio('12.50'), porcentajePromocion: 20, promocionPorPares: true });
+      expect(descuentoPromocionDe(antes).aTexto()).toBe('5.00');
     });
 
     it('pedidos anteriores a la promoción (porcentaje 0) o líneas sin precio no descuentan', () => {
@@ -264,8 +270,8 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
 
     it('el total resta la promoción y luego el premio de fidelidad; se recalcula al cambiar la cantidad', () => {
       const lineas = [
-        linea({ cantidad: 2, precioUnitario: precio('12.50'), porcentajePromocion: 20 }),
-        linea({ tipo: 'ENCARGO', productoId: null, cantidad: 1, precioUnitario: precio('10.00'), porcentajePromocion: 10 }),
+        linea({ cantidad: 2, precioUnitario: precio('12.50'), porcentajePromocion: 10 }),
+        linea({ tipo: 'ENCARGO', productoId: null, cantidad: 1, precioUnitario: precio('10.00'), porcentajePromocion: 5 }),
       ];
       const pedido = Pedido.recibir({
         id: UUID,
@@ -279,10 +285,10 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
         idPremioFidelidad: OTRO,
       });
       expect(pedido.subtotal.aTexto()).toBe('35.00');
-      expect(pedido.descuentoPromociones.aTexto()).toBe('2.50');
+      expect(pedido.descuentoPromociones.aTexto()).toBe('1.25');
       // Fidelidad con 3 unidades: 50 % de la unidad más barata (10.00) = 5.00.
       expect(pedido.descuentoFidelidad.aTexto()).toBe('5.00');
-      expect(pedido.total.aTexto()).toBe('27.50');
+      expect(pedido.total.aTexto()).toBe('28.75');
       const una = pedido.conLineas([{ ...lineas[0], cantidad: 1 } as LineaPedido, lineas[1] as LineaPedido], AHORA);
       expect(una.descuentoPromociones.aTexto()).toBe('0.00');
     });

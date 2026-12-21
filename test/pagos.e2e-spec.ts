@@ -71,7 +71,7 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
   const con = <T extends { set(c: string, v: string): T }>(s: T, sesion: Sesion) =>
     s.set('Authorization', `Bearer ${sesion.tokenAcceso}`);
 
-  // D-137: 2 unidades de 10.00 en stock pagan 18.00 (20 % en la segunda).
+  // D-173: 2 unidades de 10.00 en stock pagan 19.00 (10 % en la segunda).
   const pedir = async (sesion: Sesion, productoId: string, cantidad = 2): Promise<CuerpoPedido> =>
     (
       await con(http().post('/api/v1/pedidos'), sesion)
@@ -93,7 +93,7 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
   ) =>
     con(http().post(`/api/v1/pedidos/${idPedido}/pagos`), sesion)
       .field('idCambio', datos.idCambio ?? randomUUID())
-      .field('monto', datos.monto ?? '18.00')
+      .field('monto', datos.monto ?? '19.00')
       .field('fecha', datos.fecha ?? hoyEnEcuador())
       .field('referencia', datos.referencia ?? 'REF-0012345')
       .attach('comprobante', datos.archivo ?? JPG, { filename: 'comprobante.jpg', contentType: 'image/jpeg' });
@@ -220,7 +220,7 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     // RF-PAG-02: datos para transferir.
     await con(http().get(`/api/v1/pedidos/${pedido.id}/transferencia`), ana)
       .expect(200)
-      .expect((r) => expect(r.body).toMatchObject({ total: '18.00', cuentas: [{ titular: 'Vendedora de Prueba' }] }));
+      .expect((r) => expect(r.body).toMatchObject({ total: '19.00', cuentas: [{ titular: 'Vendedora de Prueba' }] }));
     // Un pedido ajeno no existe para Luis.
     await elegir(luis, pedido.id).expect(404);
     await con(http().get(`/api/v1/pedidos/${pedido.id}/transferencia`), luis).expect(404);
@@ -248,7 +248,7 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     expect(creado.pago).toMatchObject({
       estado: 'EN_REVISION',
       monto: '19.50',
-      totalPedido: '18.00',
+      totalPedido: '19.00',
       // D-123: monto distinto, aceptado con aviso.
       montoCoincide: false,
       referencia: 'REF-0012345',

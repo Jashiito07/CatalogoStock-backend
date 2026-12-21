@@ -209,10 +209,12 @@ export interface LineaPedido {
   /** PA-08: el precio que vio el Cliente si el del servidor es otro. */
   readonly precioAnterior: Dinero | null;
   /**
-   * D-137: porcentaje de la promoción por productos iguales, fijado al recibir el pedido (20 stock,
-   * 10 revista, 5 revista 2x1 o SET; 0 sin precio o en pedidos anteriores a la promoción).
+   * D-137: porcentaje de la promoción por productos iguales, fijado al recibir el pedido (D-173: 10 stock,
+   * 5 revista, 2 revista 2x1 o SET; 0 sin precio o en pedidos anteriores a la promoción).
    */
   readonly porcentajePromocion: number;
+  /** D-173: `true` en pedidos anteriores al 21-12-2026: descuentan una de cada par y no solo la 2.ª unidad. */
+  readonly promocionPorPares?: boolean;
 }
 
 function totalDe(montos: readonly Dinero[]): Dinero {
@@ -223,14 +225,14 @@ export function totalDeLinea(linea: LineaPedido): Dinero {
   return linea.precioUnitario === null ? Dinero.CERO : linea.precioUnitario.multiplicar(linea.cantidad);
 }
 
-/** D-137: porcentajes de la promoción por productos iguales (una de cada par de unidades). */
-export const PROMOCION_STOCK = 20;
-export const PROMOCION_REVISTA = 10;
-export const PROMOCION_REVISTA_OFERTA = 5;
+/** D-173: porcentajes de la promoción por productos iguales (solo en la 2.ª unidad). */
+export const PROMOCION_STOCK = 10;
+export const PROMOCION_REVISTA = 5;
+export const PROMOCION_REVISTA_OFERTA = 2;
 
 /**
- * D-137: el porcentaje de una línea al recibirla. Stock (entrega inmediata) 20 %; revista 10 %;
- * revista que ya es oferta 2x1 o SET de combinación 5 %; una línea sin precio no tiene promoción.
+ * D-173: el porcentaje de una línea al recibirla. Stock (entrega inmediata) 10 %; revista 5 %;
+ * revista que ya es oferta 2x1 o SET de combinación 2 %; una línea sin precio no tiene promoción.
  */
 export function porcentajePromocionDe(tipo: TipoLinea, conPrecio: boolean, esOfertaRevista: boolean): number {
   if (!conPrecio) {
@@ -243,15 +245,17 @@ export function porcentajePromocionDe(tipo: TipoLinea, conPrecio: boolean, esOfe
 }
 
 /**
- * D-137: descuento por promoción de una línea. Solo entre unidades del mismo producto (la misma
- * línea): de cada par, la segunda unidad lleva el porcentaje (2.ª, 4.ª, 6.ª…). Redondeo al centavo.
+ * D-173: descuento por promoción de una línea. Solo entre unidades del mismo producto (la misma
+ * línea) y solo en la 2.ª unidad, aunque lleve más. Los pedidos anteriores conservan la regla de D-137
+ * (una de cada par: 2.ª, 4.ª, 6.ª…) para que su total no cambie. Redondeo al centavo.
  */
 export function descuentoPromocionDe(linea: LineaPedido): Dinero {
   const pares = Math.floor(linea.cantidad / 2);
-  if (linea.precioUnitario === null || pares === 0 || linea.porcentajePromocion <= 0) {
+  const conDescuento = linea.promocionPorPares === true ? pares : Math.min(pares, 1);
+  if (linea.precioUnitario === null || conDescuento === 0 || linea.porcentajePromocion <= 0) {
     return Dinero.CERO;
   }
-  return linea.precioUnitario.multiplicar(pares).porcentaje(linea.porcentajePromocion);
+  return linea.precioUnitario.multiplicar(conDescuento).porcentaje(linea.porcentajePromocion);
 }
 
 /** D-100: porcentajes fijos del premio de fidelidad (D-102). */

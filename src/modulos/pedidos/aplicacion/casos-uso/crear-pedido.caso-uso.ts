@@ -72,7 +72,7 @@ interface LineaResuelta {
   /** Para reservar (solo inmediata con producto válido). */
   producto: ProductoParaPedido | null;
   codigoNoVigente: boolean;
-  /** D-137: revista en oferta 2x1 o SET de combinación (promoción del 5 %). */
+  /** D-137: revista en oferta 2x1 o SET de combinación (promoción del 2 %, D-173). */
   esOfertaRevista: boolean;
 }
 
