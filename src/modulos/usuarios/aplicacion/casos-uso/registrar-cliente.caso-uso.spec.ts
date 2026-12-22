@@ -120,6 +120,7 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
       ),
       // D-85: la declaración de mayoría de edad queda con su fecha.
       mayoriaEdadDeclaradaEn: INICIO,
+      registradoConGoogle: false,
       creadoEn: INICIO,
     });
     expect(usuarios.usuarios).toHaveLength(1);

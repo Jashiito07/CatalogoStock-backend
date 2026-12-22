@@ -49,6 +49,7 @@ const CAMPOS_USUARIO_PUBLICO = [
   'mayoriaEdadDeclaradaEn',
   'nombre',
   'privacidadAceptadaEn',
+  'registradoConGoogle',
   'rol',
   'telefono',
   'verificarCorreoAntesDe',

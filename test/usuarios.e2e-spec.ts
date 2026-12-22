@@ -148,6 +148,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         'mayoriaEdadDeclaradaEn',
         'nombre',
         'privacidadAceptadaEn',
+        'registradoConGoogle',
         'rol',
         'telefono',
         'verificarCorreoAntesDe',
