@@ -19,6 +19,8 @@ import {
   type AlmacenComprobantes,
   CUENTAS_BANCARIAS_REPOSITORIO,
   type CuentasBancariasRepositorio,
+  LECTOR_COMPROBANTES,
+  type LectorComprobantes,
   PAGO_REPOSITORIO,
   type PagoRepositorio,
   PEDIDOS_PARA_PAGOS,
@@ -26,6 +28,7 @@ import {
 } from './aplicacion/puertos/pagos.puertos.js';
 import { AlmacenComprobantesDisco } from './infraestructura/almacenamiento/almacen-comprobantes.disco.js';
 import { AlmacenComprobantesR2 } from './infraestructura/almacenamiento/almacen-comprobantes.r2.js';
+import { LectorComprobantesTesseract } from './infraestructura/lectura/lector-comprobantes.tesseract.js';
 import { CuentaBancariaOrmEntity, PagoOrmEntity } from './infraestructura/persistencia/pagos.orm-entity.js';
 import {
   CuentasBancariasRepositorioTypeorm,
@@ -33,7 +36,7 @@ import {
 } from './infraestructura/persistencia/pagos.repositorios.typeorm.js';
 import { PagosController } from './presentacion/http/pagos.controller.js';
 
-/** Pagos por transferencia (F7; contrato pagos.md; D-120 a D-124). */
+/** Pagos por transferencia y en efectivo (F7, D-191; contrato pagos.md; D-120 a D-124). */
 @Module({
   imports: [
     TypeOrmModule.forFeature([CuentaBancariaOrmEntity, PagoOrmEntity]),
@@ -58,6 +61,7 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
           : new AlmacenComprobantesR2(r2);
       },
     },
+    { provide: LECTOR_COMPROBANTES, useFactory: () => new LectorComprobantesTesseract() },
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },
     { provide: UNIDAD_DE_TRABAJO, useClass: UnidadDeTrabajoTypeorm },
@@ -82,6 +86,7 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        LECTOR_COMPROBANTES,
       ],
       useFactory: (
         pedidos: PedidosParaPagos,
@@ -92,7 +97,8 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
-      ) => new PagosCasoUso(pedidos, pagos, cuentas, almacen, generadorId, reloj, unidadTrabajo, auditoria),
+        lector: LectorComprobantes,
+      ) => new PagosCasoUso(pedidos, pagos, cuentas, almacen, generadorId, reloj, unidadTrabajo, auditoria, lector),
     },
   ],
 })
@@ -102,7 +108,7 @@ export class PagosModule implements OnModuleInit {
     @Inject(PagosCasoUso) private readonly pagos: PagosCasoUso,
   ) {}
 
-  /** D-189: al cancelar un pedido, su pago queda con la devolución por resolver. */
+  /** D-189: al cancelar, su pago queda con la devolución por resolver. D-191: sin cobrar no se entrega. */
   onModuleInit(): void {
     this.oyentes.registrar(this.pagos);
   }

@@ -77,6 +77,17 @@ describe('Máquina de estados del pedido (DERCA §6, RNF-15)', () => {
     expect(puedeTransicionar('RECIBIDO', 'CONFIRMADO', 'VENDEDOR')).toBe(false);
   });
 
+  it('D-191: aceptar el efectivo es la única transición que lo exige, y solo la hace el Vendedor', () => {
+    const conEfectivo = [null, ...ESTADOS_PEDIDO].flatMap((desde) =>
+      ESTADOS_PEDIDO.flatMap((hacia) =>
+        RESPONSABLES.filter(
+          (r) => puedeTransicionar(desde, hacia, r, true) && !puedeTransicionar(desde, hacia, r),
+        ).map((r) => [desde, hacia, r]),
+      ),
+    );
+    expect(conEfectivo).toEqual([['PAGO_EN_REVISION', 'CONFIRMADO', 'VENDEDOR']]);
+  });
+
   it('una transición prohibida falla con 409 TRANSICION_NO_PERMITIDA', () => {
     expect(() => exigirTransicion('ENTREGADO', 'CANCELADO', 'VENDEDOR')).toThrow(TransicionNoPermitidaError);
     expect(() => exigirTransicion('RECIBIDO', 'ENTREGADO', 'VENDEDOR')).toThrow(

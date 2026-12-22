@@ -26,6 +26,8 @@ interface Transicion {
   readonly desde: EstadoPedido | null;
   readonly hacia: EstadoPedido;
   readonly responsables: readonly ResponsableTransicion[];
+  /** D-191: solo si el pedido se paga en efectivo al recibirlo. */
+  readonly soloEfectivo?: true;
 }
 
 /**
@@ -45,6 +47,8 @@ const TRANSICIONES_BASE: readonly Transicion[] = [
   { desde: 'PENDIENTE_PAGO', hacia: 'PAGO_RECHAZADO', responsables: ['SISTEMA'] },
   { desde: 'PAGO_RECHAZADO', hacia: 'PENDIENTE_PAGO', responsables: ['CLIENTE'] },
   { desde: 'PAGO_CONFIRMADO', hacia: 'CONFIRMADO', responsables: ['VENDEDOR'] },
+  // D-191 (cambia RN-17): el Vendedor acepta cobrar en efectivo al entregar; no hay pago previo que confirmar.
+  { desde: 'PAGO_EN_REVISION', hacia: 'CONFIRMADO', responsables: ['VENDEDOR'], soloEfectivo: true },
   { desde: 'CONFIRMADO', hacia: 'PREPARADO', responsables: ['VENDEDOR'] },
   { desde: 'PREPARADO', hacia: 'ENTREGADO', responsables: ['VENDEDOR'] },
 ];
@@ -72,14 +76,19 @@ export function esEstadoPedido(valor: unknown): valor is EstadoPedido {
   return typeof valor === 'string' && (ESTADOS_PEDIDO as readonly string[]).includes(valor);
 }
 
-/** `true` si la transición está en la tabla para ese responsable. */
+/** `true` si la transición está en la tabla para ese responsable; las de efectivo (D-191), solo con `efectivo`. */
 export function puedeTransicionar(
   desde: EstadoPedido | null,
   hacia: EstadoPedido,
   responsable: ResponsableTransicion,
+  efectivo = false,
 ): boolean {
   return TRANSICIONES.some(
-    (t) => t.desde === desde && t.hacia === hacia && t.responsables.includes(responsable),
+    (t) =>
+      t.desde === desde &&
+      t.hacia === hacia &&
+      t.responsables.includes(responsable) &&
+      (t.soloEfectivo !== true || efectivo),
   );
 }
 
@@ -88,8 +97,9 @@ export function exigirTransicion(
   desde: EstadoPedido | null,
   hacia: EstadoPedido,
   responsable: ResponsableTransicion,
+  efectivo = false,
 ): void {
-  if (!puedeTransicionar(desde, hacia, responsable)) {
+  if (!puedeTransicionar(desde, hacia, responsable, efectivo)) {
     throw new TransicionNoPermitidaError(desde, hacia);
   }
 }

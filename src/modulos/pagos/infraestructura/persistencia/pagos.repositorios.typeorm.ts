@@ -1,13 +1,15 @@
 import { Inject } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import type { Repository } from 'typeorm';
+import { Not, type Repository } from 'typeorm';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import type {
+  BusquedaRepetido,
   CuentasBancariasRepositorio,
   PagoRepositorio,
 } from '../../aplicacion/puertos/pagos.puertos.js';
 import type { CuentaBancaria, TipoCuenta } from '../../dominio/cuenta-bancaria.js';
+import type { LecturaComprobante } from '../../dominio/lectura-comprobante.js';
 import { type Devolucion, type EstadoPago, type MetodoPago, Pago, type TipoComprobante } from '../../dominio/pago.js';
 import { CuentaBancariaOrmEntity, PagoOrmEntity } from './pagos.orm-entity.js';
 
@@ -56,11 +58,17 @@ function aDominio(fila: PagoOrmEntity): Pago {
     totalPedido: Dinero.desdeTexto(fila.totalPedido),
     fecha: fila.fecha,
     referencia: fila.referencia,
-    comprobante: {
-      nombreArchivo: fila.archivoComprobante,
-      tipo: fila.tipoComprobante as TipoComprobante,
-      tamanioBytes: fila.tamanioComprobante,
-    },
+    comprobante:
+      fila.archivoComprobante === null
+        ? null
+        : {
+            nombreArchivo: fila.archivoComprobante,
+            tipo: fila.tipoComprobante as TipoComprobante,
+            tamanioBytes: fila.tamanioComprobante ?? 0,
+            huella: fila.huellaComprobante,
+            lectura: fila.lectura as LecturaComprobante | null,
+            repetidoEn: fila.repetidoEn,
+          },
     motivoRechazo: fila.motivoRechazo,
     creadoEn: fila.creadoEn,
     revisadoPor: fila.revisadoPor,
@@ -68,6 +76,8 @@ function aDominio(fila: PagoOrmEntity): Pago {
     devolucion: fila.devolucion as Devolucion | null,
     devolucionPor: fila.devolucionPor,
     devolucionEn: fila.devolucionEn,
+    cobradoPor: fila.cobradoPor,
+    cobradoEn: fila.cobradoEn,
   });
 }
 
@@ -95,9 +105,12 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
         totalPedido: pago.totalPedido.aTexto(),
         fecha: pago.fecha,
         referencia: pago.referencia,
-        archivoComprobante: pago.comprobante.nombreArchivo,
-        tipoComprobante: pago.comprobante.tipo,
-        tamanioComprobante: pago.comprobante.tamanioBytes,
+        archivoComprobante: pago.comprobante?.nombreArchivo ?? null,
+        tipoComprobante: pago.comprobante?.tipo ?? null,
+        tamanioComprobante: pago.comprobante?.tamanioBytes ?? null,
+        huellaComprobante: pago.comprobante?.huella ?? null,
+        lectura: pago.comprobante?.lectura ?? null,
+        repetidoEn: pago.comprobante?.repetidoEn ?? null,
         motivoRechazo: pago.motivoRechazo,
         creadoEn: pago.creadoEn,
         revisadoPor: pago.revisadoPor,
@@ -105,6 +118,8 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
         devolucion: pago.devolucion,
         devolucionPor: pago.devolucionPor,
         devolucionEn: pago.devolucionEn,
+        cobradoPor: pago.cobradoPor,
+        cobradoEn: pago.cobradoEn,
       }),
     );
   }
@@ -136,5 +151,22 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
       take: maximo,
     });
     return filas.map(aDominio);
+  }
+
+  async buscarRepetido({ idVendedor, huella, idPedido, idCliente }: BusquedaRepetido): Promise<Pago | null> {
+    const fila = await this.pagos.findOne({
+      where: {
+        idVendedor,
+        huellaComprobante: huella,
+        idPedido: Not(idPedido),
+        ...(idCliente === undefined ? {} : { idCliente }),
+      },
+      order: { creadoEn: 'ASC', id: 'ASC' },
+    });
+    return fila === null ? null : aDominio(fila);
+  }
+
+  async guardarLectura(id: string, lectura: LecturaComprobante): Promise<void> {
+    await this.pagos.update({ id }, { lectura });
   }
 }

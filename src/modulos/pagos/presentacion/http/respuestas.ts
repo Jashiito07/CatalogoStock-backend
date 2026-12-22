@@ -1,6 +1,7 @@
 import type { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { aRespuestaPedido, numeroLegible, type Pedido, type RespuestaPedido } from '../../../pedidos/index.js';
 import type { CuentaBancaria, TipoCuenta } from '../../dominio/cuenta-bancaria.js';
+import type { LecturaComprobante } from '../../dominio/lectura-comprobante.js';
 import type { Devolucion, EstadoPago, MetodoPago, Pago, TipoComprobante } from '../../dominio/pago.js';
 
 export interface RespuestaCuenta {
@@ -21,8 +22,17 @@ export interface RespuestaPago {
   totalPedido: string;
   montoCoincide: boolean;
   fecha: string;
-  referencia: string;
-  comprobante: { tipo: TipoComprobante; tamanioBytes: number };
+  /** D-193: `null` si el Cliente no la escribió, o en efectivo. */
+  referencia: string | null;
+  /** `null` en efectivo (D-191). */
+  comprobante: { tipo: TipoComprobante; tamanioBytes: number } | null;
+  /** D-194: solo un aviso; `null` si aún no se lee, en efectivo o en pagos anteriores. */
+  lectura: LecturaComprobante | null;
+  /** D-194: «P-000012» si la misma imagen ya se usó en otro pedido. Solo lo ve el Vendedor. */
+  repetidoEn: string | null;
+  /** D-191: el Vendedor aceptó el efectivo y aún no lo recibe. */
+  porCobrar: boolean;
+  cobradoEn: string | null;
   motivoRechazo: string | null;
   creadoEn: string;
   revisadoEn: string | null;
@@ -54,7 +64,8 @@ export function aRespuestaCuentas(cuentas: readonly CuentaBancaria[]): { element
   return { elementos: cuentas.map(aRespuestaCuenta) };
 }
 
-export function aRespuestaPago(pago: Pago): RespuestaPago {
+export function aRespuestaPago(pago: Pago, paraVendedor: boolean): RespuestaPago {
+  const repetidoEn = pago.comprobante?.repetidoEn ?? null;
   return {
     id: pago.id,
     pedidoId: pago.idPedido,
@@ -65,7 +76,14 @@ export function aRespuestaPago(pago: Pago): RespuestaPago {
     montoCoincide: pago.montoCoincide,
     fecha: pago.fecha,
     referencia: pago.referencia,
-    comprobante: { tipo: pago.comprobante.tipo, tamanioBytes: pago.comprobante.tamanioBytes },
+    comprobante:
+      pago.comprobante === null
+        ? null
+        : { tipo: pago.comprobante.tipo, tamanioBytes: pago.comprobante.tamanioBytes },
+    lectura: pago.comprobante?.lectura ?? null,
+    repetidoEn: paraVendedor && repetidoEn !== null ? numeroLegible(repetidoEn) : null,
+    porCobrar: pago.porCobrar,
+    cobradoEn: pago.cobradoEn?.toISOString() ?? null,
     motivoRechazo: pago.motivoRechazo,
     creadoEn: pago.creadoEn.toISOString(),
     revisadoEn: pago.revisadoEn?.toISOString() ?? null,
@@ -85,8 +103,12 @@ export function aRespuestaPedidoConCuentas(
   return { pedido: aRespuestaPedido(pedido), cuentas: cuentas.map(aRespuestaCuenta) };
 }
 
-export function aRespuestaPedidoConPago(pedido: Pedido, pago: Pago): { pedido: RespuestaPedido; pago: RespuestaPago } {
-  return { pedido: aRespuestaPedido(pedido), pago: aRespuestaPago(pago) };
+export function aRespuestaPedidoConPago(
+  pedido: Pedido,
+  pago: Pago,
+  paraVendedor: boolean,
+): { pedido: RespuestaPedido; pago: RespuestaPago } {
+  return { pedido: aRespuestaPedido(pedido), pago: aRespuestaPago(pago, paraVendedor) };
 }
 
 export function aRespuestaTransferencia(

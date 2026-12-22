@@ -536,8 +536,8 @@ export class Pedido {
    * D-185: con un producto sin precio no se paga ni se avanza. El Vendedor sí puede confirmar o rechazar
    * un pago ya enviado, para no dejar ese dinero sin respuesta.
    */
-  transicionar(hacia: EstadoPedido, responsable: ResponsableTransicion, ahora: Date): Pedido {
-    exigirTransicion(this.datos.estado, hacia, responsable);
+  transicionar(hacia: EstadoPedido, responsable: ResponsableTransicion, ahora: Date, efectivo = false): Pedido {
+    exigirTransicion(this.datos.estado, hacia, responsable, efectivo);
     if (hacia !== 'PAGO_CONFIRMADO' && hacia !== 'PAGO_RECHAZADO') {
       this.exigirConPrecio(responsable === 'CLIENTE');
     }

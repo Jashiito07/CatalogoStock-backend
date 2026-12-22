@@ -49,6 +49,8 @@ export const GRUPOS_LIMITE_INTENTOS = {
   REPLICA_REVISTA: { limite: 120, ventanaMs: 60_000 },
   // F7 (contrato pagos.md, PA-13): 10 comprobantes de hasta 5 MB por hora.
   SUBIDA_COMPROBANTES: { limite: 10, ventanaMs: 3_600_000 },
+  // D-194: revisar la imagen antes de enviarla; el Cliente puede cambiarla varias veces.
+  REVISION_COMPROBANTES: { limite: 30, ventanaMs: 3_600_000 },
 } as const;
 
 export type GrupoLimiteIntentos = keyof typeof GRUPOS_LIMITE_INTENTOS;

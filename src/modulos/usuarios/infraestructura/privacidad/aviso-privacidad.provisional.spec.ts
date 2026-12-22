@@ -6,7 +6,7 @@ describe('RNF-16 / D-15: aviso de privacidad provisional', () => {
 
   it('es el aviso vigente con versión 2026-12-3 (DOC-01, DOC-02)', () => {
     expect(aviso).toBe(AVISO_PRIVACIDAD_VIGENTE);
-    expect(aviso.version).toBe('2026-12-3');
+    expect(aviso.version).toBe('2026-12-4');
     expect(aviso.vigenteDesde.toISOString()).toBe('2026-12-22T05:00:00.000Z');
   });
 
