@@ -22,6 +22,9 @@ import {
   type ServicioAuditoria,
 } from '../auditoria/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
+import { FotosServicio, ProductosModule } from '../productos/index.js';
+import { FotosCodigosCasoUso } from './aplicacion/casos-uso/fotos-codigos.caso-uso.js';
+import { FOTOS_CODIGOS, type FotosCodigos } from './aplicacion/puertos/fotos-codigos.puerto.js';
 import { BuscarCodigoCatalogoCasoUso } from './aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
 import { AjustarZonasCatalogoCasoUso } from './aplicacion/casos-uso/ajustar-zonas-catalogo.caso-uso.js';
 import { CorregirCodigoCatalogoCasoUso } from './aplicacion/casos-uso/corregir-codigo-catalogo.caso-uso.js';
@@ -91,6 +94,7 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     TypeOrmModule.forFeature([CatalogoOrmEntity, CodigoCatalogoOrmEntity]),
     AuditoriaModule,
     MarcasModule,
+    ProductosModule,
   ],
   controllers: [ReplicaController, CatalogosController],
   // F6: los pedidos verifican los códigos por encargo con este servicio (D-114).
@@ -188,18 +192,40 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
     {
       // D-174: solo en Pruebas (REPLICA_DESTINO) se envían los ajustes a producción.
       provide: REPLICA_CATALOGOS,
-      inject: [ConfigService, CATALOGO_REPOSITORIO, CODIGO_CATALOGO_REPOSITORIO],
+      inject: [ConfigService, CATALOGO_REPOSITORIO, CODIGO_CATALOGO_REPOSITORIO, FOTOS_CODIGOS],
       useFactory: (
         configuracion: ConfigService<VariablesEntorno, true>,
         catalogos: CatalogoRepositorio,
         codigos: CodigoCatalogoRepositorio,
+        fotos: FotosCodigos,
       ): ReplicaCatalogos => {
         const destino = configuracion.get('REPLICA_DESTINO', { infer: true });
         const clave = configuracion.get('REPLICA_CLAVE', { infer: true });
         return destino === undefined || clave === undefined
           ? SIN_REPLICA
-          : new ReplicaCatalogosHttp(destino, clave, catalogos, codigos);
+          : new ReplicaCatalogosHttp(destino, clave, catalogos, codigos, fetch, fotos);
       },
+    },
+    // D-187: las fotos de los códigos usan el almacén y las reglas del módulo de productos.
+    { provide: FOTOS_CODIGOS, useExisting: FotosServicio },
+    {
+      provide: FotosCodigosCasoUso,
+      inject: [
+        CATALOGO_REPOSITORIO,
+        CODIGO_CATALOGO_REPOSITORIO,
+        FOTOS_CODIGOS,
+        UNIDAD_DE_TRABAJO,
+        SERVICIO_AUDITORIA,
+        REPLICA_CATALOGOS,
+      ],
+      useFactory: (
+        catalogos: CatalogoRepositorio,
+        codigos: CodigoCatalogoRepositorio,
+        fotos: FotosCodigos,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+        replica: ReplicaCatalogos,
+      ) => new FotosCodigosCasoUso(catalogos, codigos, fotos, unidadTrabajo, auditoria, replica),
     },
     {
       provide: RecibirReplicaCasoUso,
@@ -334,14 +360,18 @@ import { CatalogosController } from './presentacion/http/catalogos.controller.js
         ALMACEN_CATALOGOS,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        CODIGO_CATALOGO_REPOSITORIO,
+        FOTOS_CODIGOS,
       ],
       useFactory: (
         catalogos: CatalogoRepositorio,
         almacen: AlmacenCatalogos,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        codigos: CodigoCatalogoRepositorio,
+        fotos: FotosCodigos,
       ) =>
-        new EliminarCatalogoCasoUso(catalogos, almacen, unidadTrabajo, auditoria),
+        new EliminarCatalogoCasoUso(catalogos, almacen, unidadTrabajo, auditoria, codigos, fotos),
     },
   ],
 })

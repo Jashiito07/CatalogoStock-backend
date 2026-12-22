@@ -29,6 +29,7 @@ import {
 import { BuscarCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
 import { AjustarZonasCatalogoCasoUso } from '../../aplicacion/casos-uso/ajustar-zonas-catalogo.caso-uso.js';
 import { CorregirCodigoCatalogoCasoUso } from '../../aplicacion/casos-uso/corregir-codigo-catalogo.caso-uso.js';
+import { FotosCodigosCasoUso } from '../../aplicacion/casos-uso/fotos-codigos.caso-uso.js';
 import { EliminarCatalogoCasoUso } from '../../aplicacion/casos-uso/eliminar-catalogo.caso-uso.js';
 import { ListarCodigosCatalogoCasoUso } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
 import { ListarCatalogosCasoUso } from '../../aplicacion/casos-uso/listar-catalogos.caso-uso.js';
@@ -36,6 +37,8 @@ import { ObtenerArchivoCatalogoCasoUso } from '../../aplicacion/casos-uso/obtene
 import { ObtenerPaginaCatalogoCasoUso } from '../../aplicacion/casos-uso/paginas-catalogo.caso-uso.js';
 import { PublicarCatalogoCasoUso } from '../../aplicacion/casos-uso/publicar-catalogo.caso-uso.js';
 import { esTamanioPagina, TAMANIO_MAXIMO_CATALOGO_BYTES } from '../../dominio/catalogo.js';
+import { TAMANIO_MAXIMO_IMAGEN_BYTES } from '../../../productos/index.js';
+import { FotoCodigosDto } from './dto/foto-codigo.dto.js';
 import { PublicarCatalogoDto } from './dto/catalogo.dto.js';
 import { AjustarZonasDto, BuscarCodigoDto, CorregirCodigoDto } from './dto/codigo-catalogo.dto.js';
 import {
@@ -87,6 +90,8 @@ export class CatalogosController {
     @Inject(CorregirCodigoCatalogoCasoUso)
     private readonly corregirCodigo: CorregirCodigoCatalogoCasoUso,
     private readonly ajustarZonas: AjustarZonasCatalogoCasoUso,
+    @Inject(FotosCodigosCasoUso)
+    private readonly fotosCodigos: FotosCodigosCasoUso,
   ) {}
 
   /**
@@ -150,6 +155,48 @@ export class CatalogosController {
       idCatalogo,
       cambios: cuerpo.cambios,
     });
+    return { elementos: codigos.map(aCodigoVendedor) };
+  }
+
+  /**
+   * POST /api/v1/catalogos/{id}/fotos — solo el Vendedor (D-187). `multipart/form-data` con
+   * `archivo` (JPG, PNG o WebP de hasta 2 MB) y `codigos` (ids separados por comas): la foto del
+   * producto que ve el Cliente al tocar «Pedir».
+   */
+  @Post(':id/fotos')
+  @Roles('VENDEDOR')
+  @LimiteIntentos('SUBIDA_IMAGENES')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: TAMANIO_MAXIMO_IMAGEN_BYTES, files: 1, fields: 1 } }),
+  )
+  async ponerFoto(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+    @Body() cuerpo: FotoCodigosDto,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+  ): Promise<{ elementos: RespuestaCodigoVendedor[] }> {
+    if (archivo?.buffer === undefined) {
+      throw errorDeCampo('archivo', 'Envíe la imagen en el campo archivo.');
+    }
+    const codigos = await this.fotosCodigos.poner({
+      idVendedor: actor.id,
+      idCatalogo,
+      codigos: cuerpo.codigos,
+      contenido: archivo.buffer,
+    });
+    return { elementos: codigos.map(aCodigoVendedor) };
+  }
+
+  /** DELETE /api/v1/catalogos/{id}/fotos?codigos= — solo el Vendedor (D-187): vuelve el recorte. */
+  @Delete(':id/fotos')
+  @Roles('VENDEDOR')
+  async quitarFoto(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) idCatalogo: string,
+    @Query() consulta: FotoCodigosDto,
+  ): Promise<{ elementos: RespuestaCodigoVendedor[] }> {
+    const codigos = await this.fotosCodigos.quitar({ idVendedor: actor.id, idCatalogo, codigos: consulta.codigos });
     return { elementos: codigos.map(aCodigoVendedor) };
   }
 
