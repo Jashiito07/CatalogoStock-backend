@@ -45,6 +45,8 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
   let buscar: BuscarCodigoCatalogoCasoUso;
   let corregir: CorregirCodigoCatalogoCasoUso;
 
+  const actual = () => codigos.codigos.find((c) => c.codigo === '2037')!;
+
   function catalogo(id: string, marcaId: string, idVendedor = ID_VENDEDOR): Catalogo {
     const c = Catalogo.crear({
       id,
@@ -413,6 +415,39 @@ describe('Índice de códigos del PDF: pedido por encargo (D-91, D-92)', () => {
           });
         }
         expect(auditoria.registradas).toEqual([]);
+      });
+    });
+
+    const deEnfrente = () => (perfume.pagina % 2 === 0 ? perfume.pagina + 1 : perfume.pagina - 1);
+
+    describe('D-181: botón en la página de enfrente, donde está la foto', () => {
+      const lugar = { x: 40, y: 50, ancho: 20, alto: 20 };
+
+      it('se agrega allí, fijo, y la página del código no cambia', async () => {
+        await intentar([{ idCodigo: perfume.id, pagina: deEnfrente(), zona: lugar, recorte: lugar }]);
+        expect(actual().ubicaciones).toEqual([{ pagina: deEnfrente(), zona: lugar, recorte: lugar, botonFijo: true }]);
+        expect(actual()).toMatchObject({ pagina: perfume.pagina, zona: perfume.zona, botonFijo: false });
+      });
+
+      it('al releer el PDF se conserva, aunque allí no esté impreso el código', async () => {
+        await intentar([{ idCodigo: perfume.id, pagina: deEnfrente(), zona: lugar, recorte: lugar }]);
+        await intentar([{ idCodigo: perfume.id, pagina: perfume.pagina, zona: null }]);
+        await leer.ejecutar(ID_CAT_YANBAL);
+        expect(actual().zona).toBeNull();
+        expect(actual().ubicaciones).toEqual([{ pagina: deEnfrente(), zona: lugar, recorte: lugar, botonFijo: true }]);
+      });
+
+      it('llega a producción con la réplica (D-174)', async () => {
+        await intentar([{ idCodigo: perfume.id, pagina: deEnfrente(), zona: lugar, recorte: lugar }]);
+        const enProduccion = perfume.conReplica(actual().aReplica());
+        expect(enProduccion.ubicaciones).toEqual(actual().ubicaciones);
+      });
+
+      it('no se acepta en otro pliego', async () => {
+        await expect(
+          intentar([{ idCodigo: perfume.id, pagina: Math.max(perfume.pagina, deEnfrente()) + 1, zona: lugar }]),
+        ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+        expect(actual().ubicaciones).toEqual([]);
       });
     });
 
