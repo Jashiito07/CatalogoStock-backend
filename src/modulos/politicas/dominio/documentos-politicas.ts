@@ -12,9 +12,9 @@
  */
 
 /** Versión vigente de la política de privacidad (la misma del aviso que se acepta al registrarse). */
-export const VERSION_PRIVACIDAD = '2026-12-3';
+export const VERSION_PRIVACIDAD = '2026-12-4';
 /** Versión vigente de los términos de uso. */
-export const VERSION_TERMINOS = '2026-12-1';
+export const VERSION_TERMINOS = '2026-12-2';
 /** Fecha de la última actualización de los textos. */
 export const FECHA_ACTUALIZACION = '22 de diciembre de 2026';
 
@@ -149,7 +149,7 @@ export function paginaPrivacidad(): string {
 <li><strong>Ingreso con Google (solo si lo eliges):</strong> tu nombre, tu correo y el identificador de tu cuenta de Google. No recibimos tu contraseña de Google.</li>
 <li><strong>Tus pedidos:</strong> productos, cantidades, precios, estado, fechas y la nota que escribas.</li>
 <li><strong>Datos de quien recibe:</strong> si tu pedido es para otra persona, su nombre, celular y ciudad. Pide su permiso antes de escribirlos.</li>
-<li><strong>Comprobantes de pago:</strong> las imágenes o PDF de transferencias que decides subir. Se guardan en un almacenamiento privado y solo las ven el vendedor y tú.</li>
+<li><strong>Comprobantes de pago:</strong> las imágenes o PDF de transferencias que decides subir. Se guardan en un almacenamiento privado y solo las ven el vendedor y tú. Nuestro servidor lee el texto de la imagen de forma automática para avisar si no parece un comprobante o si ya se usó; no guarda ese texto y la decisión siempre es del vendedor.</li>
 <li><strong>Registro de seguridad:</strong> cuando alguien intenta ingresar o pide un código con un correo, guardamos ese correo, la fecha y el resultado, para detectar abusos. Nunca guardamos claves.</li>
 </ul>
 <p>No guardamos números de tarjeta, códigos de seguridad ni credenciales bancarias.</p>
@@ -200,7 +200,7 @@ export function paginaTerminos(): string {
 <h2>Pedidos, reservas y abono</h2>
 <p>Un pedido no está confirmado hasta que el vendedor lo confirme: la disponibilidad la decide el servidor y el stock se reserva por orden de llegada. Si el pedido es por encargo, el vendedor puede pedir un abono antes de confirmarlo; las condiciones del abono y de las reservas las informa el vendedor en cada pedido.</p>
 <h2>Pagos</h2>
-<p>El pago es por transferencia: el vendedor revisa tu comprobante y confirma el pago. Subir un comprobante no confirma un pago por sí solo.</p>
+<p>Puedes pagar por transferencia: el vendedor revisa tu comprobante y confirma el pago. Subir un comprobante no confirma un pago por sí solo. También puedes pedir pagar en efectivo al recibir, si el vendedor lo acepta. Los pedidos para otra persona se pagan solo por transferencia.</p>
 <h2>Precios e inventario</h2>
 <p>Los precios y existencias son los oficiales del servidor. Los datos que ves sin conexión pueden estar desactualizados hasta que sincronices.</p>
 <h2>Responsabilidad</h2>

@@ -17,7 +17,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * - S-24: JSON demasiado grande → 413 `CUERPO_DEMASIADO_GRANDE`.
  */
 
-const VERSION_AVISO = '2026-12-3';
+const VERSION_AVISO = '2026-12-4';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.seguridad@ejemplo.test';

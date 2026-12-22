@@ -16,7 +16,7 @@ import { PNG_PRUEBA } from './preparacion/imagenes-prueba.js';
  * correo es un doble en memoria (ningún correo real). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-3';
+const VERSION_AVISO = '2026-12-4';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.cuenta@ejemplo.test';
@@ -536,7 +536,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
           version: (aviso.body as { version: string }).version,
           url: `${URL_PUBLICA}/politicas/privacidad`,
         },
-        terminos: { version: '2026-12-1', url: `${URL_PUBLICA}/politicas/terminos` },
+        terminos: { version: '2026-12-2', url: `${URL_PUBLICA}/politicas/terminos` },
         eliminarCuenta: { url: `${URL_PUBLICA}/politicas/eliminar-cuenta` },
       });
     });

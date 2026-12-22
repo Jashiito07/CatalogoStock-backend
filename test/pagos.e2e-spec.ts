@@ -12,7 +12,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * Datos ficticios; los comprobantes son bytes sintéticos.
  */
 
-const VERSION_AVISO = '2026-12-3';
+const VERSION_AVISO = '2026-12-4';
 const CLAVE = 'Pagos2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
@@ -49,7 +49,9 @@ interface CuerpoPago {
   totalPedido: string;
   montoCoincide: boolean;
   fecha: string;
-  referencia: string;
+  referencia: string | null;
+  porCobrar: boolean;
+  repetidoEn: string | null;
   motivoRechazo: string | null;
   comprobante: { tipo: string; tamanioBytes: number };
 }
@@ -383,6 +385,50 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
       elementos: unknown[];
     };
     expect(historial.elementos).toEqual([expect.objectContaining({ devolucion: 'DEVUELTO' })]);
+  });
+
+  it('D-191 / D-193 / D-194: efectivo de punta a punta, referencia opcional e imagen repetida', async () => {
+    // Sin cuentas bancarias también se puede pagar en efectivo.
+    const pedido = await pedir(ana, crema);
+    const idCambio = randomUUID();
+    const efectivo = () =>
+      con(http().post(`/api/v1/pedidos/${pedido.id}/metodo-pago`), ana).send({ idCambio, metodo: 'EFECTIVO' }).expect(200);
+    await efectivo();
+    expect(((await efectivo()).body as { pedido: CuerpoPedido }).pedido.estado).toBe('PAGO_EN_REVISION');
+    const pagos = async (sesion: Sesion, id: string) =>
+      ((await con(http().get(`/api/v1/pedidos/${id}/pagos`), sesion).expect(200)).body as { elementos: CuerpoPago[] }).elementos;
+    const [pago] = await pagos(ana, pedido.id);
+    expect(await pagos(ana, pedido.id)).toHaveLength(1);
+    expect(pago).toMatchObject({ metodo: 'EFECTIVO', monto: '19.00', referencia: null, comprobante: null });
+
+    const accion = (nombre: string, sesion = vendedor) => con(http().post(`/api/v1/pagos/${pago?.id}/${nombre}`), sesion).send({});
+    const avanzar = (estado: string) =>
+      con(http().post(`/api/v1/pedidos/${pedido.id}/avanzar`), vendedor).send({ estado });
+    await accion('aceptar-efectivo', ana).expect(403);
+    await avanzar('CONFIRMADO').expect(409);
+    const aceptado = (await accion('aceptar-efectivo').expect(200)).body as { pedido: CuerpoPedido; pago: CuerpoPago };
+    expect(aceptado.pedido.estado).toBe('CONFIRMADO');
+    expect(aceptado.pago.porCobrar).toBe(true);
+    await avanzar('PREPARADO').expect(200);
+    expect(((await avanzar('ENTREGADO').expect(409)).body as { codigo: string }).codigo).toBe('EFECTIVO_POR_COBRAR');
+    await accion('cobrar-efectivo').expect(200);
+    expect(((await avanzar('ENTREGADO').expect(200)).body as CuerpoPedido).estado).toBe('ENTREGADO');
+
+    // La misma imagen en dos pedidos: el Vendedor ve en cuál se usó; al Cliente se le avisa antes de enviar.
+    await guardarCuentas([CUENTA]).expect(200);
+    const primero = await pedir(ana, crema, 1);
+    const segundo = await pedir(ana, crema, 1);
+    for (const p of [primero, segundo]) {
+      await elegir(ana, p.id).expect(200);
+      await registrar(ana, p.id, { referencia: '' }).expect(201);
+    }
+    const revision = await con(http().post(`/api/v1/pedidos/${segundo.id}/comprobante/revision`), ana)
+      .attach('comprobante', JPG, { filename: 'c.jpg', contentType: 'image/jpeg' })
+      .expect(200);
+    expect(revision.body).toEqual({ lectura: 'SIN_LEER', repetido: true });
+    expect((await pagos(vendedor, primero.id))[0]).toMatchObject({ referencia: null, repetidoEn: null });
+    expect((await pagos(vendedor, segundo.id))[0]?.repetidoEn).toMatch(/^P-\d{6}$/);
+    expect((await pagos(ana, segundo.id))[0]?.repetidoEn).toBeNull();
   });
 
   it('CA-21 / RN-17: el Vendedor avanza en orden hasta Entregado; sin pago no hay Confirmado', async () => {

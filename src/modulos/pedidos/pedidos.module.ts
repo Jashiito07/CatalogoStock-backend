@@ -213,9 +213,13 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
     },
     {
       provide: PedidosServicio,
-      inject: [PEDIDO_REPOSITORIO, RELOJ, SERVICIO_AUDITORIA],
-      useFactory: (pedidos: PedidoRepositorio, reloj: Reloj, auditoria: ServicioAuditoria) =>
-        new PedidosServicio(pedidos, reloj, auditoria),
+      inject: [PEDIDO_REPOSITORIO, RELOJ, SERVICIO_AUDITORIA, CambiarPedidoCasoUso],
+      useFactory: (
+        pedidos: PedidoRepositorio,
+        reloj: Reloj,
+        auditoria: ServicioAuditoria,
+        cambios: CambiarPedidoCasoUso,
+      ) => new PedidosServicio(pedidos, reloj, auditoria, cambios),
     },
     {
       provide: ConsultarPedidosCasoUso,

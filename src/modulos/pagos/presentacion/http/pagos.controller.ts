@@ -21,7 +21,7 @@ import { LimiteIntentos } from '../../../../compartido/presentacion/limite-inten
 import type { RespuestaPedido } from '../../../pedidos/index.js';
 import { type ActorAutenticado, Roles, UsuarioActual } from '../../../usuarios/index.js';
 import { CuentasBancariasCasoUso } from '../../aplicacion/casos-uso/cuentas-bancarias.caso-uso.js';
-import { PagosCasoUso } from '../../aplicacion/casos-uso/pagos.caso-uso.js';
+import { PagosCasoUso, type RevisionComprobante } from '../../aplicacion/casos-uso/pagos.caso-uso.js';
 import { EXTENSION_COMPROBANTE, TAMANIO_MAXIMO_COMPROBANTE_BYTES } from '../../dominio/pago.js';
 import {
   ConfirmarPagoDto,
@@ -47,8 +47,19 @@ interface ArchivoSubido {
   buffer?: Uint8Array;
 }
 
+const SUBIDA = { limits: { fileSize: TAMANIO_MAXIMO_COMPROBANTE_BYTES, files: 1, fields: 4 } };
+
+function contenidoDe(archivo: ArchivoSubido | undefined): Uint8Array {
+  if (archivo?.buffer === undefined) {
+    throw new DatosInvalidosError('Falta el comprobante.', {
+      errores: [{ campo: 'comprobante', errores: ['Adjunta la foto o el PDF del comprobante.'] }],
+    });
+  }
+  return archivo.buffer;
+}
+
 /**
- * Pagos por transferencia y cuentas del Vendedor (F7; contrato pagos.md). El Cliente elige
+ * Pagos por transferencia o en efectivo (D-191) y cuentas del Vendedor (F7; contrato pagos.md). El Cliente elige
  * transferencia y registra su pago con el comprobante; el Vendedor lo confirma o lo rechaza.
  */
 @Controller()
@@ -105,11 +116,7 @@ export class PagosController {
   @Post('pedidos/:id/pagos')
   @Roles('CLIENTE')
   @LimiteIntentos('SUBIDA_COMPROBANTES')
-  @UseInterceptors(
-    FileInterceptor('comprobante', {
-      limits: { fileSize: TAMANIO_MAXIMO_COMPROBANTE_BYTES, files: 1, fields: 4 },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('comprobante', SUBIDA))
   async registrar(
     @UsuarioActual() actor: ActorAutenticado,
     @Param('id', idUuid) id: string,
@@ -117,20 +124,30 @@ export class PagosController {
     @UploadedFile() archivo: ArchivoSubido | undefined,
     @Res({ passthrough: true }) respuesta: Response,
   ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
-    if (archivo === undefined || archivo.buffer === undefined) {
-      throw new DatosInvalidosError('Falta el comprobante.', {
-        errores: [{ campo: 'comprobante', errores: ['Adjunta la foto o el PDF del comprobante.'] }],
-      });
-    }
+    const contenido = contenidoDe(archivo);
     const resultado = await this.pagos.registrar(actor, id, {
       idCambio: cuerpo.idCambio,
       monto: cuerpo.monto,
       fecha: cuerpo.fecha,
       referencia: cuerpo.referencia,
-      contenido: archivo.buffer,
+      contenido,
     });
     respuesta.status(resultado.creado ? HttpStatus.CREATED : HttpStatus.OK);
-    return aRespuestaPedidoConPago(resultado.pedido, resultado.pago);
+    return aRespuestaPedidoConPago(resultado.pedido, resultado.pago, false);
+  }
+
+  /** D-194: la app pregunta si la imagen parece un comprobante antes de enviarla. Solo avisa; no guarda nada. */
+  @Post('pedidos/:id/comprobante/revision')
+  @Roles('CLIENTE')
+  @LimiteIntentos('REVISION_COMPROBANTES')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('comprobante', SUBIDA))
+  async revisarComprobante(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+  ): Promise<RevisionComprobante> {
+    return this.pagos.revisarComprobante(actor, id, contenidoDe(archivo));
   }
 
   /** RF-PAG-05: historial de pagos del pedido (PA-05). */
@@ -139,7 +156,7 @@ export class PagosController {
     @UsuarioActual() actor: ActorAutenticado,
     @Param('id', idUuid) id: string,
   ): Promise<{ elementos: RespuestaPago[] }> {
-    return { elementos: (await this.pagos.historial(actor, id)).map(aRespuestaPago) };
+    return { elementos: (await this.pagos.historial(actor, id)).map((p) => aRespuestaPago(p, actor.rol === 'VENDEDOR')) };
   }
 
   /** RNF-04: solo el Cliente dueño y el Vendedor; nunca en caché compartida. */
@@ -171,7 +188,31 @@ export class PagosController {
     @Body() cuerpo: ConfirmarPagoDto,
   ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
     const { pedido, pago } = await this.pagos.confirmar(actor, id, cuerpo.verificado);
-    return aRespuestaPedidoConPago(pedido, pago);
+    return aRespuestaPedidoConPago(pedido, pago, true);
+  }
+
+  /** D-191 / RN-17: el Vendedor acepta cobrar en efectivo al entregar → Confirmado. */
+  @Post('pagos/:id/aceptar-efectivo')
+  @Roles('VENDEDOR')
+  @HttpCode(HttpStatus.OK)
+  async aceptarEfectivo(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+  ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
+    const { pedido, pago } = await this.pagos.aceptarEfectivo(actor, id);
+    return aRespuestaPedidoConPago(pedido, pago, true);
+  }
+
+  /** D-191: el Vendedor recibió el efectivo; sin esto no se puede marcar Entregado. */
+  @Post('pagos/:id/cobrar-efectivo')
+  @Roles('VENDEDOR')
+  @HttpCode(HttpStatus.OK)
+  async cobrarEfectivo(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+  ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
+    const { pedido, pago } = await this.pagos.cobrarEfectivo(actor, id);
+    return aRespuestaPedidoConPago(pedido, pago, true);
   }
 
   /** D-189: pedidos cancelados con dinero por resolver (hasta 50). */
@@ -192,7 +233,7 @@ export class PagosController {
     @Body() cuerpo: ResolverDevolucionDto,
   ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
     const { pedido, pago } = await this.pagos.resolverDevolucion(actor, id, cuerpo.resultado);
-    return aRespuestaPedidoConPago(pedido, pago);
+    return aRespuestaPedidoConPago(pedido, pago, true);
   }
 
   /** CA-26: sin evidencia o con inconsistencias; el Cliente puede reintentar (PA-05). */
@@ -205,6 +246,6 @@ export class PagosController {
     @Body() cuerpo: RechazarPagoDto,
   ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
     const { pedido, pago } = await this.pagos.rechazar(actor, id, cuerpo.motivo);
-    return aRespuestaPedidoConPago(pedido, pago);
+    return aRespuestaPedidoConPago(pedido, pago, true);
   }
 }

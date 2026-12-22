@@ -191,7 +191,18 @@ export class CambiarPedidoCasoUso {
    * estados) y la disponibilidad confirmada: sin revisión pendiente (RN-17, D-94).
    */
   async avanzar(actor: ActorAutenticado, idPedido: string, estadoEntrada: unknown): Promise<Pedido> {
-    const hacia = validarEstadoAvance(estadoEntrada);
+    return this.avanzarA(actor, idPedido, validarEstadoAvance(estadoEntrada), false);
+  }
+
+  /**
+   * D-191 (cambia RN-17): el Vendedor acepta cobrar en efectivo al entregar: Pago en revisión → Confirmado,
+   * con las mismas exigencias de disponibilidad. Solo lo llama `pagos`, que comprueba el método del pago.
+   */
+  aceptarEfectivo(actor: ActorAutenticado, idPedido: string): Promise<Pedido> {
+    return this.avanzarA(actor, idPedido, 'CONFIRMADO', true);
+  }
+
+  private avanzarA(actor: ActorAutenticado, idPedido: string, hacia: EstadoAvance, efectivo: boolean): Promise<Pedido> {
     return this.unidadTrabajo.ejecutar(async () => {
       const pedido = await this.pedidos.bloquearPorId(idPedido);
       if (pedido === null || actor.rol !== 'VENDEDOR' || pedido.idVendedor !== actor.id) {
@@ -203,7 +214,11 @@ export class CambiarPedidoCasoUso {
       const ahora = this.reloj.ahora();
       // Primero la máquina de estados; luego D-147 / RN-17: no se avanza con unidades de entrega
       // inmediata sin apartar.
-      const avanzado = pedido.transicionar(hacia, 'VENDEDOR', ahora);
+      const avanzado = pedido.transicionar(hacia, 'VENDEDOR', ahora, efectivo);
+      if (hacia === 'ENTREGADO') {
+        // D-191: el efectivo se registra antes de entregar.
+        await this.oyentes.exigirEntregable(pedido.id);
+      }
       const { lineas, faltantes } = await this.completarReservas(pedido, actor.id);
       if (faltantes.length > 0) {
         throw new FaltaStockError(faltantes);
@@ -219,7 +234,7 @@ export class CambiarPedidoCasoUso {
         idUsuario: actor.id,
         entidad: 'PEDIDO',
         idEntidad: pedido.id,
-        detalle: { estadoAnterior: pedido.estado, estadoNuevo: hacia },
+        detalle: { estadoAnterior: pedido.estado, estadoNuevo: hacia, ...(efectivo ? { efectivo: true } : {}) },
       });
       return nuevo;
     });
