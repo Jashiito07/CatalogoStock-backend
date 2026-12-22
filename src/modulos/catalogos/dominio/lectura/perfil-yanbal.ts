@@ -17,6 +17,7 @@ import {
   limpiarNombreFragancia,
   PATRON_NOTAS,
 } from './descripcion-producto.js';
+import { INICIO_DESCRIPCION_SET, nombreDeSet } from './nombre-set.js';
 import { normalizarPrecio } from './precio-catalogo.js';
 import { type BloqueTexto, type PaginaTexto, type TramoTexto, zonaDeLineas } from './texto-pagina.js';
 
@@ -866,6 +867,8 @@ interface Candidato {
   tonoDeTira?: string;
   /** D-168: el contenido de la ficha de una lista numerada («Cont. 150 ml»), al final de la descripción. */
   detalleDeLista?: string;
+  /** D-175: el tipo del producto cuando no va en el nombre («Desodorante Perfumado»), al inicio de la descripción. */
+  tipoDeLista?: string;
   /** D-170: la letra de este código («Collar Inicial Dorezzi – A»). */
   letra?: string;
 }
@@ -1347,23 +1350,28 @@ function nombreConFicha(nombre: string, titulo: string | null | undefined): stri
     : compuesto;
 }
 
+/** «SPF 50+»: ese «+» es del factor de protección, no une dos partes de un set. */
+const FACTOR_CON_MAS = /\bSPF\s*\d+\s*\+$/i;
+/** La línea termina en el «+» que une dos partes de un set. */
+const terminaConMas = (texto: string): boolean => texto.endsWith('+') && !FACTOR_CON_MAS.test(texto);
+
 /** La línea abre o cierra una parte de un set con «+» («+ Loción», «Cont. 400 ml +»). */
 function conMas(texto: string): boolean {
-  return texto.startsWith('+') || texto.endsWith('+');
+  return texto.startsWith('+') || terminaConMas(texto);
 }
 
 /**
  * Set con un solo código (D-103): por encima del «CÓD.», en la misma columna, hay
  * varias partes separadas por «+» («Ccori Parfum Cont. 50 ml + Loción Perfumada
  * Cont. 200 ml + Desodorante Perfumado Cont. 50 g») y, encima de ellas, el precio.
- * Devuelve el nombre del set con lo que incluye y su precio, o `null` si no es un set.
+ * Devuelve el nombre corto del set, lo que incluye (D-175) y su precio, o `null` si no es un set.
  */
 function leerSet(
   codigo: Linea,
   lineas: readonly Linea[],
   reclamadas: ReadonlySet<Linea>,
   setsPrevios: ReadonlyMap<Linea, Precio> = new Map(),
-): { nombre: string; precio: Precio } | null {
+): { nombre: string; descripcion: string | null; precio: Precio } | null {
   const tramo: Linea[] = [];
   const usadas: Linea[] = [];
   let vigente: string | null = null;
@@ -1417,7 +1425,7 @@ function leerSet(
       partes.push([]);
       texto = texto.slice(1).trim();
     }
-    const cierra = texto.endsWith('+');
+    const cierra = terminaConMas(texto);
     if (cierra) {
       texto = texto.slice(0, -1).trim();
     }
@@ -1436,8 +1444,11 @@ function leerSet(
   if (textos.length < 2) {
     return null;
   }
+  const set = nombreDeSet(textos);
   return {
-    nombre: variante ?? `Set: ${textos.join(' + ')}`,
+    nombre: variante ?? set.nombre,
+    // El nombre de la variante ya dice qué trae («Apple Batido + Colonia»).
+    descripcion: variante === null ? set.descripcion : null,
     precio: deOtroSet ?? {
       vigente,
       normal,
@@ -1694,11 +1705,14 @@ function asignarCombinaciones(leidas: ReadonlyMap<number, PaginaLeida>): void {
       continue;
     }
     for (const pagina of paginas) {
-      pagina.candidatos = pagina.candidatos.map((c) => {
-        const asignado = asignados.get(c);
+      pagina.candidatos = pagina.candidatos.map((leido) => {
+        const asignado = asignados.get(leido);
         if (asignado === undefined) {
-          return c;
+          return leido;
         }
+        // D-175: es una parte del SET, no el set entero: no lleva «Incluye: …».
+        const { descripcionFija, ...resto } = leido;
+        const c: Candidato = descripcionFija?.startsWith(INICIO_DESCRIPCION_SET) ? resto : leido;
         // El título de la ficha solo precisa una parte con opciones («BB Cream Hidratante o
         // Matificante» → «BB Cream Matificante»); si no, manda el nombre de la parte del SET.
         const parte = set.partes[asignado.parte - 1];
@@ -1892,6 +1906,13 @@ function tipoEnSingular(tipo: string): string {
 }
 
 /**
+ * D-175 (C13 p. 28 y 140): el desodorante perfumado lleva el nombre de su fragancia («Ohm», «Arom
+ * Absolute») y su tipo va en la descripción. «Clinical» u «Original» sí necesitan su tipo.
+ */
+const TIPO_EN_LA_DESCRIPCION = /^Desodorante\s+Perfumado\b/i;
+const VARIANTE_SIN_FRAGANCIA = /^(?:Clinical|Sensitive|Original|Aclarante)\b/i;
+
+/**
  * D-168 (C13 p. 121, 116, 143): ficha con su tipo arriba y una lista numerada de variantes
  * («Desodorante Aerosol / Cont. 150 ml / 1. Clinical CÓD. 733 / 2. Aclarante CÓD. 732»). Cada código
  * se llama «tipo + variante» («Desodorante Aerosol Clinical») y lleva el contenido de la ficha. Solo
@@ -1928,9 +1949,15 @@ function listasNumeradasConTitulo(candidatos: readonly Candidato[], lineas: read
     for (const c of grupo) {
       const variante = limpiarNombre(NUMERADO_CON_CODIGO.exec(c.ancla.texto.trim())?.[1] ?? '');
       if (variante === '') continue;
-      const nombre = primera(variante) === primera(tipo) ? variante : `${tipo} ${variante}`;
+      const conTipoAparte = TIPO_EN_LA_DESCRIPCION.test(tipo) && !VARIANTE_SIN_FRAGANCIA.test(variante);
+      const nombre = conTipoAparte || primera(variante) === primera(tipo) ? variante : `${tipo} ${variante}`;
       const i = resultado.indexOf(c);
-      resultado[i] = { ...resultado[i], nombreFijo: nombre, ...(contenido === null ? {} : { detalleDeLista: contenido }) };
+      resultado[i] = {
+        ...resultado[i],
+        nombreFijo: nombre,
+        ...(contenido === null ? {} : { detalleDeLista: contenido }),
+        ...(conTipoAparte ? { tipoDeLista: tipo } : {}),
+      };
     }
   }
   return resultado;
@@ -2011,6 +2038,28 @@ function completarCodigosDeLista(bloques: readonly BloqueTexto[]): BloqueTexto[]
     );
     return vecinos.length < 2 ? bloque : { ...bloque, texto: `${partes[1]} CÓD. ${partes[2]}` };
   });
+}
+
+/**
+ * D-175 (C13 p. 140): «1. Arom Absolute» / «CÓD. 507»: el código cae en el renglón de abajo mientras
+ * los demás de la lista lo llevan en el suyo («2. Ohm CÓD. 392»). Se une en uno solo.
+ */
+function unirCodigosPartidos(bloques: readonly BloqueTexto[]): BloqueTexto[] {
+  const usados = new Set<BloqueTexto>();
+  const unidos = bloques.map((bloque) => {
+    const texto = bloque.texto.trim();
+    if (!/^C[ÓO]D\.\s*\d+$/i.test(texto)) return bloque;
+    const arriba = bloques.find(
+      (b) => seguidoDe(b, bloque, SALTO_RENGLON) && /^\d{1,2}\s*[.)]\s+\p{L}/u.test(b.texto.trim()) && !PATRON_CODIGO.test(b.texto),
+    );
+    const enLista = bloques.some(
+      (b) => Math.abs(b.x0 - bloque.x0) <= 6 && Math.abs(b.y1 - bloque.y1) <= SALTO_LISTA && NUMERADO_CON_CODIGO.test(b.texto.trim()),
+    );
+    if (arriba === undefined || !enLista) return bloque;
+    usados.add(arriba);
+    return { ...bloque, texto: `${arriba.texto.trim()} ${texto}`, x1: Math.max(arriba.x1, bloque.x1), y0: arriba.y0 };
+  });
+  return unidos.filter((b) => !usados.has(b));
 }
 
 /**
@@ -2133,7 +2182,7 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
     .flatMap(separarPrecioDeOtraColumna)
     .flatMap(separarDosPrecios);
   const lineas = juntarLetras(
-    unirNombresPartidos(completarCodigosDeLista(bloques))
+    unirCodigosPartidos(unirNombresPartidos(completarCodigosDeLista(bloques)))
       .map(analizar)
       .toSorted((a, b) => a.y1 - b.y1 || a.x0 - b.x0),
   );
@@ -2157,6 +2206,7 @@ function leerPagina(pagina: PaginaTexto): PaginaLeida {
         precio: set.precio,
         pila: { lineas: [] },
         nombreFijo: set.nombre,
+        ...(set.descripcion === null ? {} : { descripcionFija: set.descripcion }),
       });
       continue;
     }
@@ -2498,6 +2548,8 @@ function notasDeLaPagina(
       .join(' ')
       .replace(/\s*\bIntensidad\b.*$/i, '')
       .trim();
+    // «AROMA» sola es un título de la página, no las notas del perfume (C13 p. 113).
+    if (!/\s/.test(texto)) continue;
     const donde = centro(linea);
     let mejor = -1;
     let distanciaMejor = Number.POSITIVE_INFINITY;
@@ -3279,10 +3331,12 @@ export function extraerBorradoresYanbal(
         notas.get(posicion),
       ]);
       // D-168: el contenido de la ficha de la lista numerada, si no lo tiene ya.
-      const descripcionFinal =
+      const conDetalle =
         candidato.detalleDeLista !== undefined && !(descripcion ?? '').includes(candidato.detalleDeLista)
           ? componerDescripcion([descripcion, candidato.detalleDeLista])
           : descripcion;
+      const descripcionFinal =
+        candidato.tipoDeLista === undefined ? conDetalle : componerDescripcion([candidato.tipoDeLista, conDetalle]);
       const precio = candidato.precio?.vigente ?? null;
       const precioNormal = candidato.precio?.normal ?? null;
       const persistentes: (

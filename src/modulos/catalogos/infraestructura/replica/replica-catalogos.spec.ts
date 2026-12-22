@@ -182,6 +182,16 @@ describe('los ajustes de la revista pasan solos de Pruebas a producción (D-174)
     replica.onApplicationShutdown();
   });
 
+  it('un catálogo que solo está en Pruebas no deja el aviso puesto; si se ajusta, sí avisa', async () => {
+    produccion.catalogos.catalogos = [];
+    await mover('505', 60);
+    await replica.enviarPendientes();
+    expect(replica.estado()).toMatchObject({ pendientes: 1, problema: 'En producción no está vigente este mismo PDF.' });
+    await replica.enviarTodo();
+    expect(replica.estado()).toMatchObject({ pendientes: 0, problema: null });
+    replica.onApplicationShutdown();
+  });
+
   it('la misma foto con las claves en otro orden (como las devuelve la base) no cuenta como cambio', async () => {
     const conMuestra = (e: ReturnType<typeof entorno>, muestra: ReturnType<typeof zona>) =>
       e.codigos.actualizar(e.codigo('505').conAspecto({ color: '#aa0000', muestra }));

@@ -145,6 +145,11 @@ export class ReplicaCatalogosHttp implements ReplicaCatalogos, OnApplicationBoot
         redirect: 'error',
         signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS),
       });
+      if (respuesta.status === 404 && ids === 'TODOS') {
+        // Al arrancar se intentan todos los catálogos: uno que solo está en Pruebas no es un problema.
+        this.logger.log(`El catálogo «${catalogo.nombre}» no está en producción: no se envía.`);
+        return null;
+      }
       if (!respuesta.ok) return PROBLEMAS[respuesta.status] ?? `Producción respondió con el error ${respuesta.status}.`;
       cambiados += ((await respuesta.json()) as { cambiados: number }).cambiados;
     }

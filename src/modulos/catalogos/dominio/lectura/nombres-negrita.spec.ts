@@ -775,10 +775,8 @@ describe('D-170: letras, códigos sin «CÓD.» y ofertas «2 X 1»', () => {
         l('5. Osadía CÓD. 358', 34, 637),
       ]),
     ]);
-    expect(lista.map((b) => b.nombre)).toEqual([
-      'Desodorante Perfumado Roll on Gaïa',
-      'Desodorante Perfumado Roll on Ccori Rosé',
-      'Desodorante Perfumado Roll on Osadía',
-    ]);
+    // D-175: el nombre es la fragancia y el tipo va en la descripción.
+    expect(lista.map((b) => b.nombre)).toEqual(['Gaïa', 'Ccori Rosé', 'Osadía']);
+    expect(lista.every((b) => b.descripcion?.startsWith('Desodorante Perfumado Roll on.'))).toBe(true);
   });
 });
