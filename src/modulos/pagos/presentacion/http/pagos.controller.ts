@@ -29,14 +29,17 @@ import {
   GuardarCuentasDto,
   RechazarPagoDto,
   RegistrarPagoDto,
+  ResolverDevolucionDto,
 } from './pagos.dto.js';
 import {
   aRespuestaCuentas,
+  aRespuestaDevolucion,
   aRespuestaPago,
   aRespuestaPedidoConCuentas,
   aRespuestaPedidoConPago,
   aRespuestaTransferencia,
   type RespuestaCuenta,
+  type RespuestaDevolucion,
   type RespuestaPago,
 } from './respuestas.js';
 
@@ -168,6 +171,27 @@ export class PagosController {
     @Body() cuerpo: ConfirmarPagoDto,
   ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
     const { pedido, pago } = await this.pagos.confirmar(actor, id, cuerpo.verificado);
+    return aRespuestaPedidoConPago(pedido, pago);
+  }
+
+  /** D-189: pedidos cancelados con dinero por resolver (hasta 50). */
+  @Get('vendedor/devoluciones')
+  @Roles('VENDEDOR')
+  async devoluciones(@UsuarioActual() actor: ActorAutenticado): Promise<{ elementos: RespuestaDevolucion[] }> {
+    const pendientes = await this.pagos.devolucionesPendientes(actor);
+    return { elementos: pendientes.map(({ pedido, pago }) => aRespuestaDevolucion(pedido, pago)) };
+  }
+
+  /** D-189 / PA-04: el Vendedor devolvió el dinero fuera de la app, o nunca llegó. */
+  @Post('pagos/:id/devolucion')
+  @Roles('VENDEDOR')
+  @HttpCode(HttpStatus.OK)
+  async resolverDevolucion(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Body() cuerpo: ResolverDevolucionDto,
+  ): Promise<{ pedido: RespuestaPedido; pago: RespuestaPago }> {
+    const { pedido, pago } = await this.pagos.resolverDevolucion(actor, id, cuerpo.resultado);
     return aRespuestaPedidoConPago(pedido, pago);
   }
 

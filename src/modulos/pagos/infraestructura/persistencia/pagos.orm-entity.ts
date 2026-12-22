@@ -41,6 +41,7 @@ export class CuentaBancariaOrmEntity {
 @ForeignKey('usuarios', ['idCliente'], ['id'], { name: 'fk_pagos_cliente' })
 @ForeignKey('usuarios', ['idVendedor'], ['id'], { name: 'fk_pagos_vendedor' })
 @ForeignKey('usuarios', ['revisadoPor'], ['id'], { name: 'fk_pagos_revisado_por' })
+@ForeignKey('usuarios', ['devolucionPor'], ['id'], { name: 'fk_pagos_devolucion_por' })
 @Unique('uq_pagos_id_cambio', ['idCambio'])
 @Index('ix_pagos_pedido', ['idPedido', 'creadoEn'])
 @Check('ck_pagos_metodo', "metodo IN ('TRANSFERENCIA')")
@@ -50,6 +51,10 @@ export class CuentaBancariaOrmEntity {
 @Check(
   'ck_pagos_revision',
   "(estado = 'EN_REVISION') = (revisado_en IS NULL) AND (estado = 'RECHAZADO') = (motivo_rechazo IS NOT NULL)",
+)
+@Check(
+  'ck_pagos_devolucion',
+  "(devolucion IS NULL OR devolucion IN ('PENDIENTE', 'DEVUELTO', 'SIN_DINERO')) AND (devolucion IN ('DEVUELTO', 'SIN_DINERO')) IS TRUE = (devolucion_en IS NOT NULL)",
 )
 export class PagoOrmEntity {
   @PrimaryColumn({ type: 'uuid', primaryKeyConstraintName: 'pk_pagos' })
@@ -105,4 +110,14 @@ export class PagoOrmEntity {
 
   @Column({ name: 'revisado_en', type: 'timestamptz', nullable: true })
   revisadoEn: Date | null;
+
+  /** D-189: migración AgregarDevolucionPagos. */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  devolucion: string | null;
+
+  @Column({ name: 'devolucion_por', type: 'uuid', nullable: true })
+  devolucionPor: string | null;
+
+  @Column({ name: 'devolucion_en', type: 'timestamptz', nullable: true })
+  devolucionEn: Date | null;
 }

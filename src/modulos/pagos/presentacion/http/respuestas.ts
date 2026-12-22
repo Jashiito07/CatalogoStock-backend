@@ -1,7 +1,7 @@
 import type { Dinero } from '../../../../compartido/dominio/dinero.js';
-import { aRespuestaPedido, type Pedido, type RespuestaPedido } from '../../../pedidos/index.js';
+import { aRespuestaPedido, numeroLegible, type Pedido, type RespuestaPedido } from '../../../pedidos/index.js';
 import type { CuentaBancaria, TipoCuenta } from '../../dominio/cuenta-bancaria.js';
-import type { EstadoPago, MetodoPago, Pago, TipoComprobante } from '../../dominio/pago.js';
+import type { Devolucion, EstadoPago, MetodoPago, Pago, TipoComprobante } from '../../dominio/pago.js';
 
 export interface RespuestaCuenta {
   id: string;
@@ -26,6 +26,17 @@ export interface RespuestaPago {
   motivoRechazo: string | null;
   creadoEn: string;
   revisadoEn: string | null;
+  /** D-189: `null` si el pedido no se canceló con este pago. */
+  devolucion: Devolucion | null;
+  devolucionEn: string | null;
+}
+
+/** D-189: un pedido cancelado con dinero por resolver. */
+export interface RespuestaDevolucion {
+  pagoId: string;
+  pedidoId: string;
+  numero: string;
+  monto: string;
 }
 
 export function aRespuestaCuenta(cuenta: CuentaBancaria): RespuestaCuenta {
@@ -58,7 +69,13 @@ export function aRespuestaPago(pago: Pago): RespuestaPago {
     motivoRechazo: pago.motivoRechazo,
     creadoEn: pago.creadoEn.toISOString(),
     revisadoEn: pago.revisadoEn?.toISOString() ?? null,
+    devolucion: pago.devolucion,
+    devolucionEn: pago.devolucionEn?.toISOString() ?? null,
   };
+}
+
+export function aRespuestaDevolucion(pedido: Pedido, pago: Pago): RespuestaDevolucion {
+  return { pagoId: pago.id, pedidoId: pedido.id, numero: numeroLegible(pedido.numero), monto: pago.monto.aTexto() };
 }
 
 export function aRespuestaPedidoConCuentas(

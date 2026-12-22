@@ -268,6 +268,18 @@ export interface LineaPedido {
   readonly promocionPorPares?: boolean;
 }
 
+/** BE-05: la línea quedó señalada por algo que antes no tenía, o le faltan más unidades que antes. */
+export function esProblemaNuevo(antes: LineaPedido | undefined, despues: LineaPedido): boolean {
+  if (despues.senal === null) {
+    return false;
+  }
+  if (antes === undefined || antes.senal !== despues.senal) {
+    return true;
+  }
+  const faltan = (l: LineaPedido): number => l.cantidad - l.cantidadReservada;
+  return despues.senal === 'SIN_STOCK' && faltan(despues) > faltan(antes);
+}
+
 function totalDe(montos: readonly Dinero[]): Dinero {
   return montos.reduce((suma, monto) => suma.sumar(monto), Dinero.CERO);
 }
@@ -482,6 +494,8 @@ export class Pedido {
     return Pedido.reconstituir({
       ...this.datos,
       estado: 'CANCELADO',
+      // BE-07: un pedido cancelado ya no tiene nada que revisar.
+      enRevision: false,
       cancelacion: { por, motivo, en: ahora },
       actualizadoEn: ahora,
     });
@@ -495,14 +509,15 @@ export class Pedido {
   }
 
   /**
-   * Reemplaza las líneas tras una modificación (la aplicación ya ajustó las reservas). Si queda
-   * alguna línea con señal, el pedido sigue o entra en revisión.
+   * Reemplaza las líneas tras una modificación (la aplicación ya ajustó las reservas). BE-05: entra en
+   * revisión solo si el cambio trae un problema nuevo; el que el Vendedor ya respondió no la reabre.
    */
   conLineas(lineas: LineaPedido[], ahora: Date): Pedido {
+    const anteriores = new Map(this.datos.lineas.map((l) => [l.id, l]));
     return Pedido.reconstituir({
       ...this.datos,
       lineas,
-      enRevision: this.datos.enRevision || lineas.some((l) => l.senal !== null),
+      enRevision: this.datos.enRevision || lineas.some((l) => esProblemaNuevo(anteriores.get(l.id), l)),
       actualizadoEn: ahora,
     });
   }
