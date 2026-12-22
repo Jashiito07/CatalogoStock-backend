@@ -42,6 +42,13 @@ function propiedades(
   };
 }
 
+const clienteNuevo = (googleSub: string | null) =>
+  Usuario.crearCliente({
+    ...datosBase,
+    versionPrivacidad: '2026-11-1',
+    googleSub,
+  });
+
 describe('RF-USU-02: entidad Usuario', () => {
   describe('Vendedor semilla (D-07, PA-09)', () => {
     it('Dado los datos del vendedor, cuando se crea, entonces tiene rol VENDEDOR, está activo y no tiene aceptación de privacidad', () => {
@@ -109,6 +116,23 @@ describe('RF-USU-02: entidad Usuario', () => {
     expect(usuario.hashClave).toBe(HASH_FICTICIO);
   });
 
+  describe('D-178: registradoConGoogle', () => {
+    it('es true en la cuenta creada con Google y false en la de correo y clave', () => {
+      expect(clienteNuevo('sub-1').aPublico().registradoConGoogle).toBe(true);
+      expect(clienteNuevo(null).aPublico().registradoConGoogle).toBe(false);
+    });
+
+    it('es false si tenía clave y vinculó Google después', () => {
+      const vinculada = Usuario.reconstituir(
+        propiedades({
+          googleSub: 'sub-1',
+          correoVerificadoEn: new Date(AHORA.getTime() + 60_000),
+        }),
+      );
+      expect(vinculada.seRegistroConGoogle()).toBe(false);
+    });
+  });
+
   describe('RNF-02: el hash de la clave no sale del dominio por accidente', () => {
     const vendedor = Usuario.crearVendedor(datosBase);
 
@@ -127,6 +151,7 @@ describe('RF-USU-02: entidad Usuario', () => {
         fechaNacimiento: null,
         verificarCorreoAntesDe: null,
         mayoriaEdadDeclaradaEn: null,
+        registradoConGoogle: false,
         creadoEn: AHORA,
       });
       expect(JSON.stringify(publico)).not.toContain(HASH_FICTICIO);
