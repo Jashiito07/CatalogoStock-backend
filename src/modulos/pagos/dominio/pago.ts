@@ -1,6 +1,6 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
-import { PagoYaRevisadoError } from './errores-pagos.js';
+import { DevolucionNoPendienteError, PagoYaRevisadoError } from './errores-pagos.js';
 
 /**
  * Pago de un pedido (F7, contrato pagos.md; RF-PAG-03 a RF-PAG-06, D-121 a D-123). TypeScript
@@ -12,6 +12,14 @@ export type MetodoPago = (typeof METODOS_PAGO)[number];
 
 export const ESTADOS_PAGO = ['EN_REVISION', 'CONFIRMADO', 'RECHAZADO'] as const;
 export type EstadoPago = (typeof ESTADOS_PAGO)[number];
+
+/**
+ * D-189: qué pasó con el dinero de un pedido cancelado. El Vendedor devuelve fuera de la app (PA-04) y
+ * aquí solo deja constancia: `DEVUELTO`, o `SIN_DINERO` si la transferencia nunca llegó.
+ */
+export type Devolucion = 'PENDIENTE' | ResultadoDevolucion;
+export const RESULTADOS_DEVOLUCION = ['DEVUELTO', 'SIN_DINERO'] as const;
+export type ResultadoDevolucion = (typeof RESULTADOS_DEVOLUCION)[number];
 
 /** PA-13: tipos admitidos según el contenido real del archivo. */
 export const TIPOS_COMPROBANTE = ['image/jpeg', 'image/png', 'application/pdf'] as const;
@@ -64,6 +72,18 @@ export const MENSAJE_REFERENCIA =
 export const MENSAJE_MOTIVO = `Escribe el motivo del rechazo (${LARGO_MINIMO_MOTIVO} a ${LARGO_MAXIMO_MOTIVO} caracteres).`;
 export const MENSAJE_VERIFICADO =
   'Confirma que revisaste en tu cuenta la acreditación, el monto, la fecha y la referencia.';
+
+export const MENSAJE_DEVOLUCION = 'El resultado debe ser DEVUELTO o SIN_DINERO.';
+export const MENSAJE_DINERO_CONFIRMADO = 'Ya confirmaste que este dinero llegó: solo puedes marcarlo como devuelto.';
+/** Lo ve el Cliente en el historial de su pago. */
+export const MOTIVO_SIN_DINERO = 'El pedido se canceló y la transferencia no llegó a la cuenta.';
+
+export function validarResultadoDevolucion(entrada: unknown): ResultadoDevolucion {
+  if (typeof entrada !== 'string' || !(RESULTADOS_DEVOLUCION as readonly string[]).includes(entrada)) {
+    throw errorDeCampo('resultado', MENSAJE_DEVOLUCION);
+  }
+  return entrada as ResultadoDevolucion;
+}
 
 export function validarMetodo(entrada: unknown): MetodoPago {
   if (typeof entrada !== 'string' || !(METODOS_PAGO as readonly string[]).includes(entrada)) {
@@ -159,6 +179,10 @@ export interface DatosPago {
   creadoEn: Date;
   revisadoPor: string | null;
   revisadoEn: Date | null;
+  /** D-189: `null` o ausente mientras el pedido no se cancele con este pago. */
+  devolucion?: Devolucion | null;
+  devolucionPor?: string | null;
+  devolucionEn?: Date | null;
 }
 
 export class Pago {
@@ -228,6 +252,16 @@ export class Pago {
     return this.datos.revisadoEn;
   }
 
+  get devolucion(): Devolucion | null {
+    return this.datos.devolucion ?? null;
+  }
+  get devolucionPor(): string | null {
+    return this.datos.devolucionPor ?? null;
+  }
+  get devolucionEn(): Date | null {
+    return this.datos.devolucionEn ?? null;
+  }
+
   /** Lo ven el Cliente dueño y el Vendedor (RNF-04). */
   puedeVerlo(idUsuario: string): boolean {
     return this.datos.idCliente === idUsuario || this.datos.idVendedor === idUsuario;
@@ -249,6 +283,33 @@ export class Pago {
       revisadoPor: idVendedor,
       revisadoEn: ahora,
     });
+  }
+
+  /** D-189: el pedido se canceló. Un pago rechazado no debe nada; los demás esperan al Vendedor. */
+  alCancelarPedido(): Pago {
+    return this.datos.estado === 'RECHAZADO'
+      ? this
+      : Pago.reconstituir({ ...this.datos, devolucion: 'PENDIENTE', devolucionPor: null, devolucionEn: null });
+  }
+
+  /**
+   * D-189: el Vendedor cierra la devolución. Si el pago seguía en revisión también queda revisado:
+   * confirmado si el dinero llegó (y ya lo devolvió), rechazado si no llegó.
+   */
+  resolverDevolucion(resultado: ResultadoDevolucion, idVendedor: string, ahora: Date): Pago {
+    if (this.devolucion !== 'PENDIENTE') {
+      throw new DevolucionNoPendienteError();
+    }
+    const cierre = { devolucion: resultado, devolucionPor: idVendedor, devolucionEn: ahora };
+    if (this.datos.estado !== 'EN_REVISION') {
+      if (resultado === 'SIN_DINERO') {
+        throw errorDeCampo('resultado', MENSAJE_DINERO_CONFIRMADO);
+      }
+      return Pago.reconstituir({ ...this.datos, ...cierre });
+    }
+    const revisado =
+      resultado === 'DEVUELTO' ? this.confirmar(idVendedor, ahora) : this.rechazar(idVendedor, MOTIVO_SIN_DINERO, ahora);
+    return Pago.reconstituir({ ...revisado.datos, ...cierre });
   }
 
   private exigirEnRevision(): void {

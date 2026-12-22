@@ -20,6 +20,7 @@ import {
 } from './aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import { CrearPedidoCasoUso } from './aplicacion/casos-uso/crear-pedido.caso-uso.js';
 import { ResolverLineaSinPrecioCasoUso } from './aplicacion/casos-uso/resolver-linea-sin-precio.caso-uso.js';
+import { OyentesCancelacion } from './aplicacion/oyentes-cancelacion.js';
 import { PedidosServicio } from './aplicacion/pedidos.servicio.js';
 import {
   CAMBIOS_PROCESADOS,
@@ -79,8 +80,9 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
   ],
   controllers: [PedidosController],
   // F7: el módulo `pagos` cambia el estado del pedido con este servicio (contrato pagos.md).
-  exports: [PedidosServicio],
+  exports: [PedidosServicio, OyentesCancelacion],
   providers: [
+    OyentesCancelacion,
     { provide: PEDIDO_REPOSITORIO, useClass: PedidoRepositorioTypeorm },
     { provide: CAMBIOS_PROCESADOS, useClass: CambiosProcesadosTypeorm },
     { provide: CONFLICTOS_REPOSITORIO, useClass: ConflictosRepositorioTypeorm },
@@ -171,6 +173,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
         FIDELIDAD_PARA_PEDIDOS,
+        OyentesCancelacion,
       ],
       useFactory: (
         pedidos: PedidoRepositorio,
@@ -182,6 +185,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
         fidelidad: FidelidadParaPedidos,
+        oyentes: OyentesCancelacion,
       ) =>
         new CambiarPedidoCasoUso(
           pedidos,
@@ -193,6 +197,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
           unidadTrabajo,
           auditoria,
           fidelidad,
+          oyentes,
         ),
     },
     {

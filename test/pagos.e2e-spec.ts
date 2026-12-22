@@ -230,6 +230,12 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     expect(enRevision.enRevision).toBe(true);
     const bloqueado = await elegir(ana, enRevision.id).expect(409);
     expect((bloqueado.body as { codigo: string }).codigo).toBe('PEDIDO_EN_REVISION');
+
+    // BE-05: si entra en revisión cuando ya esperaba el pago, tampoco ve las cuentas ni envía el comprobante.
+    await contexto.fuente.query('UPDATE pedidos SET en_revision = true WHERE id = $1', [pedido.id]);
+    await con(http().get(`/api/v1/pedidos/${pedido.id}/transferencia`), ana).expect(409);
+    const comprobante = await registrar(ana, pedido.id).expect(409);
+    expect((comprobante.body as { codigo: string }).codigo).toBe('PEDIDO_EN_REVISION');
   });
 
   it('RN-01 / CA-25: el comprobante deja el pedido en Pago en revisión, nunca confirmado; idempotente', async () => {
@@ -349,6 +355,34 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
       [vendedor.usuario.id, pedido.id, 'CONFIRMADO'],
     ]);
     expect(await contar('auditoria', "detalle::text LIKE '%no aparece%' OR detalle::text LIKE '%REF-2%'")).toBe(0);
+  });
+
+  it('D-189: al cancelar con un pago, queda por resolver la devolución y solo el Vendedor la cierra', async () => {
+    const { pedido, pago } = await pedidoEnRevisionDePago();
+    const pendientes = async () =>
+      ((await con(http().get('/api/v1/vendedor/devoluciones'), vendedor).expect(200)).body as { elementos: unknown[] })
+        .elementos;
+    const resolver = (sesion: Sesion, resultado: string) =>
+      con(http().post(`/api/v1/pagos/${pago.id}/devolucion`), sesion).send({ resultado });
+    expect(await pendientes()).toEqual([]);
+    await resolver(vendedor, 'DEVUELTO').expect(409);
+
+    await con(http().post(`/api/v1/pedidos/${pedido.id}/cancelar`), ana).send({ idCambio: randomUUID() }).expect(200);
+    expect(await pendientes()).toEqual([expect.objectContaining({ pagoId: pago.id, pedidoId: pedido.id })]);
+    await con(http().get('/api/v1/vendedor/devoluciones'), ana).expect(403);
+    await resolver(ana, 'DEVUELTO').expect(403);
+    await resolver(vendedor, 'OTRO').expect(400);
+
+    const resuelto = (await resolver(vendedor, 'DEVUELTO').expect(200)).body as { pedido: CuerpoPedido; pago: CuerpoPago };
+    expect(resuelto.pedido.estado).toBe('CANCELADO');
+    expect(resuelto.pago).toMatchObject({ estado: 'CONFIRMADO', devolucion: 'DEVUELTO' });
+    await resolver(vendedor, 'DEVUELTO').expect(409);
+    expect(await pendientes()).toEqual([]);
+    // El Cliente ve el resultado en su historial.
+    const historial = (await con(http().get(`/api/v1/pedidos/${pedido.id}/pagos`), ana).expect(200)).body as {
+      elementos: unknown[];
+    };
+    expect(historial.elementos).toEqual([expect.objectContaining({ devolucion: 'DEVUELTO' })]);
   });
 
   it('CA-21 / RN-17: el Vendedor avanza en orden hasta Entregado; sin pago no hay Confirmado', async () => {

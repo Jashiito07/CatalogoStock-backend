@@ -6,6 +6,7 @@ import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructur
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import {
   type EstadoPedido,
+  type OyenteCancelacion,
   type Pedido,
   PedidoNoEncontradoError,
   puedeVer,
@@ -32,6 +33,7 @@ import {
   validarMonto,
   validarMotivoRechazo,
   validarReferencia,
+  validarResultadoDevolucion,
 } from '../../dominio/pago.js';
 import { validarIdCambio } from '../../dominio/validaciones.js';
 import type {
@@ -44,6 +46,9 @@ import type {
 
 /** RF-PAG-02: estados en los que el Cliente ve los datos para transferir. */
 const ESTADOS_CON_TRANSFERENCIA: readonly EstadoPedido[] = ['PENDIENTE_PAGO', 'PAGO_EN_REVISION', 'PAGO_RECHAZADO'];
+
+/** D-189: tope de la lista de devoluciones por resolver. */
+export const MAXIMO_DEVOLUCIONES = 50;
 
 export interface PedidoConCuentas {
   pedido: Pedido;
@@ -83,7 +88,7 @@ export interface ArchivoDeComprobante extends ArchivoComprobante {
  * servicio público de `pedidos` y su máquina de estados. **Un comprobante nunca confirma un pago
  * (RN-01):** registrar deja el pedido en Pago en revisión; solo el Vendedor confirma (RN-02).
  */
-export class PagosCasoUso {
+export class PagosCasoUso implements OyenteCancelacion {
   constructor(
     private readonly pedidos: PedidosParaPagos,
     private readonly pagos: PagoRepositorio,
@@ -106,11 +111,11 @@ export class PagosCasoUso {
     return this.unidadTrabajo.ejecutar(async () => {
       const pedido = await this.pedidoDelCliente(actor, idPedido, true);
       const cuentas = await this.cuentas.listar(pedido.idVendedor);
+      pedido.exigirSinRevision();
       if (pedido.estado === 'PENDIENTE_PAGO') {
         pedido.exigirConPrecio(true);
         return { pedido, cuentas };
       }
-      pedido.exigirSinRevision();
       if (cuentas.length === 0) {
         throw new SinCuentasBancariasError();
       }
@@ -131,6 +136,10 @@ export class PagosCasoUso {
     if (pedido.estado !== 'PAGO_EN_REVISION') {
       // D-185: nadie transfiere un total al que le falta un precio.
       pedido.exigirConPrecio(actor.rol === 'CLIENTE');
+      if (actor.rol === 'CLIENTE') {
+        // D-124 (BE-05): tampoco mientras el Vendedor revisa el pedido.
+        pedido.exigirSinRevision();
+      }
     }
     return { total: pedido.total, cuentas: await this.cuentas.listar(pedido.idVendedor) };
   }
@@ -157,6 +166,8 @@ export class PagosCasoUso {
     try {
       return await this.unidadTrabajo.ejecutar(async () => {
         const pedido = await this.pedidoDelCliente(actor, idPedido, true);
+        // D-124 (BE-05): no se paga un pedido que el Vendedor aún revisa.
+        pedido.exigirSinRevision();
         const ahora = this.reloj.ahora();
         const fecha = validarFechaTransferencia(entrada.fecha, pedido.creadoEn, ahora);
         const pago = Pago.registrar({
@@ -234,6 +245,61 @@ export class PagosCasoUso {
     }));
   }
 
+  /** D-189: `pedidos` lo llama al cancelar, dentro de su transacción y con el pedido bloqueado. */
+  async alCancelarPedido(idPedido: string): Promise<void> {
+    for (const { id } of await this.pagos.listarDelPedido(idPedido)) {
+      const pago = await this.pagos.bloquearPorId(id);
+      const pendiente = pago?.alCancelarPedido();
+      if (pendiente !== undefined && pendiente !== pago) {
+        await this.pagos.guardar(pendiente);
+      }
+    }
+  }
+
+  /** D-189: pedidos cancelados cuyo dinero el Vendedor aún no resuelve. */
+  async devolucionesPendientes(actor: ActorAutenticado): Promise<PedidoConPago[]> {
+    const pagos = await this.pagos.devolucionesPendientes(actor.id, MAXIMO_DEVOLUCIONES);
+    const resultado: PedidoConPago[] = [];
+    for (const pago of pagos) {
+      const pedido = await this.pedidos.buscar(pago.idPedido);
+      if (pedido !== null) {
+        resultado.push({ pedido, pago });
+      }
+    }
+    return resultado;
+  }
+
+  /** D-189: el Vendedor deja constancia de que devolvió el dinero o de que nunca llegó. */
+  async resolverDevolucion(actor: ActorAutenticado, idPago: string, resultadoEntrada: unknown): Promise<PedidoConPago> {
+    const resultado = validarResultadoDevolucion(resultadoEntrada);
+    const previo = await this.pagoDelVendedor(actor, idPago);
+    return this.unidadTrabajo.ejecutar(async () => {
+      const pedido = await this.pedidos.bloquear(previo.idPedido);
+      const pago = await this.pagos.bloquearPorId(idPago);
+      if (pedido === null || pago === null) {
+        throw new PagoNoEncontradoError();
+      }
+      const resuelto = pago.resolverDevolucion(resultado, actor.id, this.reloj.ahora());
+      await this.pagos.guardar(resuelto);
+      await this.auditoria.registrar({
+        accion: 'PAGO_VERIFICADO',
+        idUsuario: actor.id,
+        entidad: 'PAGO',
+        idEntidad: pago.id,
+        detalle: { idPedido: pedido.id, devolucion: resultado },
+      });
+      return { pedido, pago: resuelto };
+    });
+  }
+
+  private async pagoDelVendedor(actor: ActorAutenticado, idPago: string): Promise<Pago> {
+    const pago = await this.pagos.buscarPorId(idPago);
+    if (pago === null || actor.rol !== 'VENDEDOR' || pago.idVendedor !== actor.id) {
+      throw new PagoNoEncontradoError();
+    }
+    return pago;
+  }
+
   private async revisar(
     actor: ActorAutenticado,
     idPago: string,
@@ -242,10 +308,7 @@ export class PagosCasoUso {
       ahora: Date,
     ) => { pago: Pago; hacia: EstadoPedido; detalle: Record<string, string | boolean> },
   ): Promise<PedidoConPago> {
-    const previo = await this.pagos.buscarPorId(idPago);
-    if (previo === null || actor.rol !== 'VENDEDOR' || previo.idVendedor !== actor.id) {
-      throw new PagoNoEncontradoError();
-    }
+    const previo = await this.pagoDelVendedor(actor, idPago);
     return this.unidadTrabajo.ejecutar(async () => {
       // Mismo orden de bloqueo que al registrar: primero el pedido, luego el pago.
       const pedido = await this.pedidos.bloquear(previo.idPedido);

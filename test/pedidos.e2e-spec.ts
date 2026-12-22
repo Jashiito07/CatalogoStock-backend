@@ -391,6 +391,18 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
     expect(porVendedor.cancelacion?.por).toBe('VENDEDOR');
   });
 
+  it('BE-07: al cancelar un pedido en revisión se cierran sus conflictos y se quita la marca', async () => {
+    const pedido = (await pedir(ana, [inmediata(crema, 99)]).expect(201)).body as CuerpoPedido;
+    expect(pedido.enRevision).toBe(true);
+    const abiertos = () => contar('conflictos_sincronizacion', 'id_pedido = $1 AND resuelto_en IS NULL', [pedido.id]);
+    expect(await abiertos()).toBe(1);
+    const cancelado = (
+      await con(http().post(`${RUTA}/${pedido.id}/cancelar`), ana).send({ idCambio: randomUUID() }).expect(200)
+    ).body as CuerpoPedido;
+    expect(cancelado.enRevision).toBe(false);
+    expect(await abiertos()).toBe(0);
+  });
+
   it('BE-02: al eliminar la cuenta, sus pedidos quedan sin nota, destinatario ni motivo; los de otros no cambian', async () => {
     const paraOtra = (sesion: Sesion) =>
       con(http().post(RUTA), sesion)
