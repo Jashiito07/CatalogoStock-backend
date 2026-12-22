@@ -107,13 +107,13 @@ export const PREFIJO_NOMBRE_NO_LEIDO = 'Sin nombre';
 export const LONGITUD_MAXIMA_NOMBRE_SET = 160;
 
 /**
- * D-159: «Set: Ccori Rosé Parfum 50 ml + Loción Perfumada 200 ml + …» lo arma el lector con los
+ * D-159 y D-175: «Limpiador Exfoliante en Gel + Crema para Manos» lo arma el lector con los
  * nombres de sus partes (D-103): es largo por tener varias partes, no por estar mal leído. Solo es
  * dudoso si una parte pasa del máximo o el total no cabe.
  */
 function esSetConPartesCortas(nombre: string): boolean {
-  if (!nombre.startsWith('Set: ') || [...nombre].length > LONGITUD_MAXIMA_NOMBRE_SET) return false;
-  const partes = nombre.slice('Set: '.length).split(' + ');
+  if ([...nombre].length > LONGITUD_MAXIMA_NOMBRE_SET) return false;
+  const partes = nombre.replace(/^Set: /, '').split(' + ');
   return partes.length >= 2 && partes.every((p) => [...p.trim()].length <= LONGITUD_MAXIMA_NOMBRE_CONFIABLE);
 }
 
