@@ -328,12 +328,14 @@ export class Usuario {
    * D-178: `true` si la cuenta se creó con Google (D-83) y no solo se vinculó
    * después. En ese caso el correo queda verificado en el mismo instante del
    * registro; con correo y clave se verifica más tarde, con un código (D-84).
+   * BE-04: también `true` si su clave se anuló al confirmar el correo con Google.
    * No dice si la persona ya creó su clave: la app ofrece los dos caminos.
    */
   seRegistroConGoogle(): boolean {
     return (
       this.googleSub !== null &&
-      this.correoVerificadoEn?.getTime() === this.creadoEn.getTime()
+      (!this.clavePropia ||
+        this.correoVerificadoEn?.getTime() === this.creadoEn.getTime())
     );
   }
 

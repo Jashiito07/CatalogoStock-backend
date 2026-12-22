@@ -164,6 +164,14 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
     return fila === null ? null : aDominio(fila, await this.lineas.findBy({ idPedido: id }));
   }
 
+  async borrarDatosPersonales(idCliente: string): Promise<void> {
+    await this.pedidos.update(
+      { idCliente },
+      { nota: null, destinatarioNombre: null, destinatarioTelefono: null, destinatarioCiudad: null },
+    );
+    await this.pedidos.update({ idCliente, canceladoPor: 'CLIENTE' }, { motivoCancelacion: null });
+  }
+
   async listar(filtro: FiltroPedidos, paginacion: Paginacion): Promise<Pagina<Pedido>> {
     const [filas, total] = await this.pedidos.findAndCount({
       where: {

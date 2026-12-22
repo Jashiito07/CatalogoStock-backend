@@ -1,4 +1,4 @@
-import type { CatalogosServicio } from '../../../catalogos/index.js';
+import type { CatalogosServicio, CodigosParaPedido } from '../../../catalogos/index.js';
 import type { InventarioServicio } from '../../../inventario/index.js';
 import type { MarcasServicio } from '../../../marcas/index.js';
 import type { ProductosServicio } from '../../../productos/index.js';
@@ -71,12 +71,25 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
     codigos: readonly string[],
   ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null> {
     const encontrado = await this.catalogos.codigosParaPedido(catalogoId, codigos);
-    if (encontrado === null) {
-      return null;
-    }
-    return {
-      idVendedor: encontrado.idVendedor,
-      codigos: encontrado.codigos.flatMap((c) =>
+    return encontrado === null ? null : { idVendedor: encontrado.idVendedor, codigos: this.aCodigos(encontrado.codigos) };
+  }
+
+  async codigosVigentes(
+    catalogoId: string,
+    codigos: readonly string[],
+  ): Promise<{ catalogoId: string; idVendedor: string; codigos: CodigoParaPedido[] } | null> {
+    const encontrado = await this.catalogos.codigosVigentes(catalogoId, codigos);
+    return encontrado === null
+      ? null
+      : {
+          catalogoId: encontrado.catalogoId,
+          idVendedor: encontrado.idVendedor,
+          codigos: this.aCodigos(encontrado.codigos),
+        };
+  }
+
+  private aCodigos(codigos: CodigosParaPedido['codigos']): CodigoParaPedido[] {
+    return codigos.flatMap((c) =>
         c.precio === null
           ? []
           : [
@@ -90,8 +103,7 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
                 pagina: c.pagina,
               },
             ],
-      ),
-    };
+    );
   }
 }
 

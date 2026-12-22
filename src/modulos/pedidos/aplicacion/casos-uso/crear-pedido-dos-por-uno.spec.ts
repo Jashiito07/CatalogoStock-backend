@@ -40,6 +40,7 @@ async function pedir(codigos: string[], cantidad = 1, destinatario?: unknown) {
     { buscarPorIds: async () => [] },
     { activas: async () => new Set() },
     {
+      codigosVigentes: async () => null,
       codigosParaPedido: async (_catalogo, pedidos) => ({
         idVendedor: 'vendedor',
         codigos: pedidos.flatMap((c) => INDICE.get(c) ?? []),

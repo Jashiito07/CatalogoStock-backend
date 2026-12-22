@@ -56,6 +56,12 @@ export class ResolverRevisionDto {
   nota: unknown;
 }
 
+/** D-185: uno o dos códigos (los valida el dominio). */
+export class CambiarCodigosDto {
+  @Allow()
+  codigos: unknown;
+}
+
 export const MENSAJE_ESTADO = `El estado debe ser uno de: ${ESTADOS_PEDIDO.join(', ')}.`;
 export const MENSAJE_BOOLEANO = 'Usa true o false.';
 

@@ -9,7 +9,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * privacidad y límite de intentos. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-2';
+const VERSION_AVISO = '2026-12-3';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';

@@ -186,6 +186,34 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
     return Promise.resolve();
   }
 
+  anularClavePropia(
+    idUsuario: string,
+    hashAleatorio: string,
+    ahora: Date,
+  ): Promise<void> {
+    const indice = this.usuarios.findIndex((u) => u.id === idUsuario);
+    if (indice >= 0) {
+      const u = this.usuarios[indice];
+      this.usuarios[indice] = Usuario.reconstituir({
+        id: u.id,
+        nombre: u.nombre,
+        correo: u.correo,
+        telefono: u.telefono,
+        hashClave: hashAleatorio,
+        clavePropia: false,
+        rol: u.rol,
+        activo: u.activo,
+        privacidadAceptadaEn: u.privacidadAceptadaEn,
+        versionPrivacidad: u.versionPrivacidad,
+        correoVerificadoEn: u.correoVerificadoEn,
+        googleSub: u.googleSub,
+        creadoEn: u.creadoEn,
+        actualizadoEn: ahora,
+      });
+    }
+    return Promise.resolve();
+  }
+
   actualizarDatosPersonales(
     idUsuario: string,
     nombre: NombreUsuario,

@@ -108,6 +108,7 @@ import { PrivacidadController } from './presentacion/http/privacidad.controller.
 import { UsuariosController } from './presentacion/http/usuarios.controller.js';
 import { TiendaController } from './presentacion/http/tienda.controller.js';
 import { EliminadorCuenta } from './aplicacion/eliminador-cuenta.js';
+import { LimpiadoresCuenta } from './aplicacion/limpiadores-cuenta.js';
 import { ActualizarMisDatosCasoUso } from './aplicacion/casos-uso/actualizar-mis-datos.caso-uso.js';
 import { PurgarDatosVencidosCasoUso } from './aplicacion/casos-uso/purgar-datos-vencidos.caso-uso.js';
 import { PurgaDiaria } from './presentacion/programacion/purga-diaria.js';
@@ -732,6 +733,8 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
       provide: LIMITE_ELIMINACION_CUENTA,
       useFactory: () => new LimiteEliminacionCuentaMemoria(),
     },
+    // BE-02: los módulos con datos del Cliente registran aquí su limpieza.
+    { provide: LimpiadoresCuenta, useFactory: () => new LimpiadoresCuenta() },
     {
       provide: EliminadorCuenta,
       inject: [
@@ -744,6 +747,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
         MANTENIMIENTO_BITACORA,
+        LimpiadoresCuenta,
       ],
       useFactory: (
         usuarios: UsuarioRepositorio,
@@ -755,6 +759,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
         bitacora: MantenimientoBitacora,
+        limpiadores: LimpiadoresCuenta,
       ) =>
         new EliminadorCuenta(
           usuarios,
@@ -766,6 +771,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
           unidadTrabajo,
           auditoria,
           bitacora,
+          limpiadores,
         ),
     },
     // D-71: el Cliente edita su nombre y su celular.
@@ -973,6 +979,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
   // bitácora muestra `{ id, nombre, rol }` (subfase 1.5).
   // RestablecerClaveVendedorCasoUso: para `npm run restablecer-clave-vendedor`.
   exports: [
+    LimpiadoresCuenta,
     ConsultarVendedorTiendaCasoUso,
     CrearVendedorCasoUso,
     RestablecerClaveVendedorCasoUso,

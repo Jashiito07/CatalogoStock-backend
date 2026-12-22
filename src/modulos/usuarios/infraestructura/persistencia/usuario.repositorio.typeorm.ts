@@ -127,6 +127,21 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
     );
   }
 
+  async anularClavePropia(
+    idUsuario: string,
+    hashAleatorio: string,
+    ahora: Date,
+  ): Promise<void> {
+    await this.filas.update(
+      { id: idUsuario },
+      {
+        hashClave: hashAleatorio,
+        clavePropia: false,
+        fechaActualizacion: ahora,
+      },
+    );
+  }
+
   async buscarPorGoogleSub(googleSub: string): Promise<Usuario | null> {
     const fila = await this.filas.findOneBy({ googleSub });
     return fila ? UsuarioMapeador.aDominio(fila) : null;

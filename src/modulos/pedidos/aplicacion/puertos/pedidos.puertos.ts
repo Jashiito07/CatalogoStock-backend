@@ -19,6 +19,11 @@ export interface PedidoRepositorio {
   buscarPorId(id: string): Promise<Pedido | null>;
   /** Con la fila bloqueada hasta el fin de la transacción en curso. */
   bloquearPorId(id: string): Promise<Pedido | null>;
+  /**
+   * RF-USU-06: borra de los pedidos del Cliente lo que él escribió o identifica a alguien: la nota, quién
+   * recibe (D-184) y el motivo si canceló él. Productos, montos, estados y fechas se conservan.
+   */
+  borrarDatosPersonales(idCliente: string): Promise<void>;
   /** Del más nuevo al más viejo. */
   listar(filtro: FiltroPedidos, paginacion: Paginacion): Promise<Pagina<Pedido>>;
 }
@@ -108,6 +113,14 @@ export interface CatalogosParaPedidos {
     catalogoId: string,
     codigos: readonly string[],
   ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null>;
+  /**
+   * D-185: los códigos en el catálogo **vigente hoy** de la misma marca y vendedor que `catalogoId`, aunque
+   * ese ya esté archivado; `null` si no hay uno disponible.
+   */
+  codigosVigentes(
+    catalogoId: string,
+    codigos: readonly string[],
+  ): Promise<{ catalogoId: string; idVendedor: string; codigos: CodigoParaPedido[] } | null>;
 }
 export const CATALOGOS_PARA_PEDIDOS = Symbol('CATALOGOS_PARA_PEDIDOS');
 

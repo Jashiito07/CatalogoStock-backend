@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -8,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -21,8 +23,10 @@ import {
   ListarConflictosCasoUso,
 } from '../../aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import { CrearPedidoCasoUso } from '../../aplicacion/casos-uso/crear-pedido.caso-uso.js';
+import { ResolverLineaSinPrecioCasoUso } from '../../aplicacion/casos-uso/resolver-linea-sin-precio.caso-uso.js';
 import {
   AvanzarPedidoDto,
+  CambiarCodigosDto,
   CancelarPedidoDto,
   CrearPedidoDto,
   ListarConflictosDto,
@@ -31,10 +35,12 @@ import {
   ResolverRevisionDto,
 } from './pedidos.dto.js';
 import {
+  aLinea,
   aRespuestaConCliente,
   aRespuestaConflictos,
   aRespuestaLista,
   aRespuestaPedido,
+  type RespuestaLinea,
   type RespuestaListaPedidos,
   type RespuestaPedido,
 } from './respuestas.js';
@@ -49,6 +55,7 @@ export class PedidosController {
     @Inject(CrearPedidoCasoUso) private readonly crearPedido: CrearPedidoCasoUso,
     @Inject(ConsultarPedidosCasoUso) private readonly consultar: ConsultarPedidosCasoUso,
     @Inject(CambiarPedidoCasoUso) private readonly cambiar: CambiarPedidoCasoUso,
+    @Inject(ResolverLineaSinPrecioCasoUso) private readonly lineaSinPrecio: ResolverLineaSinPrecioCasoUso,
     @Inject(ListarConflictosCasoUso) private readonly listarConflictos: ListarConflictosCasoUso,
   ) {}
 
@@ -150,5 +157,41 @@ export class PedidosController {
     @Body() cuerpo: ResolverRevisionDto,
   ): Promise<RespuestaPedido> {
     return aRespuestaPedido(await this.cambiar.resolverRevision(actor, id, cuerpo.nota));
+  }
+
+  /** D-185: cómo quedaría un producto sin precio con otros códigos; no guarda nada. */
+  @Post(':id/lineas/:idLinea/consulta')
+  @Roles('VENDEDOR')
+  @HttpCode(HttpStatus.OK)
+  async consultarCambio(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Param('idLinea', idUuid) idLinea: string,
+    @Body() cuerpo: CambiarCodigosDto,
+  ): Promise<RespuestaLinea> {
+    return aLinea(await this.lineaSinPrecio.consultar(actor, id, idLinea, cuerpo.codigos));
+  }
+
+  /** D-185: cambia un producto sin precio por otro del catálogo vigente. */
+  @Put(':id/lineas/:idLinea')
+  @Roles('VENDEDOR')
+  async cambiarLinea(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Param('idLinea', idUuid) idLinea: string,
+    @Body() cuerpo: CambiarCodigosDto,
+  ): Promise<RespuestaPedido> {
+    return aRespuestaPedido(await this.lineaSinPrecio.cambiar(actor, id, idLinea, cuerpo.codigos));
+  }
+
+  /** D-185: quita un producto sin precio. */
+  @Delete(':id/lineas/:idLinea')
+  @Roles('VENDEDOR')
+  async quitarLinea(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Param('idLinea', idUuid) idLinea: string,
+  ): Promise<RespuestaPedido> {
+    return aRespuestaPedido(await this.lineaSinPrecio.quitar(actor, id, idLinea));
   }
 }

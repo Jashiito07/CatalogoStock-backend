@@ -1,3 +1,4 @@
+import { Sesion } from '../../dominio/sesion.js';
 import { TokenGoogleInvalidoError } from '../../dominio/errores-google.js';
 import type {
   IdentidadGoogle,
@@ -7,6 +8,7 @@ import {
   AuditoriaFalsa,
   AVISO_VIGENTE,
   CONFIGURACION,
+  conCorreoVerificado,
   conGoogleSinClave,
   crearCliente,
   crearVendedor,
@@ -165,9 +167,10 @@ describe('D-83: IngresarConGoogleCasoUso', () => {
     ).rejects.toMatchObject({ codigo: 'PRIVACIDAD_NO_ACEPTADA' });
   });
 
-  it('D-183: con clave propia pide la clave, no abre sesión y deja el correo verificado', async () => {
+  it('D-183: con clave propia y correo verificado pide la clave y no abre sesión ni cambia nada', async () => {
     const { caso, usuarios, sesiones } = preparar();
-    usuarios.usuarios.push(crearCliente('id-ana', 'ana.google@gmail.com'));
+    const ana = conCorreoVerificado(crearCliente('id-ana', 'ana.google@gmail.com'));
+    usuarios.usuarios.push(ana);
 
     await expect(caso.ejecutar({ idToken: 't' })).rejects.toMatchObject({
       codigo: 'CUENTA_CON_CLAVE_PROPIA',
@@ -175,9 +178,39 @@ describe('D-83: IngresarConGoogleCasoUso', () => {
     });
 
     expect(sesiones.sesiones).toHaveLength(0);
-    expect(usuarios.usuarios).toHaveLength(1);
-    expect(usuarios.usuarios[0]?.googleSub).toBe('google-sub-123');
-    expect(usuarios.usuarios[0]?.tieneCorreoVerificado()).toBe(true);
+    expect(usuarios.usuarios).toEqual([ana]);
+  });
+
+  it('BE-04: con clave propia y correo sin verificar anula esa clave, cierra sus sesiones y entra con Google', async () => {
+    const { caso, usuarios, sesiones } = preparar();
+    const ajena = crearCliente('id-ana', 'ana.google@gmail.com');
+    usuarios.usuarios.push(ajena);
+    await sesiones.crear(
+      Sesion.iniciar({
+        id: 'sesion-ajena',
+        idUsuario: 'id-ana',
+        familia: 'familia-ajena',
+        canal: 'APP',
+        hashToken: 'hash-ajeno',
+        ahora: new RelojFalso().ahora(),
+        vidaDias: 7,
+      }),
+    );
+
+    const resultado = await caso.ejecutar({ idToken: 't' });
+
+    expect(resultado.creada).toBe(false);
+    expect(resultado.sesion.usuario.registradoConGoogle).toBe(true);
+    const cuenta = usuarios.usuarios[0];
+    expect(cuenta?.hashClave).not.toBe(ajena.hashClave);
+    expect(cuenta?.clavePropia).toBe(false);
+    expect(cuenta?.googleSub).toBe('google-sub-123');
+    expect(cuenta?.tieneCorreoVerificado()).toBe(true);
+    const vigentes = sesiones.vigentes(new RelojFalso().ahora());
+    expect(vigentes).toHaveLength(1);
+    expect(vigentes[0]?.familia).not.toBe('familia-ajena');
+    // La siguiente vez entra igual, sin pedir ninguna clave.
+    await expect(caso.ejecutar({ idToken: 't' })).resolves.toMatchObject({ creada: false });
   });
 
   it('D-183: nació con Google y cambió su clave → desde entonces se la pide', async () => {

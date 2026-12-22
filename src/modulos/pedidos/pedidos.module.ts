@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module, type OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { GENERADOR_ID, type GeneradorId } from '../../compartido/aplicacion/generador-id.puerto.js';
 import { RELOJ, type Reloj } from '../../compartido/aplicacion/reloj.puerto.js';
@@ -12,13 +12,14 @@ import { FidelidadModule, FidelidadServicio } from '../fidelidad/index.js';
 import { InventarioModule, InventarioServicio } from '../inventario/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
 import { ProductosModule, ProductosServicio } from '../productos/index.js';
-import { ConsultarResumenesUsuariosCasoUso, UsuariosModule } from '../usuarios/index.js';
+import { ConsultarResumenesUsuariosCasoUso, LimpiadoresCuenta, UsuariosModule } from '../usuarios/index.js';
 import { CambiarPedidoCasoUso } from './aplicacion/casos-uso/cambiar-pedido.caso-uso.js';
 import {
   ConsultarPedidosCasoUso,
   ListarConflictosCasoUso,
 } from './aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import { CrearPedidoCasoUso } from './aplicacion/casos-uso/crear-pedido.caso-uso.js';
+import { ResolverLineaSinPrecioCasoUso } from './aplicacion/casos-uso/resolver-linea-sin-precio.caso-uso.js';
 import { PedidosServicio } from './aplicacion/pedidos.servicio.js';
 import {
   CAMBIOS_PROCESADOS,
@@ -195,6 +196,17 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         ),
     },
     {
+      provide: ResolverLineaSinPrecioCasoUso,
+      inject: [PEDIDO_REPOSITORIO, CATALOGOS_PARA_PEDIDOS, RELOJ, UNIDAD_DE_TRABAJO, SERVICIO_AUDITORIA],
+      useFactory: (
+        pedidos: PedidoRepositorio,
+        catalogos: CatalogosParaPedidos,
+        reloj: Reloj,
+        unidadTrabajo: UnidadDeTrabajo,
+        auditoria: ServicioAuditoria,
+      ) => new ResolverLineaSinPrecioCasoUso(pedidos, catalogos, reloj, unidadTrabajo, auditoria),
+    },
+    {
       provide: PedidosServicio,
       inject: [PEDIDO_REPOSITORIO, RELOJ, SERVICIO_AUDITORIA],
       useFactory: (pedidos: PedidoRepositorio, reloj: Reloj, auditoria: ServicioAuditoria) =>
@@ -213,4 +225,14 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
     },
   ],
 })
-export class PedidosModule {}
+export class PedidosModule implements OnModuleInit {
+  constructor(
+    @Inject(LimpiadoresCuenta) private readonly limpiadores: LimpiadoresCuenta,
+    @Inject(PedidosServicio) private readonly pedidos: PedidosServicio,
+  ) {}
+
+  /** RF-USU-06: al eliminar una cuenta, sus pedidos quedan sin datos personales. */
+  onModuleInit(): void {
+    this.limpiadores.registrar(this.pedidos);
+  }
+}

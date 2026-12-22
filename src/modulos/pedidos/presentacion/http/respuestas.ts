@@ -72,7 +72,7 @@ export interface RespuestaListaPedidos {
   total: number;
 }
 
-function aLinea(linea: LineaPedido): RespuestaLinea {
+export function aLinea(linea: LineaPedido): RespuestaLinea {
   return {
     id: linea.id,
     tipo: linea.tipo,

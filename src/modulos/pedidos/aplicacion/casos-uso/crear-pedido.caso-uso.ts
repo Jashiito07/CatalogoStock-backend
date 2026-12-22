@@ -21,7 +21,6 @@ import {
 import type {
   CambiosProcesados,
   CatalogosParaPedidos,
-  CodigoParaPedido,
   Conflicto,
   ConflictosRepositorio,
   FidelidadParaPedidos,
@@ -31,6 +30,7 @@ import type {
   ProductoParaPedido,
   ProductosParaPedidos,
 } from '../puertos/pedidos.puertos.js';
+import { resolverEncargo } from '../linea-encargo.js';
 import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
 
 export interface DatosCrearPedido {
@@ -80,38 +80,6 @@ interface LineaResuelta {
   codigoNoVigente: boolean;
   /** D-137: revista en oferta 2x1 o SET de combinación (promoción del 2 %, D-173). */
   esOfertaRevista: boolean;
-}
-
-/** D-111: dos códigos forman un SET de combinación (mismo grupo y partes distintas). */
-function formanSet(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
-  return (
-    a.combinacion !== null &&
-    b.combinacion !== null &&
-    a.combinacion.grupo === b.combinacion.grupo &&
-    a.combinacion.parte !== b.combinacion.parte
-  );
-}
-
-/**
- * D-171: el 1.º y el 2.º de una oferta «2 X 1» (se pueden repetir). Solo se combinan productos de la
- * misma oferta: la misma página del catálogo y el mismo precio. Se cobra ese precio una sola vez.
- */
-function formanDosPorUno(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
-  return (
-    a.dosPorUno &&
-    b.dosPorUno &&
-    a.combinacion === null &&
-    b.combinacion === null &&
-    a.pagina === b.pagina &&
-    a.precio.esIgualA(b.precio)
-  );
-}
-
-/** Nombre de la línea: «2x1: Mango + Berry», «Set: A + B» o el del producto. */
-function nombreDeLinea(codigos: readonly CodigoParaPedido[]): string {
-  const nombres = codigos.map((c) => c.nombre).join(' + ');
-  if (codigos.length < 2) return nombres;
-  return codigos[0]?.combinacion === null ? `2x1: ${nombres}` : `Set: ${nombres}`;
 }
 
 /**
@@ -214,27 +182,16 @@ export class CrearPedidoCasoUso {
         continue;
       }
       const encontrado = await this.catalogos.codigosParaPedido(entrada.catalogoId, entrada.codigos);
-      const codigos = encontrado?.codigos ?? [];
-      const [primero, segundo] = codigos;
-      const valido =
-        primero !== undefined &&
-        codigos.length === entrada.codigos.length &&
-        (segundo === undefined
-          ? primero.combinacion === null
-          : formanSet(primero, segundo) || formanDosPorUno(primero, segundo));
-      const ordenados =
-        valido && segundo !== undefined && primero.combinacion?.parte === 2 ? [segundo, primero] : codigos;
+      const linea = resolverEncargo(entrada.codigos, encontrado?.codigos ?? []);
       resueltas.push({
         entrada,
         idVendedor: encontrado?.idVendedor ?? null,
-        nombre: !valido
-          ? `Código ${entrada.codigos.join(' + ')} (no vigente)`
-          : nombreDeLinea(ordenados),
-        regalo: valido ? ordenados.flatMap((c) => c.regalo ?? []).join(' + ').slice(0, 200) || null : null,
-        precio: valido ? primero.precio : null,
+        nombre: linea?.nombre ?? `Código ${entrada.codigos.join(' + ')} (no vigente)`,
+        regalo: linea?.regalo ?? null,
+        precio: linea?.precio ?? null,
         producto: null,
-        codigoNoVigente: !valido,
-        esOfertaRevista: valido && (ordenados.length > 1 || ordenados.some((c) => c.dosPorUno)),
+        codigoNoVigente: linea === null,
+        esOfertaRevista: linea?.esOfertaRevista ?? false,
       });
     }
     return resueltas;
