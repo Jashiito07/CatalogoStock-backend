@@ -25,6 +25,8 @@ export interface RespuestaUsuario {
   verificarCorreoAntesDe: string | null;
   /** D-85: cuándo declaró ser mayor de edad (ISO); `null` si no lo hizo. */
   mayoriaEdadDeclaradaEn: string | null;
+  /** D-178: la cuenta nació con Google; la app ofrece crear la clave con un código. */
+  registradoConGoogle: boolean;
   creadoEn: string;
 }
 
@@ -125,6 +127,7 @@ export function aRespuestaUsuario(usuario: UsuarioPublico): RespuestaUsuario {
       usuario.verificarCorreoAntesDe?.toISOString() ?? null,
     mayoriaEdadDeclaradaEn:
       usuario.mayoriaEdadDeclaradaEn?.toISOString() ?? null,
+    registradoConGoogle: usuario.registradoConGoogle,
     creadoEn: usuario.creadoEn.toISOString(),
   };
 }

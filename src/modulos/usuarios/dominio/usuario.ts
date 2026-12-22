@@ -108,6 +108,8 @@ export interface UsuarioPublico {
   verificarCorreoAntesDe: Date | null;
   /** D-85: cuándo declaró ser mayor de edad; `null` si no lo hizo. */
   mayoriaEdadDeclaradaEn: Date | null;
+  /** D-178: la cuenta nació con Google, sin una clave que la persona conozca. */
+  registradoConGoogle: boolean;
   creadoEn: Date;
 }
 
@@ -311,6 +313,19 @@ export class Usuario {
     return this.#propiedades.correoVerificadoEn !== null;
   }
 
+  /**
+   * D-178: `true` si la cuenta se creó con Google (D-83) y no solo se vinculó
+   * después. En ese caso el correo queda verificado en el mismo instante del
+   * registro; con correo y clave se verifica más tarde, con un código (D-84).
+   * No dice si la persona ya creó su clave: la app ofrece los dos caminos.
+   */
+  seRegistroConGoogle(): boolean {
+    return (
+      this.googleSub !== null &&
+      this.correoVerificadoEn?.getTime() === this.creadoEn.getTime()
+    );
+  }
+
   /** Datos que se pueden mostrar o devolver por la API. */
   aPublico(): UsuarioPublico {
     return {
@@ -328,6 +343,7 @@ export class Usuario {
         ? null
         : this.limiteVerificacionCorreo,
       mayoriaEdadDeclaradaEn: this.mayoriaEdadDeclaradaEn,
+      registradoConGoogle: this.seRegistroConGoogle(),
       creadoEn: this.creadoEn,
     };
   }

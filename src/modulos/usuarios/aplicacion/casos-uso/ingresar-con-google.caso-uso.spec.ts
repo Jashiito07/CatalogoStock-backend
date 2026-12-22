@@ -127,6 +127,7 @@ describe('D-83: IngresarConGoogleCasoUso', () => {
     expect(cliente?.hashClave).toMatch(/^hash:/);
     expect(sesiones.sesiones).toHaveLength(1);
     expect(resultado.sesion.usuario.correoVerificadoEn).toBeInstanceOf(Date);
+    expect(resultado.sesion.usuario.registradoConGoogle).toBe(true);
     expect(
       auditoria.registradas.map((r) => [
         r.actividad.accion,
