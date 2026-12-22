@@ -15,8 +15,8 @@ export const MAXIMO_CAMBIOS_ZONA = 50;
 
 export const MENSAJE_CAMBIOS_ZONA_INVALIDOS = `Envía de 1 a ${MAXIMO_CAMBIOS_ZONA} cambios { idCodigo, pagina?, zona?, color?, recorte? } (al menos uno), sin repetir códigos.`;
 
-/** D-169: la página del cambio no es una donde aparece el código. */
-export const MENSAJE_PAGINA_SIN_CODIGO = 'El código no aparece en esa página de la revista.';
+/** D-169, D-181: la página del cambio no es una donde aparece el código, ni la de enfrente. */
+export const MENSAJE_PAGINA_SIN_CODIGO = 'El código no aparece en esa página de la revista ni en la de enfrente.';
 
 const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -104,7 +104,8 @@ export class AjustarZonasCatalogoCasoUso {
         antes.push(actual);
         if (cambio.pagina !== undefined && cambio.pagina !== actual.pagina) {
           // D-169: el botón de otra página donde aparece el código se mueve solo allí y queda fijo.
-          if (!actual.apareceEn(cambio.pagina)) {
+          // D-181: también en la página de enfrente, si existe en la revista.
+          if (!actual.admiteBotonEn(cambio.pagina) || (catalogo.totalPaginas !== null && cambio.pagina > catalogo.totalPaginas)) {
             throw errorDeCampo('cambios', MENSAJE_PAGINA_SIN_CODIGO);
           }
           const enLaPagina = actual.conAjusteEn(cambio.pagina, { zona: cambio.zona, recorte: cambio.recorte });

@@ -269,6 +269,12 @@ function precioNormalCoherente(precio: string | null, precioNormal: string | nul
 /** Notas de la oferta que no son un problema del lector: sobreviven a la corrección. */
 const NOTAS_DE_OFERTA: ReadonlySet<string> = new Set(['OFERTA_DOS_POR_UNO', 'SET_COMBINACION']);
 
+/** D-181: la otra página de la revista abierta (la portada va sola; después, 2-3, 4-5…). */
+const paginaDeEnfrente = (pagina: number): number => (pagina % 2 === 0 ? pagina + 1 : pagina - 1);
+
+const enOrden = (ubicaciones: readonly UbicacionCodigo[]): UbicacionCodigo[] =>
+  ubicaciones.toSorted((a, b) => a.pagina - b.pagina);
+
 export class CodigoCatalogo {
   private constructor(private readonly datos: DatosCodigoCatalogo) {}
 
@@ -358,6 +364,11 @@ export class CodigoCatalogo {
       const fija = anterior.ubicaciones.find((a) => a.pagina === u.pagina && a.botonFijo === true);
       return fija ?? u;
     });
+    // D-181: y los que puso en la página de enfrente, donde el PDF no tiene impreso el código.
+    datos.ubicaciones = enOrden([
+      ...datos.ubicaciones,
+      ...anterior.ubicaciones.filter((a) => a.botonFijo === true && !this.apareceEn(a.pagina)),
+    ]);
     if (anterior.corregido) {
       datos.nombre = anterior.nombre;
       datos.descripcion = anterior.descripcion;
@@ -441,15 +452,26 @@ export class CodigoCatalogo {
   }
 
   /**
+   * D-181: el botón puede ir en esa página: donde está impreso el código o la de enfrente en la
+   * revista abierta (el frasco en la izquierda y su código en la derecha, C13 p. 26 y 27).
+   */
+  admiteBotonEn(pagina: number): boolean {
+    return this.apareceEn(pagina) || (pagina > 1 && this.apareceEn(paginaDeEnfrente(pagina)));
+  }
+
+  /**
    * D-169: el Vendedor mueve (`zona`/`recorte`) o quita (`zona: null`) el botón «Pedir» de este
    * código en otra página donde aparece; ese botón queda fijo allí. `undefined` no cambia el valor.
-   * Instancia nueva.
+   * D-181: en la página de enfrente, donde no está impreso, se agrega. Instancia nueva.
    */
   conAjusteEn(pagina: number, cambios: { zona?: unknown; recorte?: unknown }): CodigoCatalogo {
+    const ubicaciones = this.apareceEn(pagina)
+      ? this.ubicaciones
+      : enOrden([...this.ubicaciones, { pagina, zona: null, recorte: null }]);
     return new CodigoCatalogo({
       ...this.datos,
       advertencias: [...this.datos.advertencias],
-      ubicaciones: this.ubicaciones.map((u) =>
+      ubicaciones: ubicaciones.map((u) =>
         u.pagina === pagina
           ? {
               ...u,
@@ -493,7 +515,7 @@ export class CodigoCatalogo {
       nuevo = nuevo.conZona(ajuste.boton.zona).conAspecto({ recorte: ajuste.boton.recorte }).conBotonFijo();
     }
     for (const { pagina, zona, recorte } of ajuste.otras) {
-      if (pagina !== this.pagina && nuevo.apareceEn(pagina)) nuevo = nuevo.conAjusteEn(pagina, { zona, recorte });
+      if (pagina !== this.pagina && nuevo.admiteBotonEn(pagina)) nuevo = nuevo.conAjusteEn(pagina, { zona, recorte });
     }
     return nuevo.conAspecto({ color: ajuste.color, muestra: ajuste.pagina === this.pagina ? ajuste.muestra : undefined });
   }
