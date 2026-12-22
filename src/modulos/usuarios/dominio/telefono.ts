@@ -1,13 +1,16 @@
 import { errorDeCampo } from './error-campo.js';
 
 export const MENSAJE_TELEFONO_INVALIDO =
-  'Ingrese un celular de Ecuador válido, por ejemplo 0991234567.';
+  'Escribe un celular válido: 0991234567 si es de Ecuador o, si es de otro país, con el signo + y su código, por ejemplo +34612345678.';
 
 /** Celular nacional: `09` seguido de 8 dígitos (9 dígitos en total). */
 const FORMATO_NACIONAL = /^09(\d{8})$/;
 
 /** Celular internacional E.164 de Ecuador: `+5939` seguido de 8 dígitos. */
 const FORMATO_E164 = /^\+5939(\d{8})$/;
+
+/** Número de otro país en E.164: `+`, código del país y número (de 8 a 15 dígitos en total). */
+const FORMATO_OTRO_PAIS = /^\+(?!593)[1-9]\d{7,14}$/;
 
 /** Teléfono anonimizado de una cuenta eliminada (RF-USU-06): `+000` y 9 dígitos. */
 const FORMATO_ANONIMO = /^\+000\d{9}$/;
@@ -16,11 +19,11 @@ const FORMATO_ANONIMO = /^\+000\d{9}$/;
 const SEPARADORES = /[\s-]/g;
 
 /**
- * Objeto de valor del teléfono (D-14): solo celulares de Ecuador.
+ * Objeto de valor del teléfono (D-14; D-184: también de otros países).
  *
- * Acepta `09XXXXXXXX` o `+5939XXXXXXXX`, ignorando espacios y guiones, y se
- * guarda siempre en formato E.164 `+5939XXXXXXXX`, listo para WhatsApp
- * (RF-WAP-03). Rechaza teléfonos fijos y números de otros países.
+ * Acepta un celular de Ecuador (`09XXXXXXXX` o `+5939XXXXXXXX`) o un número de otro país con su código
+ * (`+34…` o `0034…`), ignorando espacios y guiones, y se guarda siempre en formato E.164, listo para
+ * WhatsApp (RF-WAP-03). De Ecuador rechaza los teléfonos fijos.
  */
 export class Telefono {
   private constructor(readonly valor: string) {}
@@ -29,7 +32,7 @@ export class Telefono {
     if (typeof entrada !== 'string') {
       throw errorDeCampo('telefono', MENSAJE_TELEFONO_INVALIDO);
     }
-    const limpio = entrada.replace(SEPARADORES, '');
+    const limpio = entrada.replace(SEPARADORES, '').replace(/^00(?=[1-9])/, '+');
     const nacional = FORMATO_NACIONAL.exec(limpio);
     if (nacional) {
       return new Telefono(`+5939${nacional[1]}`);
@@ -38,7 +41,14 @@ export class Telefono {
     if (internacional) {
       return new Telefono(`+5939${internacional[1]}`);
     }
+    if (FORMATO_OTRO_PAIS.test(limpio)) {
+      return new Telefono(limpio);
+    }
     throw errorDeCampo('telefono', MENSAJE_TELEFONO_INVALIDO);
+  }
+
+  esDeEcuador(): boolean {
+    return FORMATO_E164.test(this.valor);
   }
 
   /**

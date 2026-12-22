@@ -43,6 +43,10 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
     estado: fila.estado as EstadoPedido,
     enRevision: fila.enRevision,
     nota: fila.nota,
+    destinatario:
+      fila.destinatarioNombre !== null && fila.destinatarioTelefono !== null && fila.destinatarioCiudad !== null
+        ? { nombre: fila.destinatarioNombre, telefono: fila.destinatarioTelefono, ciudad: fila.destinatarioCiudad }
+        : null,
     notaRevision: fila.notaRevision,
     creadoEnDispositivo: fila.creadoEnDispositivo,
     creadoEn: fila.creadoEn,
@@ -63,6 +67,7 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
           catalogoId: l.idCatalogo,
           codigos: l.codigos === null ? [] : l.codigos.split('+'),
           nombre: l.nombre,
+          regalo: l.regalo,
           precioUnitario: dinero(l.precioUnitario),
           cantidad: l.cantidad,
           cantidadReservada: l.cantidadReservada,
@@ -110,6 +115,9 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
         estado: pedido.estado,
         enRevision: pedido.enRevision,
         nota: pedido.nota,
+        destinatarioNombre: pedido.destinatario?.nombre ?? null,
+        destinatarioTelefono: pedido.destinatario?.telefono ?? null,
+        destinatarioCiudad: pedido.destinatario?.ciudad ?? null,
         notaRevision: pedido.notaRevision,
         creadoEnDispositivo: pedido.creadoEnDispositivo,
         creadoEn: pedido.creadoEn,
@@ -133,6 +141,7 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
           idCatalogo: l.catalogoId,
           codigos: l.tipo === 'ENCARGO' ? l.codigos.join('+') : null,
           nombre: l.nombre,
+          regalo: l.regalo ?? null,
           precioUnitario: l.precioUnitario?.aTexto() ?? null,
           cantidad: l.cantidad,
           cantidadReservada: l.cantidadReservada,

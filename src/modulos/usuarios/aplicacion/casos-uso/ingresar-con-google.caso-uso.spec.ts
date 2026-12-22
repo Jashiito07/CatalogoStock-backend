@@ -7,7 +7,7 @@ import {
   AuditoriaFalsa,
   AVISO_VIGENTE,
   CONFIGURACION,
-  conCorreoVerificado,
+  conGoogleSinClave,
   crearCliente,
   crearVendedor,
   desactivar,
@@ -165,27 +165,34 @@ describe('D-83: IngresarConGoogleCasoUso', () => {
     ).rejects.toMatchObject({ codigo: 'PRIVACIDAD_NO_ACEPTADA' });
   });
 
-  it('Cliente existente con el mismo correo: vincula Google, verifica el correo y abre la sesión (200)', async () => {
+  it('D-183: con clave propia pide la clave, no abre sesión y deja el correo verificado', async () => {
     const { caso, usuarios, sesiones } = preparar();
     usuarios.usuarios.push(crearCliente('id-ana', 'ana.google@gmail.com'));
 
-    const resultado = await caso.ejecutar({ idToken: 't' });
+    await expect(caso.ejecutar({ idToken: 't' })).rejects.toMatchObject({
+      codigo: 'CUENTA_CON_CLAVE_PROPIA',
+      detalles: { correo: 'ana.google@gmail.com' },
+    });
 
-    expect(resultado.creada).toBe(false);
+    expect(sesiones.sesiones).toHaveLength(0);
     expect(usuarios.usuarios).toHaveLength(1);
     expect(usuarios.usuarios[0]?.googleSub).toBe('google-sub-123');
     expect(usuarios.usuarios[0]?.tieneCorreoVerificado()).toBe(true);
-    expect(resultado.sesion.usuario.correoVerificadoEn).toBeInstanceOf(Date);
-    expect(sesiones.sesiones).toHaveLength(1);
   });
 
-  it('un Cliente ya vinculado y verificado ingresa sin volver a vincular', async () => {
+  it('D-183: nació con Google y cambió su clave → desde entonces se la pide', async () => {
     const { caso, usuarios } = preparar();
-    const vinculado = conCorreoVerificado(
-      crearCliente('id-ana', 'otro@correo.com'),
-    );
-    usuarios.usuarios.push(vinculado);
-    await usuarios.vincularGoogle('id-ana', 'google-sub-123', new Date());
+    usuarios.usuarios.push(conGoogleSinClave('id-ana', 'ana.google@gmail.com', 'google-sub-123'));
+    await caso.ejecutar({ idToken: 't' });
+    await usuarios.actualizarClave('id-ana', 'hash:nueva', new Date());
+    await expect(caso.ejecutar({ idToken: 't' })).rejects.toMatchObject({
+      codigo: 'CUENTA_CON_CLAVE_PROPIA',
+    });
+  });
+
+  it('sin clave propia ingresa con Google, aunque su correo de Google cambie', async () => {
+    const { caso, usuarios } = preparar();
+    usuarios.usuarios.push(conGoogleSinClave('id-ana', 'otro@correo.com', 'google-sub-123'));
 
     const resultado = await caso.ejecutar({ idToken: 't' });
     expect(resultado.sesion.usuario.id).toBe('id-ana');

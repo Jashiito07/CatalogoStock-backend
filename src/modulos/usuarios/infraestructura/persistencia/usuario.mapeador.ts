@@ -19,6 +19,7 @@ export const UsuarioMapeador = {
           ? Telefono.crear(fila.telefono)
           : Telefono.deCuentaEliminada(fila.telefono),
       hashClave: fila.hashClave,
+      clavePropia: fila.clavePropia,
       rol: crearRol(fila.rol),
       activo: fila.activo,
       privacidadAceptadaEn: fila.fechaAceptacionPrivacidad,
@@ -44,6 +45,7 @@ export const UsuarioMapeador = {
     fila.correo = usuario.correo.valor;
     fila.telefono = usuario.telefono.valor;
     fila.hashClave = usuario.hashClave;
+    fila.clavePropia = usuario.clavePropia;
     fila.rol = usuario.rol;
     fila.activo = usuario.activo;
     fila.fechaAceptacionPrivacidad = usuario.privacidadAceptadaEn;

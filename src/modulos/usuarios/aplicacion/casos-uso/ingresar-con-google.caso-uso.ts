@@ -7,6 +7,7 @@ import { Correo } from '../../dominio/correo.js';
 import { CuentaDesactivadaError } from '../../dominio/errores-autenticacion.js';
 import {
   CorreoGoogleNoVerificadoError,
+  CuentaConClavePropiaError,
   RegistroIncompletoError,
   TokenGoogleInvalidoError,
   VendedorConGoogleError,
@@ -61,7 +62,9 @@ export interface ResultadoIngresoGoogle {
  *    Si Google no confirma el correo → 422 `CORREO_GOOGLE_NO_VERIFICADO`.
  * 2. Cuenta existente (por `google_sub` o por el mismo correo):
  *    - Vendedor → 403; desactivada → 403 `CUENTA_DESACTIVADA`;
- *    - Cliente: vincula la cuenta de Google, marca el correo verificado y
+ *    - Cliente con clave propia (D-183) → 409 `CUENTA_CON_CLAVE_PROPIA`: ingresa con ella. Google ya
+ *      confirmó su correo, así que queda verificado y puede usar «Olvidé mi clave»;
+ *    - Cliente sin clave propia: vincula la cuenta de Google, marca el correo verificado y
  *      abre la sesión (`SESION_INICIADA` con `metodo: GOOGLE`).
  * 3. Cuenta nueva:
  *    - sin los datos del registro → 422 `REGISTRO_INCOMPLETO` con el nombre y
@@ -128,6 +131,12 @@ export class IngresarConGoogleCasoUso {
       throw new CuentaDesactivadaError();
     }
     const ahora = this.reloj.ahora();
+    if (usuario.clavePropia) {
+      if (!usuario.tieneCorreoVerificado()) {
+        await this.usuarios.vincularGoogle(usuario.id, identidad.sub, ahora);
+      }
+      throw new CuentaConClavePropiaError(usuario.correo.valor);
+    }
     const { sesion, tokenRenovacion } = this.nuevaSesion(usuario.id, ahora);
     await this.unidadTrabajo.ejecutar(async () => {
       if (

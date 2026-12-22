@@ -65,6 +65,7 @@ export class PedidosController {
       idCambio: cuerpo.idCambio,
       creadoEnDispositivo: cuerpo.creadoEnDispositivo,
       nota: cuerpo.nota,
+      destinatario: cuerpo.destinatario,
       lineas: cuerpo.lineas,
       usarPremio: cuerpo.usarPremio,
     });

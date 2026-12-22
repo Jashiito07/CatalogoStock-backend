@@ -6,11 +6,13 @@ import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructur
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import { CambioDuplicadoError } from '../../dominio/errores-pedidos.js';
 import {
+  type Destinatario,
   type LineaEntrada,
   type LineaPedido,
   numeroLegible,
   Pedido,
   porcentajePromocionDe,
+  validarDestinatario,
   validarFechaDispositivo,
   validarIdCambio,
   validarLineas,
@@ -36,6 +38,8 @@ export interface DatosCrearPedido {
   idCambio: unknown;
   creadoEnDispositivo: unknown;
   nota?: unknown;
+  /** D-184: `{ nombre, telefono, ciudad }` de quien recibe, si es para otra persona. */
+  destinatario?: unknown;
   lineas: unknown;
   /** FID (D-99): el Cliente quiere usar su premio de fidelidad en este pedido. */
   usarPremio?: unknown;
@@ -68,6 +72,8 @@ interface LineaResuelta {
   entrada: LineaEntrada;
   idVendedor: string | null;
   nombre: string;
+  /** D-182: lo que trae gratis según la revista. */
+  regalo?: string | null;
   precio: LineaPedido['precioUnitario'];
   /** Para reservar (solo inmediata con producto válido). */
   producto: ProductoParaPedido | null;
@@ -139,6 +145,7 @@ export class CrearPedidoCasoUso {
     const ahora = this.reloj.ahora();
     const creadoEnDispositivo = validarFechaDispositivo(datos.creadoEnDispositivo, ahora);
     const nota = validarNota(datos.nota);
+    const destinatario = validarDestinatario(datos.destinatario);
     const lineas = validarLineas(datos.lineas);
     const usarPremio = validarUsarPremio(datos.usarPremio);
 
@@ -158,7 +165,7 @@ export class CrearPedidoCasoUso {
 
     try {
       const pedido = await this.unidadTrabajo.ejecutar(() =>
-        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, nota, resueltas, usarPremio),
+        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, { nota, destinatario }, resueltas, usarPremio),
       );
       return { pedido, creado: true };
     } catch (error) {
@@ -223,6 +230,7 @@ export class CrearPedidoCasoUso {
         nombre: !valido
           ? `Código ${entrada.codigos.join(' + ')} (no vigente)`
           : nombreDeLinea(ordenados),
+        regalo: valido ? ordenados.flatMap((c) => c.regalo ?? []).join(' + ').slice(0, 200) || null : null,
         precio: valido ? primero.precio : null,
         producto: null,
         codigoNoVigente: !valido,
@@ -238,7 +246,7 @@ export class CrearPedidoCasoUso {
     idCliente: string,
     idVendedor: string,
     creadoEnDispositivo: Date,
-    nota: string | null,
+    { nota, destinatario }: { nota: string | null; destinatario: Destinatario | null },
     resueltas: readonly LineaResuelta[],
     usarPremio: boolean,
   ): Promise<Pedido> {
@@ -291,6 +299,7 @@ export class CrearPedidoCasoUso {
         catalogoId: entrada.tipo === 'ENCARGO' ? entrada.catalogoId : null,
         codigos: entrada.tipo === 'ENCARGO' ? [...entrada.codigos] : [],
         nombre: linea.nombre.slice(0, 200),
+        regalo: linea.regalo ?? null,
         precioUnitario: linea.precio,
         cantidad: entrada.cantidad,
         cantidadReservada: reservada,
@@ -311,6 +320,7 @@ export class CrearPedidoCasoUso {
       idCliente,
       idVendedor,
       nota,
+      destinatario,
       creadoEnDispositivo,
       creadoEn: ahora,
       lineas,

@@ -17,6 +17,10 @@ export class CrearPedidoDto {
   @Allow()
   nota?: unknown;
 
+  /** D-184: `{ nombre, telefono, ciudad }` de quien recibe (opcional). */
+  @Allow()
+  destinatario?: unknown;
+
   @Allow()
   lineas: unknown;
 

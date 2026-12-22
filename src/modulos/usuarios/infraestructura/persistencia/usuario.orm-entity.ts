@@ -22,8 +22,8 @@ import { ROLES, type Rol } from '../../dominio/rol.js';
 // RF-USU-06: una cuenta eliminada queda con un teléfono anonimizado (`+000` y
 // 9 dígitos, no es un celular válido) y siempre inactiva.
 @Check(
-  'ck_usuarios_telefono_celular_ecuador',
-  `telefono ~ '^\\+5939[0-9]{8}$' OR (eliminado_en IS NOT NULL AND telefono ~ '^\\+000[0-9]{9}$')`,
+  'ck_usuarios_telefono',
+  `telefono ~ '^\\+5939[0-9]{8}$' OR (telefono ~ '^\\+[1-9][0-9]{7,14}$' AND telefono !~ '^\\+593') OR (eliminado_en IS NOT NULL AND telefono ~ '^\\+000[0-9]{9}$')`,
 )
 @Check(
   'ck_usuarios_eliminado_inactivo',
@@ -53,13 +53,17 @@ export class UsuarioOrmEntity {
   @Column({ type: 'varchar', length: 254 })
   correo: string;
 
-  /** Celular de Ecuador en E.164: `+5939XXXXXXXX` (D-14). */
-  @Column({ type: 'varchar', length: 13 })
+  /** Celular en E.164: `+5939XXXXXXXX` o de otro país (D-14, D-184). */
+  @Column({ type: 'varchar', length: 16 })
   telefono: string;
 
   /** Hash bcrypt (60 caracteres); nunca la clave (RNF-02). */
   @Column({ name: 'hash_clave', type: 'varchar', length: 100 })
   hashClave: string;
+
+  /** D-183: la persona conoce su clave (la creó o la cambió). `false`: nació con Google y no tiene una. */
+  @Column({ name: 'clave_propia', type: 'boolean', default: true })
+  clavePropia: boolean;
 
   @Column({ type: 'enum', enum: ROLES, enumName: 'rol_usuario' })
   rol: Rol;

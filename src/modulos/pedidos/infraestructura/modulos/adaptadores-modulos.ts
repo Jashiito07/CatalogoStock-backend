@@ -54,6 +54,15 @@ export function nombreConTono(nombre: string, descripcion: string | null): strin
   return tono === undefined || nombre.toLowerCase().includes(tono.toLowerCase()) ? nombre : `${nombre} – ${tono}`;
 }
 
+const REGALO_EN_DESCRIPCION = /¡GRATIS!\s+(.+?)\.(?:\s+Cont\.\s*([\d.,]+\s*(?:ml|g))\b)?/u;
+
+/** D-182: «¡GRATIS! Loción Perfumada. Cont. 200 ml.» → «Loción Perfumada, 200 ml»; `null` si no trae nada. */
+export function regaloDe(descripcion: string | null): string | null {
+  const [, nombre, contenido] = REGALO_EN_DESCRIPCION.exec(descripcion ?? '') ?? [];
+  if (nombre === undefined) return null;
+  return (contenido === undefined ? nombre : `${nombre}, ${contenido}`).slice(0, 200);
+}
+
 export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
   constructor(private readonly catalogos: CatalogosServicio) {}
 
@@ -75,6 +84,7 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
                 codigo: c.codigo,
                 nombre: nombreConTono(c.nombre, c.descripcion),
                 precio: Dinero.desdeTexto(c.precio),
+                regalo: regaloDe(c.descripcion),
                 combinacion: c.combinacion,
                 dosPorUno: c.advertencias.includes('OFERTA_DOS_POR_UNO'),
                 pagina: c.pagina,

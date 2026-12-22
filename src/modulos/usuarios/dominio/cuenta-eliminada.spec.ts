@@ -20,13 +20,13 @@ describe('RF-USU-06 / PA-21: datos anonimizados de la cuenta eliminada', () => {
     const a = datosAnonimosDe(ID_A);
     expect(a.telefono).toMatch(/^\+000\d{9}$/);
     expect(datosAnonimosDe(ID_B).telefono).not.toBe(a.telefono);
-    expect(() => Telefono.crear(a.telefono)).toThrow('celular de Ecuador');
+    expect(() => Telefono.crear(a.telefono)).toThrow('celular válido');
     expect(Telefono.deCuentaEliminada(a.telefono).valor).toBe(a.telefono);
   });
 
   it('solo se acepta el formato anonimizado como teléfono de una cuenta eliminada', () => {
-    expect(() => Telefono.deCuentaEliminada('+593991234567')).toThrow('celular de Ecuador');
-    expect(() => Telefono.deCuentaEliminada('0991234567')).toThrow('celular de Ecuador');
+    expect(() => Telefono.deCuentaEliminada('+593991234567')).toThrow('celular válido');
+    expect(() => Telefono.deCuentaEliminada('0991234567')).toThrow('celular válido');
   });
 
   it('el usuario sabe si está eliminado según eliminadoEn', () => {

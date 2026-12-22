@@ -87,6 +87,36 @@ export function validarNota(entrada: unknown, campo = 'nota'): string | null {
   return recortada === '' ? null : recortada;
 }
 
+/** D-184: quién recibe el pedido en Ecuador cuando es para otra persona. */
+export interface Destinatario {
+  readonly nombre: string;
+  /** Celular de Ecuador en E.164. */
+  readonly telefono: string;
+  readonly ciudad: string;
+}
+
+export const MENSAJE_DESTINATARIO_NOMBRE = 'Escribe el nombre de quien recibe (de 2 a 100 caracteres).';
+export const MENSAJE_DESTINATARIO_TELEFONO =
+  'Escribe el celular de Ecuador de quien recibe, por ejemplo 0991234567.';
+export const MENSAJE_DESTINATARIO_CIUDAD = 'Escribe la ciudad de Ecuador donde se entrega (de 2 a 80 caracteres).';
+
+/** Sin datos → `null` (el pedido es para quien lo hace). Con datos, los tres son obligatorios. */
+export function validarDestinatario(entrada: unknown): Destinatario | null {
+  if (entrada === undefined || entrada === null) return null;
+  const datos = (typeof entrada === 'object' ? entrada : {}) as Record<string, unknown>;
+  const texto = (campo: string, maximo: number, mensaje: string): string => {
+    const valor = datos[campo];
+    const limpio = typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';
+    if ([...limpio].length < 2 || [...limpio].length > maximo) throw errorDeCampo(`destinatario.${campo}`, mensaje);
+    return limpio;
+  };
+  const nombre = texto('nombre', 100, MENSAJE_DESTINATARIO_NOMBRE);
+  const numero = String(typeof datos['telefono'] === 'string' ? datos['telefono'] : '').replace(/[\s-]/g, '');
+  const celular = /^(?:0|\+593)(9\d{8})$/.exec(numero)?.[1];
+  if (celular === undefined) throw errorDeCampo('destinatario.telefono', MENSAJE_DESTINATARIO_TELEFONO);
+  return { nombre, telefono: `+593${celular}`, ciudad: texto('ciudad', 80, MENSAJE_DESTINATARIO_CIUDAD) };
+}
+
 export function validarNotaRevision(entrada: unknown): string {
   const nota = typeof entrada === 'string' ? validarNota(entrada) : null;
   if (nota === null || [...nota].length < NOTA_REVISION_MINIMA) {
@@ -200,6 +230,8 @@ export interface LineaPedido {
   readonly codigos: readonly string[];
   /** Copia del servidor al recibir (PA-07). */
   readonly nombre: string;
+  /** D-182: lo que el producto trae gratis según la revista («Loción Perfumada, 200 ml»); uno por unidad. */
+  readonly regalo?: string | null;
   /** Precio del servidor; `null` en una línea `CODIGO_NO_VIGENTE` (no suma al total). */
   readonly precioUnitario: Dinero | null;
   readonly cantidad: number;
@@ -295,6 +327,8 @@ export interface DatosPedido {
   estado: EstadoPedido;
   enRevision: boolean;
   nota: string | null;
+  /** D-184: `null` o ausente si el pedido es para quien lo hace. */
+  destinatario?: Destinatario | null;
   notaRevision: string | null;
   creadoEnDispositivo: Date;
   creadoEn: Date;
@@ -358,6 +392,9 @@ export class Pedido {
   }
   get nota(): string | null {
     return this.datos.nota;
+  }
+  get destinatario(): Destinatario | null {
+    return this.datos.destinatario ?? null;
   }
   get notaRevision(): string | null {
     return this.datos.notaRevision;

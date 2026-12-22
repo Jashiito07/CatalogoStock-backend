@@ -134,6 +134,7 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
         correo: u.correo,
         telefono: u.telefono,
         hashClave: u.hashClave,
+        clavePropia: u.clavePropia,
         rol: u.rol,
         activo: u.activo,
         privacidadAceptadaEn: u.privacidadAceptadaEn,
@@ -200,6 +201,7 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
         correo: u.correo,
         telefono,
         hashClave: u.hashClave,
+        clavePropia: u.clavePropia,
         rol: u.rol,
         activo: u.activo,
         privacidadAceptadaEn: u.privacidadAceptadaEn,
@@ -231,6 +233,7 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
         correo: u.correo,
         telefono: u.telefono,
         hashClave: u.hashClave,
+        clavePropia: u.clavePropia,
         rol: u.rol,
         activo: u.activo,
         privacidadAceptadaEn: u.privacidadAceptadaEn,
@@ -260,6 +263,7 @@ export class UsuarioRepositorioEnMemoria implements UsuarioRepositorio {
       correo: u.correo,
       telefono: u.telefono,
       hashClave: u.hashClave,
+        clavePropia: u.clavePropia,
       rol: u.rol,
       activo,
       privacidadAceptadaEn: u.privacidadAceptadaEn,
@@ -760,6 +764,7 @@ export function desactivar(usuario: Usuario): Usuario {
     correo: usuario.correo,
     telefono: usuario.telefono,
     hashClave: usuario.hashClave,
+    clavePropia: usuario.clavePropia,
     rol: usuario.rol,
     activo: false,
     privacidadAceptadaEn: usuario.privacidadAceptadaEn,
@@ -781,6 +786,7 @@ export function conCorreoVerificado(
     correo: usuario.correo,
     telefono: usuario.telefono,
     hashClave: usuario.hashClave,
+    clavePropia: usuario.clavePropia,
     rol: usuario.rol,
     activo: usuario.activo,
     privacidadAceptadaEn: usuario.privacidadAceptadaEn,
@@ -807,4 +813,19 @@ export class EnviadorCorreoFalso implements EnviadorCorreo {
     this.enviados.push(structuredClone(mensaje));
     return Promise.resolve();
   }
+}
+
+/** D-183: cuenta que nació con Google y no tiene una clave que la persona conozca. */
+export function conGoogleSinClave(id: string, correo: string, googleSub: string): Usuario {
+  const u = crearCliente(id, correo);
+  return Usuario.crearCliente({
+    id: u.id,
+    nombre: u.nombre,
+    correo: u.correo,
+    telefono: u.telefono,
+    hashClave: u.hashClave,
+    versionPrivacidad: AVISO_VIGENTE.version,
+    googleSub,
+    ahora: INICIO,
+  });
 }

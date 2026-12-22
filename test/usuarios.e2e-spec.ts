@@ -199,17 +199,17 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
       expect(await contar('usuarios')).toBe(0);
     });
 
-    it('D-14: un fijo o un número extranjero → 400 en telefono', async () => {
+    it('D-14: un fijo → 400 en telefono', async () => {
       const respuesta = await registrar({
         ...REGISTRO_VALIDO,
-        telefono: '+12025550123',
+        telefono: '052123456',
       }).expect(400);
 
       expect(respuesta.body.detalles.errores).toEqual([
         {
           campo: 'telefono',
           errores: [
-            'Ingrese un celular de Ecuador válido, por ejemplo 0991234567.',
+            'Escribe un celular válido: 0991234567 si es de Ecuador o, si es de otro país, con el signo + y su código, por ejemplo +34612345678.',
           ],
         },
       ]);

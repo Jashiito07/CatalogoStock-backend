@@ -94,6 +94,8 @@ export interface CodigoParaPedido {
   codigo: string;
   nombre: string;
   precio: Dinero;
+  /** D-182: lo que trae gratis según la revista; ausente o `null` si nada. */
+  regalo?: string | null;
   combinacion: { grupo: string; parte: 1 | 2 } | null;
   /** Oferta 2x1 de la revista: se paga uno y se llevan dos (D-171; D-173: su promoción es del 2 %). */
   dosPorUno: boolean;

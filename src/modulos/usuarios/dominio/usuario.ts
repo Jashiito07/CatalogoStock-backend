@@ -12,6 +12,8 @@ export interface PropiedadesUsuario {
   telefono: Telefono;
   /** Hash adaptativo de la clave (RNF-02). Nunca la clave en texto plano. */
   hashClave: string;
+  /** D-183: la persona conoce su clave; `false` si nació con Google y no ha creado una. */
+  clavePropia: boolean;
   rol: Rol;
   activo: boolean;
   /** `null` solo para el Vendedor creado por el comando semilla (contrato de usuarios). */
@@ -53,12 +55,14 @@ const MILISEGUNDOS_POR_DIA = 24 * 60 * 60 * 1000;
  */
 export type PropiedadesReconstituirUsuario = Omit<
   PropiedadesUsuario,
+  | 'clavePropia'
   | 'eliminadoEn'
   | 'fechaNacimiento'
   | 'limiteVerificacionCorreo'
   | 'googleSub'
   | 'mayoriaEdadDeclaradaEn'
 > & {
+  clavePropia?: boolean;
   eliminadoEn?: Date | null;
   fechaNacimiento?: FechaNacimiento | null;
   limiteVerificacionCorreo?: Date | null;
@@ -154,6 +158,7 @@ export class Usuario {
       correo: datos.correo,
       telefono: datos.telefono,
       hashClave: datos.hashClave,
+      clavePropia: !conGoogle,
       rol: 'CLIENTE',
       activo: true,
       privacidadAceptadaEn: datos.ahora,
@@ -185,6 +190,7 @@ export class Usuario {
       correo: datos.correo,
       telefono: datos.telefono,
       hashClave: datos.hashClave,
+      clavePropia: true,
       rol: 'VENDEDOR',
       activo: true,
       privacidadAceptadaEn: null,
@@ -204,6 +210,7 @@ export class Usuario {
   static reconstituir(propiedades: PropiedadesReconstituirUsuario): Usuario {
     return new Usuario({
       ...propiedades,
+      clavePropia: propiedades.clavePropia ?? true,
       eliminadoEn: propiedades.eliminadoEn ?? null,
       fechaNacimiento: propiedades.fechaNacimiento ?? null,
       limiteVerificacionCorreo: propiedades.limiteVerificacionCorreo ?? null,
@@ -230,6 +237,10 @@ export class Usuario {
 
   get hashClave(): string {
     return this.#propiedades.hashClave;
+  }
+
+  get clavePropia(): boolean {
+    return this.#propiedades.clavePropia;
   }
 
   get rol(): Rol {
