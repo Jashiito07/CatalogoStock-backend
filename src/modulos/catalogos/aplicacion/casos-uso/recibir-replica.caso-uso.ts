@@ -6,6 +6,7 @@ import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import {
   type AjusteReplica,
   type CodigoCatalogo,
+  esIdFoto,
   validarCodigoCatalogo,
   validarColor,
   validarDescripcionCodigo,
@@ -68,6 +69,10 @@ function ajusteDe(entrada: unknown): AjusteReplica {
       precioNormal: d['precioNormal'] === null ? null : validarPrecioCodigo(d['precioNormal'], 'precioNormal'),
     };
   }
+  if (a['foto'] !== undefined) {
+    if (!esIdFoto(a['foto'])) throw errorDeCampo('ajustes', MENSAJE_REPLICA_INVALIDA);
+    ajuste.foto = a['foto'];
+  }
   return ajuste;
 }
 
@@ -96,6 +101,8 @@ export interface ResultadoReplica {
   cambiados: number;
   /** Códigos que este catálogo no tiene (se leyó con otra versión del lector). */
   noEncontrados: string[];
+  /** D-187: códigos cuya foto todavía no está aquí; Pruebas las envía a `replica/foto`. */
+  sinFoto: string[];
 }
 
 /**
@@ -121,12 +128,14 @@ export class RecibirReplicaCasoUso {
     return this.unidadTrabajo.ejecutar(async () => {
       const cambiados: CodigoCatalogo[] = [];
       const noEncontrados: string[] = [];
+      const sinFoto: string[] = [];
       for (const ajuste of ajustes) {
         const actual = await this.codigos.buscarPorCodigo(catalogo.id, ajuste.codigo);
         if (actual === null) {
           noEncontrados.push(ajuste.codigo);
           continue;
         }
+        if (ajuste.foto !== undefined && ajuste.foto !== actual.foto) sinFoto.push(ajuste.codigo);
         const nuevo = actual.conReplica(ajuste);
         // No importa el orden de las claves: la base (jsonb) las devuelve en otro.
         if (isDeepStrictEqual(nuevo.aPublico(), actual.aPublico())) continue;
@@ -142,7 +151,7 @@ export class RecibirReplicaCasoUso {
           detalle: { ajuste: 'DESDE_PRUEBAS', codigos: cambiados.map((c) => c.codigo) },
         });
       }
-      return { cambiados: cambiados.length, noEncontrados };
+      return { cambiados: cambiados.length, noEncontrados, sinFoto };
     });
   }
 }

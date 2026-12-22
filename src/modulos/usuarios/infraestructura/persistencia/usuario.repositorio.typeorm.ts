@@ -122,7 +122,23 @@ export class UsuarioRepositorioTypeorm implements UsuarioRepositorio {
   ): Promise<void> {
     await this.filas.update(
       { id: idUsuario },
-      { hashClave, fechaActualizacion: ahora },
+      // D-183: quien crea o cambia su clave ya tiene una propia.
+      { hashClave, clavePropia: true, fechaActualizacion: ahora },
+    );
+  }
+
+  async anularClavePropia(
+    idUsuario: string,
+    hashAleatorio: string,
+    ahora: Date,
+  ): Promise<void> {
+    await this.filas.update(
+      { id: idUsuario },
+      {
+        hashClave: hashAleatorio,
+        clavePropia: false,
+        fechaActualizacion: ahora,
+      },
     );
   }
 

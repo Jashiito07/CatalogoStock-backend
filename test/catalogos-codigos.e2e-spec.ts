@@ -18,7 +18,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/catalogos';
-const VERSION_AVISO = '2026-12-2';
+const VERSION_AVISO = '2026-12-3';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.codigos@ejemplo.test';
@@ -189,6 +189,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
         botonFijo: false,
         // D-172: solo los tonos llevan la foto de su muestra.
         muestra: null,
+        // D-187: el Vendedor no subió una foto propia.
+        foto: null,
       },
     ]);
     const zona = (delCliente.elementos[0] as unknown as { zona: { x: number; y: number; ancho: number; alto: number } }).zona;
@@ -330,8 +332,8 @@ describe('Índice de códigos del PDF (e2e): pedido por encargo, D-91', () => {
     await enviar().expect(401);
     await enviar('otra').expect(401);
     const clave = process.env['REPLICA_CLAVE'] ?? '';
-    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 1, noEncontrados: [] });
-    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 0, noEncontrados: [] });
+    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 1, noEncontrados: [], sinFoto: [] });
+    expect((await enviar(clave).expect(200)).body).toEqual({ cambiados: 0, noEncontrados: [], sinFoto: [] });
     expect((await indice(vendedor, id)).elementos.find((c) => c.codigo === primero?.codigo)).toMatchObject({
       nombre: 'Nombre de Pruebas',
       precio: '7.50',

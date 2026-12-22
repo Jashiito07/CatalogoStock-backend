@@ -19,6 +19,10 @@ const ESTADOS =
   'ck_pedidos_cancelacion',
   "(estado = 'CANCELADO') = (cancelado_por IS NOT NULL AND cancelado_en IS NOT NULL)",
 )
+@Check(
+  'ck_pedidos_destinatario',
+  "num_nonnulls(destinatario_nombre, destinatario_telefono, destinatario_ciudad) IN (0, 3) AND (destinatario_telefono IS NULL OR destinatario_telefono ~ '^\\+5939[0-9]{8}$')",
+)
 @Check('ck_pedidos_cancelado_por', "cancelado_por IS NULL OR cancelado_por IN ('CLIENTE', 'VENDEDOR')")
 @Check(
   'ck_pedidos_descuento_fidelidad',
@@ -45,6 +49,16 @@ export class PedidoOrmEntity {
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   nota: string | null;
+
+  /** D-184: quién recibe, si es para otra persona (los tres datos o ninguno). */
+  @Column({ name: 'destinatario_nombre', type: 'varchar', length: 100, nullable: true })
+  destinatarioNombre: string | null;
+
+  @Column({ name: 'destinatario_telefono', type: 'varchar', length: 13, nullable: true })
+  destinatarioTelefono: string | null;
+
+  @Column({ name: 'destinatario_ciudad', type: 'varchar', length: 80, nullable: true })
+  destinatarioCiudad: string | null;
 
   @Column({ name: 'nota_revision', type: 'varchar', length: 300, nullable: true })
   notaRevision: string | null;
@@ -116,6 +130,10 @@ export class LineaPedidoOrmEntity {
 
   @Column({ type: 'varchar', length: 200 })
   nombre: string;
+
+  /** D-182: copia de lo que la revista da gratis con el producto. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  regalo: string | null;
 
   @Column({ name: 'precio_unitario', type: 'numeric', precision: 9, scale: 2, nullable: true })
   precioUnitario: string | null;

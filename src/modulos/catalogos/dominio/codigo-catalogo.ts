@@ -163,6 +163,10 @@ export interface UbicacionCodigo {
   botonFijo?: true;
 }
 
+const PATRON_ID_FOTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** D-187: identificador de una foto guardada (UUID en minúsculas). */
+export const esIdFoto = (valor: unknown): valor is string => typeof valor === 'string' && PATRON_ID_FOTO.test(valor);
+
 /** D-169: la zona o el recorte que envía el Vendedor; `null` lo quita. */
 const zonaNueva = (valor: unknown): ZonaPagina | null => (valor === null ? null : validarZona(valor));
 
@@ -185,6 +189,8 @@ export interface AjusteReplica {
   datos?: { nombre: string; descripcion: string | null; precio: string | null; precioNormal: string | null };
   /** Los botones fijos de otras páginas donde aparece (D-169). */
   otras: { pagina: number; zona: ZonaPagina | null; recorte: ZonaPagina | null }[];
+  /** D-187: la foto que subió el Vendedor; ausente si no hay (no quita la del otro entorno). */
+  foto?: string;
 }
 
 export interface CombinacionCodigo {
@@ -219,6 +225,8 @@ export interface CodigoCatalogoPublico {
   botonFijo: boolean;
   /** D-172: la foto del tono (uña, labio, base) en su página, en %; `null` si no se encontró. */
   muestra: ZonaPagina | null;
+  /** D-187: id de la foto que subió el Vendedor; `null` = se usa el recorte de la página. */
+  foto: string | null;
 }
 
 export interface DatosCodigoCatalogo {
@@ -245,6 +253,8 @@ export interface DatosCodigoCatalogo {
   botonFijo?: boolean;
   /** D-172: se calcula al dibujar las páginas. */
   muestra?: ZonaPagina | null;
+  /** D-187: `null` o ausente si el Vendedor no subió una foto. */
+  foto?: string | null;
 }
 
 export interface CambiosCodigoCatalogo {
@@ -342,6 +352,16 @@ export class CodigoCatalogo {
     return this.datos.muestra ? { ...this.datos.muestra } : null;
   }
 
+  /** D-187: la foto que subió el Vendedor, o `null`. */
+  get foto(): string | null {
+    return this.datos.foto ?? null;
+  }
+
+  /** D-187: pone o quita (`null`) la foto propia. No cuenta como revisión. Instancia nueva. */
+  conFoto(foto: string | null): CodigoCatalogo {
+    return new CodigoCatalogo({ ...this.datos, advertencias: [...this.datos.advertencias], foto });
+  }
+
   /** D-167: el botón queda fijo donde lo dejó el Vendedor. Instancia nueva. */
   conBotonFijo(): CodigoCatalogo {
     return new CodigoCatalogo({ ...this.datos, advertencias: [...this.datos.advertencias], botonFijo: true });
@@ -354,6 +374,8 @@ export class CodigoCatalogo {
    */
   conAjustesDe(anterior: CodigoCatalogo): CodigoCatalogo {
     const datos: DatosCodigoCatalogo = { ...this.datos, advertencias: [...this.datos.advertencias] };
+    // D-187: la foto que subió no depende de la lectura.
+    datos.foto = anterior.foto;
     if (anterior.botonFijo) {
       datos.zona = anterior.zona;
       datos.recorte = anterior.recorte;
@@ -541,6 +563,7 @@ export class CodigoCatalogo {
       otras: this.ubicaciones
         .filter((u) => u.botonFijo === true)
         .map(({ pagina, zona, recorte }) => ({ pagina, zona, recorte })),
+      ...(this.foto === null ? {} : { foto: this.foto }),
     };
   }
 
@@ -556,6 +579,7 @@ export class CodigoCatalogo {
       ubicaciones: this.ubicaciones,
       botonFijo: this.botonFijo,
       muestra: this.muestra,
+      foto: this.foto,
     };
   }
 }

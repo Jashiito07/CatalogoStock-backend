@@ -7,6 +7,7 @@ import { Correo } from '../../dominio/correo.js';
 import { CuentaDesactivadaError } from '../../dominio/errores-autenticacion.js';
 import {
   CorreoGoogleNoVerificadoError,
+  CuentaConClavePropiaError,
   RegistroIncompletoError,
   TokenGoogleInvalidoError,
   VendedorConGoogleError,
@@ -61,7 +62,12 @@ export interface ResultadoIngresoGoogle {
  *    Si Google no confirma el correo → 422 `CORREO_GOOGLE_NO_VERIFICADO`.
  * 2. Cuenta existente (por `google_sub` o por el mismo correo):
  *    - Vendedor → 403; desactivada → 403 `CUENTA_DESACTIVADA`;
- *    - Cliente: vincula la cuenta de Google, marca el correo verificado y
+ *    - Cliente con clave propia (D-183) y correo verificado → 409 `CUENTA_CON_CLAVE_PROPIA`: ingresa
+ *      con ella;
+ *    - Cliente con clave propia y correo **sin verificar** (BE-04): esa clave la pudo crear otra persona
+ *      con un correo ajeno. Google acaba de confirmar quién es el dueño, así que se anula la clave, se
+ *      cierran las sesiones abiertas y entra con Google;
+ *    - Cliente sin clave propia: vincula la cuenta de Google, marca el correo verificado y
  *      abre la sesión (`SESION_INICIADA` con `metodo: GOOGLE`).
  * 3. Cuenta nueva:
  *    - sin los datos del registro → 422 `REGISTRO_INCOMPLETO` con el nombre y
@@ -128,12 +134,20 @@ export class IngresarConGoogleCasoUso {
       throw new CuentaDesactivadaError();
     }
     const ahora = this.reloj.ahora();
+    const verificado = usuario.tieneCorreoVerificado();
+    if (usuario.clavePropia && verificado) {
+      throw new CuentaConClavePropiaError(usuario.correo.valor);
+    }
+    const hashAleatorio = usuario.clavePropia
+      ? await this.generadorHash.generar(this.generadorToken.generar())
+      : null;
     const { sesion, tokenRenovacion } = this.nuevaSesion(usuario.id, ahora);
     await this.unidadTrabajo.ejecutar(async () => {
-      if (
-        usuario.googleSub !== identidad.sub ||
-        !usuario.tieneCorreoVerificado()
-      ) {
+      if (hashAleatorio !== null) {
+        await this.usuarios.anularClavePropia(usuario.id, hashAleatorio, ahora);
+        await this.sesiones.revocarDeUsuario(usuario.id, ahora);
+      }
+      if (usuario.googleSub !== identidad.sub || !verificado) {
         await this.usuarios.vincularGoogle(usuario.id, identidad.sub, ahora);
       }
       await this.guardarSesion(sesion, usuario);

@@ -18,7 +18,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/pedidos';
-const VERSION_AVISO = '2026-12-2';
+const VERSION_AVISO = '2026-12-3';
 const CLAVE = 'Pedidos2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
@@ -301,6 +301,35 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
     expect(await contar('conflictos_sincronizacion', "tipo = 'CODIGO'")).toBe(2);
   });
 
+  it('D-185 / BE-01: el Vendedor cambia o quita lo que no tiene precio; hasta entonces no resuelve la revisión', async () => {
+    const pedido = (
+      await pedir(ana, [
+        inmediata(crema, 1),
+        encargo(catalogoYanbal, ['99999'], '5.00'),
+        encargo(catalogoYanbal, ['88888'], '5.00'),
+      ]).expect(201)
+    ).body as CuerpoPedido;
+    const [, porCambiar, porQuitar] = pedido.lineas as { id: string }[];
+    const linea = (id: string | undefined) => `${RUTA}/${pedido.id}/lineas/${id}`;
+    const resolver = () => con(http().post(`${RUTA}/${pedido.id}/revision`), vendedor).send({ nota: 'Te cambié el producto' });
+
+    expect((await resolver().expect(409)).body.codigo).toBe('LINEA_SIN_PRECIO');
+    await con(http().delete(linea(porQuitar?.id)), ana).expect(403);
+    const consulta = await con(http().post(`${linea(porCambiar?.id)}/consulta`), vendedor).send({ codigos: ['43873'] }).expect(200);
+    expect(consulta.body).toMatchObject({ precioUnitario: '35.00', senal: null });
+
+    // La campaña cambió: el catálogo del pedido quedó archivado y se usa el vigente de la misma marca.
+    const nuevo = await publicar(yanbal, crearPdfYanbalSintetico());
+    const cambiado = (await con(http().put(linea(porCambiar?.id)), vendedor).send({ codigos: ['43873'] }).expect(200))
+      .body as CuerpoPedido;
+    expect(cambiado.lineas[1]).toMatchObject({ catalogoId: nuevo, precioUnitario: '35.00', senal: null });
+    expect(cambiado).toMatchObject({ enRevision: true, subtotalEncargo: '35.00' });
+    const quitado = (await con(http().delete(linea(porQuitar?.id)), vendedor).expect(200)).body as CuerpoPedido;
+    expect(quitado.lineas).toHaveLength(2);
+    await con(http().delete(linea(porQuitar?.id)), vendedor).expect(404);
+    expect(((await resolver().expect(200)).body as CuerpoPedido).enRevision).toBe(false);
+  });
+
   it('D-116 / CA-20: modificar en Recibido recalcula total y reservas; quitar una línea devuelve su stock', async () => {
     const pedido = (await pedir(ana, [inmediata(crema, 2), inmediata(labial, 1)]).expect(201)).body as CuerpoPedido;
     const [lineaCrema, lineaLabial] = pedido.lineas;
@@ -360,6 +389,37 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
       await con(http().post(`${RUTA}/${otro.id}/cancelar`), vendedor).send({ idCambio: randomUUID() }).expect(200)
     ).body as CuerpoPedido;
     expect(porVendedor.cancelacion?.por).toBe('VENDEDOR');
+  });
+
+  it('BE-02: al eliminar la cuenta, sus pedidos quedan sin nota, destinatario ni motivo; los de otros no cambian', async () => {
+    const paraOtra = (sesion: Sesion) =>
+      con(http().post(RUTA), sesion)
+        .send({
+          idCambio: randomUUID(),
+          creadoEnDispositivo: new Date(Date.now() - 60_000).toISOString(),
+          nota: 'Tocar el timbre de Rosa',
+          destinatario: { nombre: 'Rosa Vera', telefono: '0981112233', ciudad: 'Calceta' },
+          lineas: [inmediata(crema, 1)],
+        })
+        .expect(201);
+    const deAna = (await paraOtra(ana)).body as CuerpoPedido;
+    const deLuis = (await paraOtra(luis)).body as CuerpoPedido;
+    await contexto.fuente.query(
+      `UPDATE pedidos SET estado = 'CANCELADO', cancelado_por = 'CLIENTE', cancelado_en = now(), motivo_cancelacion = 'Me mudo' WHERE id = $1`,
+      [deAna.id],
+    );
+    await con(http().post('/api/v1/usuarios/yo/eliminacion'), ana).send({ clave: CLAVE }).expect(204);
+
+    const datos = async (id: string) =>
+      (
+        await contexto.fuente.query<Record<string, unknown>[]>(
+          `SELECT nota, destinatario_nombre, destinatario_telefono, destinatario_ciudad, motivo_cancelacion FROM pedidos WHERE id = $1`,
+          [id],
+        )
+      )[0];
+    expect(Object.values((await datos(deAna.id)) ?? { x: 1 })).toEqual([null, null, null, null, null]);
+    expect(await datos(deLuis.id)).toMatchObject({ nota: 'Tocar el timbre de Rosa', destinatario_nombre: 'Rosa Vera' });
+    expect(await contar('lineas_pedido', 'id_pedido = $1', [deAna.id])).toBe(1);
   });
 
   it('CA-19: el Cliente ve solo sus pedidos; el Vendedor ve todos con el nombre del Cliente', async () => {

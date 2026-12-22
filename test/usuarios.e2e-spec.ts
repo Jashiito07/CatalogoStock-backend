@@ -9,7 +9,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * privacidad y límite de intentos. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-2';
+const VERSION_AVISO = '2026-12-3';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.e2e@ejemplo.test';
@@ -129,7 +129,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         contenido: expect.stringMatching(
           /^PROVISIONAL – revisar antes de publicar/,
         ) as unknown,
-        vigenteDesde: '2026-12-02T05:00:00.000Z',
+        vigenteDesde: '2026-12-22T05:00:00.000Z',
       });
     });
   });
@@ -199,17 +199,17 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
       expect(await contar('usuarios')).toBe(0);
     });
 
-    it('D-14: un fijo o un número extranjero → 400 en telefono', async () => {
+    it('D-14: un fijo → 400 en telefono', async () => {
       const respuesta = await registrar({
         ...REGISTRO_VALIDO,
-        telefono: '+12025550123',
+        telefono: '052123456',
       }).expect(400);
 
       expect(respuesta.body.detalles.errores).toEqual([
         {
           campo: 'telefono',
           errores: [
-            'Ingrese un celular de Ecuador válido, por ejemplo 0991234567.',
+            'Escribe un celular válido: 0991234567 si es de Ecuador o, si es de otro país, con el signo + y su código, por ejemplo +34612345678.',
           ],
         },
       ]);

@@ -129,6 +129,10 @@ export class CodigoCatalogoOrmEntity {
   /** D-172: la foto del tono en la página, en %, o NULL. Migración: AgregarMuestraCodigos. */
   @Column({ type: 'jsonb', nullable: true })
   muestra: { x: number; y: number; ancho: number; alto: number } | null;
+
+  /** D-187: la foto que subió el Vendedor (`<uuid>.webp`), o NULL. Migración: AgregarFotoCodigos. */
+  @Column({ type: 'uuid', nullable: true })
+  foto: string | null;
 }
 
 /** Forma guardada en `ubicaciones` (jsonb). */

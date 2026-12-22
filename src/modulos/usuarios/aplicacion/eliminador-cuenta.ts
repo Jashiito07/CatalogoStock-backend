@@ -12,6 +12,7 @@ import type { Usuario } from '../dominio/usuario.js';
 import type { CodigoRecuperacionRepositorio } from './puertos/codigo-recuperacion.repositorio.js';
 import type { GeneradorHash } from './puertos/generador-hash.puerto.js';
 import type { GeneradorTokenRenovacion } from './puertos/generador-token-renovacion.puerto.js';
+import type { LimpiadoresCuenta } from './limpiadores-cuenta.js';
 import type { SesionRepositorio } from './puertos/sesion.repositorio.js';
 import type { UsuarioRepositorio } from './puertos/usuario.repositorio.js';
 
@@ -25,6 +26,8 @@ import type { UsuarioRepositorio } from './puertos/usuario.repositorio.js';
  * 2. Revoca todas las sesiones y borra los códigos pendientes.
  * 2b. Reemplaza su correo en el detalle de la bitácora (ingresos fallidos,
  *     solicitudes de código) por el correo anónimo (D-67).
+ * 2c. Cada módulo borra los datos personales que guarda del Cliente
+ *     (`LimpiadoresCuenta`): en pedidos, la nota y quién recibe (D-184).
  * 3. Conserva las filas que referencian al usuario (pedidos, pagos, bitácora).
  * 4. Registra `CUENTA_ELIMINADA` `{ idUsuario, via }` sin nombre, correo ni
  *    teléfono (D-20).
@@ -42,6 +45,7 @@ export class EliminadorCuenta {
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
     private readonly bitacora: MantenimientoBitacora,
+    private readonly limpiadores: LimpiadoresCuenta,
   ) {}
 
   /** Devuelve `false` si otra solicitud ya la había eliminado (no registra nada). */
@@ -68,6 +72,7 @@ export class EliminadorCuenta {
         usuario.correo.valor,
         anonimos.correo,
       );
+      await this.limpiadores.ejecutar(usuario.id);
       await this.auditoria.registrar({
         accion: 'CUENTA_ELIMINADA',
         idUsuario: usuario.id,

@@ -1,3 +1,4 @@
+import { RUTA_PUBLICA_IMAGENES } from '../../../productos/index.js';
 import { PREFIJO_API } from '../../../../configuracion/aplicacion-http.js';
 import type { CodigoEncontrado } from '../../aplicacion/casos-uso/buscar-codigo-catalogo.caso-uso.js';
 import type { IndiceCatalogo } from '../../aplicacion/casos-uso/listar-codigos-catalogo.caso-uso.js';
@@ -99,6 +100,8 @@ export interface RespuestaCodigoCliente {
   botonFijo: boolean;
   /** D-172: la foto del tono en `pagina`, en %, para el círculo de la ficha; `null` si no hay. */
   muestra: ZonaPagina | null;
+  /** D-187: ruta pública de la foto que subió el Vendedor; `null` = se usa el recorte. */
+  foto: string | null;
 }
 
 /** Código del índice para el Vendedor: además, lo que necesita para revisarlo. */
@@ -121,6 +124,8 @@ export interface RespuestaCodigoVendedor {
   botonFijo: boolean;
   /** D-172: la foto del tono en `pagina`, en %, para el círculo de la ficha; `null` si no hay. */
   muestra: ZonaPagina | null;
+  /** D-187: ruta pública de la foto que subió el Vendedor; `null` = se usa el recorte. */
+  foto: string | null;
 }
 
 export interface RespuestaIndiceCodigos {
@@ -131,6 +136,9 @@ export interface RespuestaIndiceCodigos {
 export interface RespuestaCodigoEncontrado extends RespuestaCodigoCliente {
   catalogo: { id: string; nombre: string; marcaId: string };
 }
+
+const rutaFoto = (codigo: CodigoCatalogo): string | null =>
+  codigo.foto === null ? null : `${RUTA_PUBLICA_IMAGENES}/${codigo.foto}.webp`;
 
 function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
   return {
@@ -150,6 +158,7 @@ function aCodigoCliente(codigo: CodigoCatalogo): RespuestaCodigoCliente {
     ubicaciones: codigo.ubicaciones,
     botonFijo: codigo.botonFijo,
     muestra: codigo.muestra,
+    foto: rutaFoto(codigo),
   };
 }
 
@@ -171,6 +180,7 @@ export function aCodigoVendedor(codigo: CodigoCatalogo): RespuestaCodigoVendedor
     ubicaciones: codigo.ubicaciones,
     botonFijo: codigo.botonFijo,
     muestra: codigo.muestra,
+    foto: rutaFoto(codigo),
   };
 }
 

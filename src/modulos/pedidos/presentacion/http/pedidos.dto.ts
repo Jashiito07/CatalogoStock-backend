@@ -17,6 +17,10 @@ export class CrearPedidoDto {
   @Allow()
   nota?: unknown;
 
+  /** D-184: `{ nombre, telefono, ciudad }` de quien recibe (opcional). */
+  @Allow()
+  destinatario?: unknown;
+
   @Allow()
   lineas: unknown;
 
@@ -50,6 +54,12 @@ export class AvanzarPedidoDto {
 export class ResolverRevisionDto {
   @Allow()
   nota: unknown;
+}
+
+/** D-185: uno o dos códigos (los valida el dominio). */
+export class CambiarCodigosDto {
+  @Allow()
+  codigos: unknown;
 }
 
 export const MENSAJE_ESTADO = `El estado debe ser uno de: ${ESTADOS_PEDIDO.join(', ')}.`;

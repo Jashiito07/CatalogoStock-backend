@@ -31,6 +31,7 @@ import { CrearProductoCasoUso } from './aplicacion/casos-uso/crear-producto.caso
 import { EliminarProductoCasoUso } from './aplicacion/casos-uso/eliminar-producto.caso-uso.js';
 import { ListarProductosCasoUso } from './aplicacion/casos-uso/listar-productos.caso-uso.js';
 import { ObtenerProductoCasoUso } from './aplicacion/casos-uso/obtener-producto.caso-uso.js';
+import { FotosServicio } from './aplicacion/fotos.servicio.js';
 import { ProductosServicio } from './aplicacion/productos.servicio.js';
 import {
   ALMACEN_IMAGENES,
@@ -95,6 +96,13 @@ import { ProductosController } from './presentacion/http/productos.controller.js
     {
       provide: PROCESADOR_IMAGENES,
       useFactory: () => new ProcesadorImagenesCanvas(2),
+    },
+    {
+      // D-187: la foto propia de un código de la revista (la usa el módulo de catálogos).
+      provide: FotosServicio,
+      inject: [ALMACEN_IMAGENES, PROCESADOR_IMAGENES, GENERADOR_ID],
+      useFactory: (almacen: AlmacenImagenes, procesador: ProcesadorImagenes, generadorId: GeneradorId) =>
+        new FotosServicio(almacen, procesador, generadorId),
     },
     { provide: GENERADOR_ID, useClass: GeneradorIdUuid },
     { provide: RELOJ, useClass: RelojSistema },
@@ -271,6 +279,6 @@ import { ProductosController } from './presentacion/http/productos.controller.js
       ) => new ProductosServicio(productos, crearProducto),
     },
   ],
-  exports: [ProductosServicio],
+  exports: [ProductosServicio, FotosServicio],
 })
 export class ProductosModule {}

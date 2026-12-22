@@ -6,7 +6,16 @@ import {
   type EstadoPedido,
   type ResponsableTransicion,
 } from './estado-pedido.js';
-import { PedidoEnRevisionError, PedidoNoModificableError, PedidoSinRevisionError } from './errores-pedidos.js';
+import {
+  LineaConPrecioError,
+  LineaNoEncontradaError,
+  LineaSinPrecioError,
+  PedidoEnRevisionError,
+  PedidoNoModificableError,
+  PedidoSinRevisionError,
+  TransicionNoPermitidaError,
+  UnicaLineaError,
+} from './errores-pedidos.js';
 
 /**
  * Pedido del Cliente (F6; contrato pedidos.md). Dominio puro: sin NestJS ni TypeORM.
@@ -33,6 +42,7 @@ export const MENSAJE_NOTA = `La nota puede tener hasta ${NOTA_MAXIMA} caracteres
 export const MENSAJE_NOTA_REVISION = `Escribe la alternativa o la fecha propuesta (de ${NOTA_REVISION_MINIMA} a ${NOTA_MAXIMA} caracteres).`;
 export const MENSAJE_LINEAS = `El pedido debe tener de 1 a ${LINEAS_MAXIMAS} productos.`;
 export const MENSAJE_LINEA = 'Cada producto necesita su tipo, su identificador o códigos, la cantidad (1 a 99) y el precio que viste.';
+export const MENSAJE_CODIGOS = 'Escribe un código del catálogo, o los dos de un SET o de una oferta 2x1.';
 export const MENSAJE_REPETIDA = 'Hay un producto repetido en el pedido.';
 export const MENSAJE_CAMBIOS = 'Envía las líneas a cambiar con su cantidad (0 a 99); el pedido debe quedar con al menos un producto.';
 
@@ -87,6 +97,36 @@ export function validarNota(entrada: unknown, campo = 'nota'): string | null {
   return recortada === '' ? null : recortada;
 }
 
+/** D-184: quién recibe el pedido en Ecuador cuando es para otra persona. */
+export interface Destinatario {
+  readonly nombre: string;
+  /** Celular de Ecuador en E.164. */
+  readonly telefono: string;
+  readonly ciudad: string;
+}
+
+export const MENSAJE_DESTINATARIO_NOMBRE = 'Escribe el nombre de quien recibe (de 2 a 100 caracteres).';
+export const MENSAJE_DESTINATARIO_TELEFONO =
+  'Escribe el celular de Ecuador de quien recibe, por ejemplo 0991234567.';
+export const MENSAJE_DESTINATARIO_CIUDAD = 'Escribe la ciudad de Ecuador donde se entrega (de 2 a 80 caracteres).';
+
+/** Sin datos → `null` (el pedido es para quien lo hace). Con datos, los tres son obligatorios. */
+export function validarDestinatario(entrada: unknown): Destinatario | null {
+  if (entrada === undefined || entrada === null) return null;
+  const datos = (typeof entrada === 'object' ? entrada : {}) as Record<string, unknown>;
+  const texto = (campo: string, maximo: number, mensaje: string): string => {
+    const valor = datos[campo];
+    const limpio = typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';
+    if ([...limpio].length < 2 || [...limpio].length > maximo) throw errorDeCampo(`destinatario.${campo}`, mensaje);
+    return limpio;
+  };
+  const nombre = texto('nombre', 100, MENSAJE_DESTINATARIO_NOMBRE);
+  const numero = String(typeof datos['telefono'] === 'string' ? datos['telefono'] : '').replace(/[\s-]/g, '');
+  const celular = /^(?:0|\+593)(9\d{8})$/.exec(numero)?.[1];
+  if (celular === undefined) throw errorDeCampo('destinatario.telefono', MENSAJE_DESTINATARIO_TELEFONO);
+  return { nombre, telefono: `+593${celular}`, ciudad: texto('ciudad', 80, MENSAJE_DESTINATARIO_CIUDAD) };
+}
+
 export function validarNotaRevision(entrada: unknown): string {
   const nota = typeof entrada === 'string' ? validarNota(entrada) : null;
   if (nota === null || [...nota].length < NOTA_REVISION_MINIMA) {
@@ -111,6 +151,27 @@ function precioDe(valor: unknown): Dinero | null {
   }
 }
 
+/**
+ * Uno o dos códigos, sin espacios y en mayúsculas; `null` si no son válidos. D-171: en una oferta 2x1 el
+ * segundo puede ser el mismo producto (el catálogo decide si vale).
+ */
+function codigosDe(entrada: unknown): string[] | null {
+  if (!Array.isArray(entrada) || entrada.length < 1 || entrada.length > 2) {
+    return null;
+  }
+  const codigos = entrada.map((c) => (typeof c === 'string' ? c.replace(/\s+/g, '').toUpperCase() : ''));
+  return codigos.every((c) => FORMATO_CODIGO.test(c)) ? codigos : null;
+}
+
+/** BE-01: los códigos nuevos de una línea sin precio. */
+export function validarCodigos(entrada: unknown): string[] {
+  const codigos = codigosDe(entrada);
+  if (codigos === null) {
+    throw errorDeCampo('codigos', MENSAJE_CODIGOS);
+  }
+  return codigos;
+}
+
 function lineaDe(entrada: unknown): LineaEntrada {
   if (typeof entrada !== 'object' || entrada === null) {
     throw errorDeCampo('lineas', MENSAJE_LINEA);
@@ -124,26 +185,14 @@ function lineaDe(entrada: unknown): LineaEntrada {
   if (l['tipo'] === 'INMEDIATA' && typeof l['productoId'] === 'string' && FORMATO_UUID.test(l['productoId'])) {
     return { tipo: 'INMEDIATA', productoId: l['productoId'].toLowerCase(), cantidad, precioVisto };
   }
-  const codigos = l['codigos'];
+  const codigos = codigosDe(l['codigos']);
   if (
     l['tipo'] === 'ENCARGO' &&
     typeof l['catalogoId'] === 'string' &&
     FORMATO_UUID.test(l['catalogoId']) &&
-    Array.isArray(codigos) &&
-    codigos.length >= 1 &&
-    codigos.length <= 2
+    codigos !== null
   ) {
-    const normalizados = codigos.map((c) => (typeof c === 'string' ? c.replace(/\s+/g, '').toUpperCase() : ''));
-    // D-171: en una oferta 2x1 el segundo puede ser el mismo producto (el catálogo decide si vale).
-    if (normalizados.every((c) => FORMATO_CODIGO.test(c))) {
-      return {
-        tipo: 'ENCARGO',
-        catalogoId: l['catalogoId'].toLowerCase(),
-        codigos: normalizados,
-        cantidad,
-        precioVisto,
-      };
-    }
+    return { tipo: 'ENCARGO', catalogoId: l['catalogoId'].toLowerCase(), codigos, cantidad, precioVisto };
   }
   throw errorDeCampo('lineas', MENSAJE_LINEA);
 }
@@ -200,6 +249,8 @@ export interface LineaPedido {
   readonly codigos: readonly string[];
   /** Copia del servidor al recibir (PA-07). */
   readonly nombre: string;
+  /** D-182: lo que el producto trae gratis según la revista («Loción Perfumada, 200 ml»); uno por unidad. */
+  readonly regalo?: string | null;
   /** Precio del servidor; `null` en una línea `CODIGO_NO_VIGENTE` (no suma al total). */
   readonly precioUnitario: Dinero | null;
   readonly cantidad: number;
@@ -295,6 +346,8 @@ export interface DatosPedido {
   estado: EstadoPedido;
   enRevision: boolean;
   nota: string | null;
+  /** D-184: `null` o ausente si el pedido es para quien lo hace. */
+  destinatario?: Destinatario | null;
   notaRevision: string | null;
   creadoEnDispositivo: Date;
   creadoEn: Date;
@@ -358,6 +411,9 @@ export class Pedido {
   }
   get nota(): string | null {
     return this.datos.nota;
+  }
+  get destinatario(): Destinatario | null {
+    return this.datos.destinatario ?? null;
   }
   get notaRevision(): string | null {
     return this.datos.notaRevision;
@@ -462,10 +518,66 @@ export class Pedido {
   /**
    * F7: cambia de estado según la tabla única del DERCA (pagos y cierre del ciclo). Cualquier
    * transición que no esté en la tabla falla con 409 `TRANSICION_NO_PERMITIDA` (RNF-15).
+   * D-185: con un producto sin precio no se paga ni se avanza. El Vendedor sí puede confirmar o rechazar
+   * un pago ya enviado, para no dejar ese dinero sin respuesta.
    */
   transicionar(hacia: EstadoPedido, responsable: ResponsableTransicion, ahora: Date): Pedido {
     exigirTransicion(this.datos.estado, hacia, responsable);
+    if (hacia !== 'PAGO_CONFIRMADO' && hacia !== 'PAGO_RECHAZADO') {
+      this.exigirConPrecio(responsable === 'CLIENTE');
+    }
     return Pedido.reconstituir({ ...this.datos, estado: hacia, actualizadoEn: ahora });
+  }
+
+  /** D-185: el Cliente ve que su Vendedor lo revisa; el Vendedor, qué producto debe quitar o cambiar. */
+  exigirConPrecio(paraCliente: boolean): void {
+    const sinPrecio = this.datos.lineas.filter((l) => l.precioUnitario === null);
+    if (sinPrecio.length > 0) {
+      throw paraCliente ? new PedidoEnRevisionError() : new LineaSinPrecioError(sinPrecio.map((l) => l.nombre));
+    }
+  }
+
+  /** D-185: la línea sin precio que el Vendedor quiere quitar o cambiar. */
+  lineaSinPrecio(idLinea: string): LineaPedido {
+    const linea = this.datos.lineas.find((l) => l.id === idLinea);
+    if (linea === undefined) {
+      throw new LineaNoEncontradaError();
+    }
+    if (linea.precioUnitario !== null) {
+      throw new LineaConPrecioError();
+    }
+    return linea;
+  }
+
+  /**
+   * D-185: el Vendedor quita un producto sin precio, en cualquier estado menos Entregado y Cancelado: como
+   * no sumaba, el total no cambia. No toca la marca de revisión.
+   */
+  quitarLineaSinPrecio(idLinea: string, ahora: Date): Pedido {
+    if (this.datos.estado === 'ENTREGADO' || this.datos.estado === 'CANCELADO') {
+      throw new TransicionNoPermitidaError(this.datos.estado, this.datos.estado);
+    }
+    this.lineaSinPrecio(idLinea);
+    if (this.datos.lineas.length === 1) {
+      throw new UnicaLineaError();
+    }
+    const lineas = this.datos.lineas.filter((l) => l.id !== idLinea).map((l, posicion) => ({ ...l, posicion }));
+    return Pedido.reconstituir({ ...this.datos, lineas, actualizadoEn: ahora });
+  }
+
+  /**
+   * D-185: el Vendedor cambia un producto sin precio por otro del catálogo vigente. Sube el total, así que
+   * solo antes de pagar, y el pedido queda en revisión para que el Vendedor se lo explique al Cliente.
+   */
+  cambiarLineaSinPrecio(nueva: LineaPedido, ahora: Date): Pedido {
+    this.exigirModificable();
+    this.lineaSinPrecio(nueva.id);
+    return Pedido.reconstituir({
+      ...this.datos,
+      lineas: this.datos.lineas.map((l) => (l.id === nueva.id ? nueva : l)),
+      enRevision: true,
+      actualizadoEn: ahora,
+    });
   }
 
   /** D-124: con el pedido en revisión no se elige método de pago. */
@@ -480,6 +592,7 @@ export class Pedido {
     if (!this.datos.enRevision) {
       throw new PedidoSinRevisionError();
     }
+    this.exigirConPrecio(false);
     return Pedido.reconstituir({ ...this.datos, enRevision: false, notaRevision: nota, actualizadoEn: ahora });
   }
 }

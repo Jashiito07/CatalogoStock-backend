@@ -453,6 +453,10 @@ export function extraerBorradoresLeonisa(
         ...(varias ? producto.referencias.map(textoDeReferencia) : []),
       ].filter((parte) => parte !== '');
       const descripcion = partesDescripcion.join(' ').trim();
+      const descripcionModelo =
+        [...[resto, producto.descripcion].filter((parte) => parte !== '').join(' ').trim()]
+          .slice(0, LONGITUD_MAXIMA_DESCRIPCION)
+          .join('') || null;
       const persistentes: ('NOMBRE_DUDOSO' | 'VARIAS_REFERENCIAS')[] = [];
       if (recortado) {
         persistentes.push('NOMBRE_DUDOSO');
@@ -471,7 +475,8 @@ export function extraerBorradoresLeonisa(
           codigo: codigoExtra,
           zona,
           nombre: nombreExtra,
-          descripcion: null,
+          // D-182: cada color y talla lleva la descripción de su modelo.
+          descripcion: descripcionModelo,
           precio: producto.precio,
           precioNormal: producto.precioNormal,
           advertencias: advertenciasDe(

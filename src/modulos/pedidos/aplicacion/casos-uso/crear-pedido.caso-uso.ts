@@ -6,11 +6,13 @@ import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructur
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import { CambioDuplicadoError } from '../../dominio/errores-pedidos.js';
 import {
+  type Destinatario,
   type LineaEntrada,
   type LineaPedido,
   numeroLegible,
   Pedido,
   porcentajePromocionDe,
+  validarDestinatario,
   validarFechaDispositivo,
   validarIdCambio,
   validarLineas,
@@ -19,7 +21,6 @@ import {
 import type {
   CambiosProcesados,
   CatalogosParaPedidos,
-  CodigoParaPedido,
   Conflicto,
   ConflictosRepositorio,
   FidelidadParaPedidos,
@@ -29,6 +30,7 @@ import type {
   ProductoParaPedido,
   ProductosParaPedidos,
 } from '../puertos/pedidos.puertos.js';
+import { resolverEncargo } from '../linea-encargo.js';
 import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
 
 export interface DatosCrearPedido {
@@ -36,6 +38,8 @@ export interface DatosCrearPedido {
   idCambio: unknown;
   creadoEnDispositivo: unknown;
   nota?: unknown;
+  /** D-184: `{ nombre, telefono, ciudad }` de quien recibe, si es para otra persona. */
+  destinatario?: unknown;
   lineas: unknown;
   /** FID (D-99): el Cliente quiere usar su premio de fidelidad en este pedido. */
   usarPremio?: unknown;
@@ -68,44 +72,14 @@ interface LineaResuelta {
   entrada: LineaEntrada;
   idVendedor: string | null;
   nombre: string;
+  /** D-182: lo que trae gratis según la revista. */
+  regalo?: string | null;
   precio: LineaPedido['precioUnitario'];
   /** Para reservar (solo inmediata con producto válido). */
   producto: ProductoParaPedido | null;
   codigoNoVigente: boolean;
   /** D-137: revista en oferta 2x1 o SET de combinación (promoción del 2 %, D-173). */
   esOfertaRevista: boolean;
-}
-
-/** D-111: dos códigos forman un SET de combinación (mismo grupo y partes distintas). */
-function formanSet(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
-  return (
-    a.combinacion !== null &&
-    b.combinacion !== null &&
-    a.combinacion.grupo === b.combinacion.grupo &&
-    a.combinacion.parte !== b.combinacion.parte
-  );
-}
-
-/**
- * D-171: el 1.º y el 2.º de una oferta «2 X 1» (se pueden repetir). Solo se combinan productos de la
- * misma oferta: la misma página del catálogo y el mismo precio. Se cobra ese precio una sola vez.
- */
-function formanDosPorUno(a: CodigoParaPedido, b: CodigoParaPedido): boolean {
-  return (
-    a.dosPorUno &&
-    b.dosPorUno &&
-    a.combinacion === null &&
-    b.combinacion === null &&
-    a.pagina === b.pagina &&
-    a.precio.esIgualA(b.precio)
-  );
-}
-
-/** Nombre de la línea: «2x1: Mango + Berry», «Set: A + B» o el del producto. */
-function nombreDeLinea(codigos: readonly CodigoParaPedido[]): string {
-  const nombres = codigos.map((c) => c.nombre).join(' + ');
-  if (codigos.length < 2) return nombres;
-  return codigos[0]?.combinacion === null ? `2x1: ${nombres}` : `Set: ${nombres}`;
 }
 
 /**
@@ -139,6 +113,7 @@ export class CrearPedidoCasoUso {
     const ahora = this.reloj.ahora();
     const creadoEnDispositivo = validarFechaDispositivo(datos.creadoEnDispositivo, ahora);
     const nota = validarNota(datos.nota);
+    const destinatario = validarDestinatario(datos.destinatario);
     const lineas = validarLineas(datos.lineas);
     const usarPremio = validarUsarPremio(datos.usarPremio);
 
@@ -158,7 +133,7 @@ export class CrearPedidoCasoUso {
 
     try {
       const pedido = await this.unidadTrabajo.ejecutar(() =>
-        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, nota, resueltas, usarPremio),
+        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, { nota, destinatario }, resueltas, usarPremio),
       );
       return { pedido, creado: true };
     } catch (error) {
@@ -207,26 +182,16 @@ export class CrearPedidoCasoUso {
         continue;
       }
       const encontrado = await this.catalogos.codigosParaPedido(entrada.catalogoId, entrada.codigos);
-      const codigos = encontrado?.codigos ?? [];
-      const [primero, segundo] = codigos;
-      const valido =
-        primero !== undefined &&
-        codigos.length === entrada.codigos.length &&
-        (segundo === undefined
-          ? primero.combinacion === null
-          : formanSet(primero, segundo) || formanDosPorUno(primero, segundo));
-      const ordenados =
-        valido && segundo !== undefined && primero.combinacion?.parte === 2 ? [segundo, primero] : codigos;
+      const linea = resolverEncargo(entrada.codigos, encontrado?.codigos ?? []);
       resueltas.push({
         entrada,
         idVendedor: encontrado?.idVendedor ?? null,
-        nombre: !valido
-          ? `Código ${entrada.codigos.join(' + ')} (no vigente)`
-          : nombreDeLinea(ordenados),
-        precio: valido ? primero.precio : null,
+        nombre: linea?.nombre ?? `Código ${entrada.codigos.join(' + ')} (no vigente)`,
+        regalo: linea?.regalo ?? null,
+        precio: linea?.precio ?? null,
         producto: null,
-        codigoNoVigente: !valido,
-        esOfertaRevista: valido && (ordenados.length > 1 || ordenados.some((c) => c.dosPorUno)),
+        codigoNoVigente: linea === null,
+        esOfertaRevista: linea?.esOfertaRevista ?? false,
       });
     }
     return resueltas;
@@ -238,7 +203,7 @@ export class CrearPedidoCasoUso {
     idCliente: string,
     idVendedor: string,
     creadoEnDispositivo: Date,
-    nota: string | null,
+    { nota, destinatario }: { nota: string | null; destinatario: Destinatario | null },
     resueltas: readonly LineaResuelta[],
     usarPremio: boolean,
   ): Promise<Pedido> {
@@ -291,6 +256,7 @@ export class CrearPedidoCasoUso {
         catalogoId: entrada.tipo === 'ENCARGO' ? entrada.catalogoId : null,
         codigos: entrada.tipo === 'ENCARGO' ? [...entrada.codigos] : [],
         nombre: linea.nombre.slice(0, 200),
+        regalo: linea.regalo ?? null,
         precioUnitario: linea.precio,
         cantidad: entrada.cantidad,
         cantidadReservada: reservada,
@@ -311,6 +277,7 @@ export class CrearPedidoCasoUso {
       idCliente,
       idVendedor,
       nota,
+      destinatario,
       creadoEnDispositivo,
       creadoEn: ahora,
       lineas,

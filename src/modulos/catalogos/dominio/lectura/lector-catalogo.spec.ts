@@ -260,6 +260,13 @@ describe('RF-PRO-01: perfil Leonisa (páginas de referencia)', () => {
     });
     // Sus colores y tallas comparten la zona del producto.
     expect(new Set(resto.map((b) => JSON.stringify(b.zona)))).toEqual(new Set([JSON.stringify(borrador.zona)]));
+    // D-182: cada color y talla lleva la descripción del modelo.
+    expect(new Set(resto.map((b) => b.descripcion))).toEqual(
+      new Set([
+        'Con arco. Varillas laterales. PowerSlim en sisa y en la base del busto para mayor control. ' +
+          'Multiusos: convencional y cruzado. 3 broches, 4 ajustes.',
+      ]),
+    );
     expect(borrador.descripcion).toBe(
       'Con arco. Varillas laterales. PowerSlim en sisa y en la base del busto para mayor control. ' +
         'Multiusos: convencional y cruzado. 3 broches, 4 ajustes. ' +

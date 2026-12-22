@@ -9,6 +9,8 @@ export {
   RestablecerClaveVendedorCasoUso,
   type ResultadoRestablecerClaveVendedor,
 } from './aplicacion/casos-uso/restablecer-clave-vendedor.caso-uso.js';
+// RF-USU-06: cada módulo registra cómo borra los datos personales del Cliente.
+export { type LimpiadorDatosCliente, LimpiadoresCuenta } from './aplicacion/limpiadores-cuenta.js';
 export { ConsultarVendedorTiendaCasoUso } from './aplicacion/casos-uso/vendedor-tienda.caso-uso.js';
 export {
   ConsultarResumenesUsuariosCasoUso,

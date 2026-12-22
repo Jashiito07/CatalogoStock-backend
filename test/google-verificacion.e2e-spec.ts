@@ -8,7 +8,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * el doble `GoogleFalso`. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-2';
+const VERSION_AVISO = '2026-12-3';
 const CLAVE = 'Catalogo2026';
 const CORREO = 'ana.google@ejemplo.test';
 
@@ -232,16 +232,46 @@ describe('Google, correo verificado y mayoría de edad (e2e): D-83, D-84, D-85',
       expect(Number(total)).toBe(0);
     });
 
-    it('un Cliente ya registrado con el mismo correo → 200, se vincula Google y su correo queda verificado', async () => {
-      await http().post('/api/v1/usuarios/registro').send(REGISTRO).expect(201);
+    it('BE-04: registrado con clave y sin verificar → entra con Google; la clave y las sesiones anteriores ya no sirven', async () => {
+      const anterior = await sesionSinVerificar();
       const respuesta = await google({ idToken: tokenDe() }).expect(200);
-      expect(
-        (respuesta.body as CuerpoSesion).usuario.correoVerificadoEn,
-      ).not.toBeNull();
+      expect(respuesta.body.usuario.correoVerificadoEn).not.toBeNull();
+      await http()
+        .get('/api/v1/usuarios/yo')
+        .set('Authorization', `Bearer ${anterior.tokenAcceso}`)
+        .expect(401);
+      await http()
+        .post('/api/v1/autenticacion/ingreso/cliente')
+        .send({ correo: CORREO, clave: CLAVE })
+        .expect(401);
+      await google({ idToken: tokenDe() }).expect(200);
+    });
+
+    it('D-183: un Cliente con clave y correo verificado → 409 CUENTA_CON_CLAVE_PROPIA y nada cambia', async () => {
+      await http().post('/api/v1/usuarios/registro').send(REGISTRO).expect(201);
+      await contexto.verificarCorreo();
+      const respuesta = await google({ idToken: tokenDe() }).expect(409);
+      expect(respuesta.body).toMatchObject({
+        codigo: 'CUENTA_CON_CLAVE_PROPIA',
+        detalles: { correo: CORREO },
+      });
       const [fila] = await contexto.fuente.query<
-        { google_sub: string | null }[]
-      >('SELECT google_sub FROM usuarios WHERE correo = $1', [CORREO]);
-      expect(fila?.google_sub).toBe(`sub-${CORREO}`);
+        { google_sub: string | null; verificado: boolean }[]
+      >(
+        'SELECT google_sub, correo_verificado_en IS NOT NULL AS verificado FROM usuarios WHERE correo = $1',
+        [CORREO],
+      );
+      expect(fila).toEqual({ google_sub: null, verificado: true });
+    });
+
+    it('D-183/D-184: nacida con Google y con celular de otro país, vuelve a entrar con Google', async () => {
+      await google({
+        idToken: tokenDe(),
+        ...DATOS_GOOGLE,
+        telefono: '+34 612 345 678',
+      }).expect(201);
+      const respuesta = await google({ idToken: tokenDe() }).expect(200);
+      expect(respuesta.body.usuario.telefono).toBe('+34612345678');
     });
 
     it('la cuenta del Vendedor → 403; una cuenta desactivada → 403 CUENTA_DESACTIVADA', async () => {

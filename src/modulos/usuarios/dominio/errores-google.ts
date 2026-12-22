@@ -1,4 +1,5 @@
 import {
+  ConflictoError,
   ErrorDominio,
   NoAutenticadoError,
   ReglaNegocioError,
@@ -36,6 +37,20 @@ export class RegistroIncompletoError extends ReglaNegocioError {
       nombre,
       correo,
     });
+  }
+}
+
+/**
+ * 409 `CUENTA_CON_CLAVE_PROPIA` (D-183): la persona tiene su propia clave, así que ingresa con ella y no
+ * solo con Google. `detalles.correo` prellena el formulario de la app.
+ */
+export class CuentaConClavePropiaError extends ConflictoError {
+  constructor(correo: string) {
+    super(
+      'CUENTA_CON_CLAVE_PROPIA',
+      'Esta cuenta tiene su propia clave, porque la creaste o la cambiaste. Escríbela para ingresar. Si no la recuerdas, toca «¿Olvidaste tu clave?».',
+      { correo },
+    );
   }
 }
 
