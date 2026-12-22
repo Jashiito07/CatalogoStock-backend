@@ -732,7 +732,8 @@ describe('RF-PRO-01 / PRECIO_HEREDADO: el precio de la ficha pasa a las variante
     ]);
     // D-103: un set con un solo código es un solo producto con lo que incluye.
     expect(set[0]).toMatchObject({
-      nombre: 'Set: Ccori Parfum + Desodorante Perfumado 50 g',
+      nombre: 'Ccori + Desodorante Perfumado',
+      descripcion: 'Incluye: Ccori Parfum + Desodorante Perfumado 50 g.',
       precio: '44.50',
       advertencias: [],
     });
@@ -773,7 +774,8 @@ describe('D-103 y D-104: sets y ofertas con precio compartido (catálogo Yanbal,
     ]);
     expect(set).toMatchObject({
       codigo: '79968',
-      nombre: 'Set: Ccori Parfum 50 ml + Loción Perfumada 200 ml + Desodorante Perfumado 50 g',
+      nombre: 'Ccori: Perfume + Loción + Desodorante',
+      descripcion: 'Incluye: Ccori Parfum 50 ml + Loción Perfumada 200 ml + Desodorante Perfumado 50 g.',
       precio: '44.50',
       precioNormal: '99.00',
       advertencias: ['PRECIO_EN_OFERTA'],
