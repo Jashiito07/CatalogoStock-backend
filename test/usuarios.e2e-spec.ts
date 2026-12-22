@@ -129,7 +129,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
         contenido: expect.stringMatching(
           /^PROVISIONAL – revisar antes de publicar/,
         ) as unknown,
-        vigenteDesde: '2026-12-02T05:00:00.000Z',
+        vigenteDesde: '2026-12-22T05:00:00.000Z',
       });
     });
   });
