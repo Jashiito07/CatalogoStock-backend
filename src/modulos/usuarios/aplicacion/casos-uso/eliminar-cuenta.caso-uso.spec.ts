@@ -1,6 +1,7 @@
 import { Correo } from '../../dominio/correo.js';
 import { LimiteEliminacionCuentaMemoria } from '../../infraestructura/seguridad/limite-eliminacion-cuenta.memoria.js';
 import { EliminadorCuenta } from '../eliminador-cuenta.js';
+import { LimpiadoresCuenta } from '../limpiadores-cuenta.js';
 import {
   AuditoriaFalsa,
   MantenimientoBitacoraFalso,
@@ -41,6 +42,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
   let protector: ProtectorCodigoFalso;
   let correo: EnviadorCorreoFalso;
   let limite: LimiteEliminacionCuentaMemoria;
+  let limpiadores: LimpiadoresCuenta;
   let eliminarApp: EliminarCuentaCasoUso;
   let solicitar: SolicitarEliminacionCuentaCasoUso;
   let eliminarWeb: EliminarCuentaPorCodigoCasoUso;
@@ -57,6 +59,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
     protector = new ProtectorCodigoFalso();
     correo = new EnviadorCorreoFalso();
     limite = new LimiteEliminacionCuentaMemoria();
+    limpiadores = new LimpiadoresCuenta();
     const eliminador = new EliminadorCuenta(
       usuarios,
       sesiones,
@@ -67,6 +70,7 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
       unidad,
       auditoria,
       bitacora,
+      limpiadores,
     );
     eliminarApp = new EliminarCuentaCasoUso(usuarios, hash, limite, eliminador, reloj);
     solicitar = new SolicitarEliminacionCuentaCasoUso(
@@ -128,6 +132,26 @@ describe('RF-USU-06 / PA-21: eliminar la cuenta (casos de uso)', () => {
           enTransaccion: true,
         },
       ]);
+    });
+
+    it('BE-02: cada módulo borra los datos personales del Cliente, una sola vez y en la misma transacción', async () => {
+      const llamadas: { id: string; enTransaccion: boolean }[] = [];
+      limpiadores.registrar({
+        borrarDatosPersonales: (id) => {
+          llamadas.push({ id, enTransaccion: unidad.activa });
+          return Promise.resolve();
+        },
+      });
+      await eliminarApp.ejecutar({ idUsuario: ID_CLIENTE, clave: CLAVE_VALIDA });
+      expect(llamadas).toEqual([{ id: ID_CLIENTE, enTransaccion: true }]);
+    });
+
+    it('BE-02: si un módulo no puede borrar sus datos, la eliminación falla y no se registra', async () => {
+      limpiadores.registrar({ borrarDatosPersonales: () => Promise.reject(new Error('sin base')) });
+      await expect(
+        eliminarApp.ejecutar({ idUsuario: ID_CLIENTE, clave: CLAVE_VALIDA }),
+      ).rejects.toThrow('sin base');
+      expect(auditoria.registradas).toHaveLength(0);
     });
 
     it('revoca las sesiones y borra los códigos pendientes', async () => {

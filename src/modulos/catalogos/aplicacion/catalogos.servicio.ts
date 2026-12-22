@@ -1,10 +1,12 @@
 import type { DirectorioMarcasCatalogos } from './puertos/directorio-marcas.puerto.js';
 import type { CatalogoRepositorio } from './puertos/catalogo.repositorio.js';
 import type { CodigoCatalogoRepositorio } from './puertos/codigo-catalogo.repositorio.js';
+import type { Catalogo } from '../dominio/catalogo.js';
 import type { CodigoCatalogoPublico } from '../dominio/codigo-catalogo.js';
 
 /** Un catálogo vigente con los códigos pedidos que siguen en su índice (con precio). */
 export interface CodigosParaPedido {
+  catalogoId: string;
   idVendedor: string;
   marcaId: string;
   /** Solo los códigos encontrados y pedibles, en el orden pedido. */
@@ -28,7 +30,22 @@ export class CatalogosServicio {
    * activa; `null` si el catálogo no se puede usar para pedir.
    */
   async codigosParaPedido(catalogoId: string, codigos: readonly string[]): Promise<CodigosParaPedido | null> {
-    const catalogo = await this.catalogos.buscarPorId(catalogoId);
+    return this.buscarCodigos(await this.catalogos.buscarPorId(catalogoId), codigos);
+  }
+
+  /** D-185: igual, pero en el catálogo VIGENTE de la misma marca y Vendedor que `catalogoId`. */
+  async codigosVigentes(catalogoId: string, codigos: readonly string[]): Promise<CodigosParaPedido | null> {
+    const original = await this.catalogos.buscarPorId(catalogoId);
+    if (original === null) {
+      return null;
+    }
+    return this.buscarCodigos(await this.catalogos.buscarVigente(original.idVendedor, original.marcaId), codigos);
+  }
+
+  private async buscarCodigos(
+    catalogo: Catalogo | null,
+    codigos: readonly string[],
+  ): Promise<CodigosParaPedido | null> {
     if (catalogo === null || !catalogo.vigente || catalogo.estadoLectura !== 'LISTA') {
       return null;
     }
@@ -43,6 +60,6 @@ export class CatalogosServicio {
         encontrados.push(encontrado.aPublico());
       }
     }
-    return { idVendedor: catalogo.idVendedor, marcaId: catalogo.marcaId, codigos: encontrados };
+    return { catalogoId: catalogo.id, idVendedor: catalogo.idVendedor, marcaId: catalogo.marcaId, codigos: encontrados };
   }
 }

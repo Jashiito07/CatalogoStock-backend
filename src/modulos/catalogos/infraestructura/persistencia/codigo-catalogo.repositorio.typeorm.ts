@@ -53,6 +53,7 @@ function aDominio(fila: CodigoCatalogoOrmEntity): CodigoCatalogo {
     })),
     botonFijo: fila.botonFijo === true,
     muestra: fila.muestra ?? null,
+    foto: fila.foto ?? null,
   });
 }
 
@@ -84,6 +85,7 @@ function aPersistencia(codigo: CodigoCatalogo): CodigoCatalogoOrmEntity {
   fila.ubicaciones = codigo.ubicaciones;
   fila.botonFijo = codigo.botonFijo;
   fila.muestra = codigo.muestra;
+  fila.foto = codigo.foto;
   return fila;
 }
 
@@ -154,6 +156,8 @@ export class CodigoCatalogoRepositorioTypeorm implements CodigoCatalogoRepositor
         botonFijo: codigo.botonFijo,
         // D-172: la foto del tono para su círculo.
         muestra: codigo.muestra,
+        // D-187: la foto que subió el Vendedor.
+        foto: codigo.foto,
       },
     );
   }

@@ -1,5 +1,6 @@
 import type { Reloj } from '../../../compartido/aplicacion/reloj.puerto.js';
 import type { ServicioAuditoria } from '../../auditoria/index.js';
+import type { LimpiadorDatosCliente } from '../../usuarios/index.js';
 import type { EstadoPedido, ResponsableTransicion } from '../dominio/estado-pedido.js';
 import type { Pedido } from '../dominio/pedido.js';
 import type { PedidoRepositorio } from './puertos/pedidos.puertos.js';
@@ -12,7 +13,7 @@ export type DetalleCambioEstado = Readonly<Record<string, string | number | bool
  * trabajo**: `bloquear` deja la fila del pedido bloqueada hasta el fin de la transacción. Los
  * cambios de estado pasan siempre por la máquina de estados del dominio (DERCA, sección 6).
  */
-export class PedidosServicio {
+export class PedidosServicio implements LimpiadorDatosCliente {
   constructor(
     private readonly pedidos: PedidoRepositorio,
     private readonly reloj: Reloj,
@@ -25,6 +26,11 @@ export class PedidosServicio {
 
   bloquear(idPedido: string): Promise<Pedido | null> {
     return this.pedidos.bloquearPorId(idPedido);
+  }
+
+  /** RF-USU-06: lo llama la eliminación de la cuenta, dentro de su transacción. */
+  borrarDatosPersonales(idCliente: string): Promise<void> {
+    return this.pedidos.borrarDatosPersonales(idCliente);
   }
 
   /** Aplica la transición (o falla con 409), guarda el pedido y lo registra en la bitácora. */

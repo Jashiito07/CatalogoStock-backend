@@ -107,6 +107,7 @@ export class PagosCasoUso {
       const pedido = await this.pedidoDelCliente(actor, idPedido, true);
       const cuentas = await this.cuentas.listar(pedido.idVendedor);
       if (pedido.estado === 'PENDIENTE_PAGO') {
+        pedido.exigirConPrecio(true);
         return { pedido, cuentas };
       }
       pedido.exigirSinRevision();
@@ -126,6 +127,10 @@ export class PagosCasoUso {
     }
     if (!ESTADOS_CON_TRANSFERENCIA.includes(pedido.estado)) {
       throw new TransicionNoPermitidaError(pedido.estado, 'PENDIENTE_PAGO');
+    }
+    if (pedido.estado !== 'PAGO_EN_REVISION') {
+      // D-185: nadie transfiere un total al que le falta un precio.
+      pedido.exigirConPrecio(actor.rol === 'CLIENTE');
     }
     return { total: pedido.total, cuentas: await this.cuentas.listar(pedido.idVendedor) };
   }

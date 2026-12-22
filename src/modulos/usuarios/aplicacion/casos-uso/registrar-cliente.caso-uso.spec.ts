@@ -206,11 +206,11 @@ describe('RF-USU-01 / CA-01 / D-07 / D-11: RegistrarClienteCasoUso', () => {
     expect(usuarios.usuarios).toHaveLength(0);
   });
 
-  it('D-14: un teléfono fijo o extranjero → DATOS_INVALIDOS', async () => {
+  it('D-14: un teléfono fijo de Ecuador → DATOS_INVALIDOS', async () => {
     const { casoUso } = preparar();
 
     await expect(
-      casoUso.ejecutar({ ...DATOS, telefono: '+12025550123' }),
+      casoUso.ejecutar({ ...DATOS, telefono: '052123456' }),
     ).rejects.toMatchObject({ detalles: { errores: [{ campo: 'telefono' }] } });
   });
 

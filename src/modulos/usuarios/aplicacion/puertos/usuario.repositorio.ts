@@ -52,6 +52,15 @@ export interface UsuarioRepositorio {
     ahora: Date,
   ): Promise<void>;
   /**
+   * BE-04: la clave actual deja de servir y la cuenta queda sin clave propia (`hashAleatorio` es el
+   * hash de una que nadie conoce), dentro de la transacción en curso si la hay.
+   */
+  anularClavePropia(
+    idUsuario: string,
+    hashAleatorio: string,
+    ahora: Date,
+  ): Promise<void>;
+  /**
    * Guarda la fecha en que se verificó el correo (contrato de correo), dentro
    * de la transacción en curso si la hay.
    */

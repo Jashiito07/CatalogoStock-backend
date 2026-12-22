@@ -3,6 +3,7 @@ import type { OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/comm
 import { MAXIMO_AJUSTES_REPLICA } from '../../aplicacion/casos-uso/recibir-replica.caso-uso.js';
 import type { CatalogoRepositorio } from '../../aplicacion/puertos/catalogo.repositorio.js';
 import type { CodigoCatalogoRepositorio } from '../../aplicacion/puertos/codigo-catalogo.repositorio.js';
+import type { FotosCodigos } from '../../aplicacion/puertos/fotos-codigos.puerto.js';
 import type { EstadoReplica, ReplicaCatalogos } from '../../aplicacion/puertos/replica-catalogos.puerto.js';
 import type { AjusteReplica, CodigoCatalogo } from '../../dominio/codigo-catalogo.js';
 
@@ -22,7 +23,7 @@ const SIN_RESPUESTA = 'No hay conexión con producción; se reintenta solo.';
 
 /** Ajustado por el Vendedor o con un color, que también se puede corregir a mano. */
 const conAjustes = (a: AjusteReplica): boolean =>
-  a.boton !== undefined || a.datos !== undefined || a.otras.length > 0 || a.color !== null;
+  a.boton !== undefined || a.datos !== undefined || a.otras.length > 0 || a.color !== null || a.foto !== undefined;
 
 /**
  * D-174: envía a producción lo que el Vendedor ajusta en Pruebas. Cola en memoria: al arrancar se
@@ -45,6 +46,7 @@ export class ReplicaCatalogosHttp implements ReplicaCatalogos, OnApplicationBoot
     private readonly catalogos: CatalogoRepositorio,
     private readonly codigos: CodigoCatalogoRepositorio,
     private readonly pedir: typeof fetch = fetch,
+    private readonly fotos?: Pick<FotosCodigos, 'leer'>,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -151,9 +153,46 @@ export class ReplicaCatalogosHttp implements ReplicaCatalogos, OnApplicationBoot
         return null;
       }
       if (!respuesta.ok) return PROBLEMAS[respuesta.status] ?? `Producción respondió con el error ${respuesta.status}.`;
-      cambiados += ((await respuesta.json()) as { cambiados: number }).cambiados;
+      const resultado = (await respuesta.json()) as { cambiados: number; sinFoto?: string[] };
+      cambiados += resultado.cambiados;
+      // D-187: una versión anterior de producción no pide fotos.
+      const problema = await this.enviarFotos(catalogo.tamanioBytes, ajustes, resultado.sinFoto ?? []);
+      if (problema !== null) return problema;
     }
     this.logger.log(`Ajustes de la revista enviados: ${ajustes.length} códigos, ${cambiados} cambiados.`);
+    return null;
+  }
+
+  /** D-187: manda una vez cada foto que falta, con todos los códigos que la usan. */
+  private async enviarFotos(
+    tamanioBytes: number,
+    ajustes: readonly AjusteReplica[],
+    faltan: readonly string[],
+  ): Promise<string | null> {
+    const porFoto = new Map<string, string[]>();
+    for (const { codigo, foto } of ajustes) {
+      if (foto !== undefined && faltan.includes(codigo)) porFoto.set(foto, [...(porFoto.get(foto) ?? []), codigo]);
+    }
+    for (const [foto, codigos] of porFoto) {
+      const contenido = (await this.fotos?.leer(foto)) ?? null;
+      if (contenido === null) {
+        this.logger.warn('Falta el archivo de una foto de la revista: no se envía.');
+        continue;
+      }
+      const cuerpo = new FormData();
+      cuerpo.set('tamanioBytes', String(tamanioBytes));
+      cuerpo.set('foto', foto);
+      cuerpo.set('codigos', codigos.join(','));
+      cuerpo.set('archivo', new Blob([new Uint8Array(contenido)], { type: 'image/webp' }), `${foto}.webp`);
+      const respuesta = await this.pedir(`${this.destino}/catalogos/replica/foto`, {
+        method: 'POST',
+        headers: { [CABECERA_REPLICA]: this.clave },
+        body: cuerpo,
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS),
+      });
+      if (!respuesta.ok) return PROBLEMAS[respuesta.status] ?? `Producción no aceptó una foto (error ${respuesta.status}).`;
+    }
     return null;
   }
 }

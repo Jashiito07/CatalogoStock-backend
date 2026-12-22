@@ -1,5 +1,6 @@
 import { Sesion } from '../../dominio/sesion.js';
 import { EliminadorCuenta } from '../eliminador-cuenta.js';
+import { LimpiadoresCuenta } from '../limpiadores-cuenta.js';
 import {
   AuditoriaFalsa,
   CodigoRecuperacionRepositorioEnMemoria,
@@ -50,6 +51,7 @@ function preparar(diasDespues: number) {
     unidad,
     auditoria,
     bitacora,
+    new LimpiadoresCuenta(),
   );
   const caso = new PurgarDatosVencidosCasoUso(
     sesiones,

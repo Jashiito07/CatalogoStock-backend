@@ -125,13 +125,15 @@ export function validarProvincia(entrada: unknown): ProvinciaEcuador {
   throw errorDeCampo('provincia', MENSAJE_PROVINCIA_INVALIDA);
 }
 
-/** Mismas reglas y normalización que el `telefono` de la cuenta: E.164 de un celular de Ecuador. */
+/** El WhatsApp de la tienda es siempre un celular de Ecuador, en E.164. */
 export function validarWhatsapp(entrada: unknown): string {
   try {
-    return Telefono.crear(entrada).valor;
+    const telefono = Telefono.crear(entrada);
+    if (telefono.esDeEcuador()) return telefono.valor;
   } catch {
-    throw errorDeCampo('whatsapp', MENSAJE_WHATSAPP_INVALIDO);
+    // Mismo error abajo.
   }
+  throw errorDeCampo('whatsapp', MENSAJE_WHATSAPP_INVALIDO);
 }
 
 export interface DatosPerfilVendedor {

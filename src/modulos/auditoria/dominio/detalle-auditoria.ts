@@ -92,9 +92,9 @@ const PATRONES_VALOR_PROHIBIDO: readonly RegExp[] = [
   /eyJ[\w-]+\.[\w-]+\.[\w-]*/,
   // Correo electrónico.
   /[^\s@]+@[^\s@]+\.[^\s@]+/,
-  // Celular de Ecuador (D-14), cédula o secuencias largas de dígitos
+  // Celular de cualquier país (D-14, D-184), cédula o secuencias largas de dígitos
   // (tarjetas, cuentas).
-  /\+593\d{9}/,
+  /\+\d{8,15}/,
   /\d{10,}/,
   // Tokens opacos, hashes hexadecimales o base64 largos.
   /[A-Za-z0-9_+=-]{40,}/,

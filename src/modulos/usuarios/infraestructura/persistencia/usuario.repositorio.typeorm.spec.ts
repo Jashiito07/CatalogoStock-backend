@@ -48,6 +48,7 @@ describe('UsuarioMapeador', () => {
       correo: 'vendedor@ejemplo.test',
       telefono: '+593991234567',
       hashClave: '$2b$12$hashficticio',
+      clavePropia: true,
       rol: 'VENDEDOR',
       activo: true,
       fechaAceptacionPrivacidad: null,

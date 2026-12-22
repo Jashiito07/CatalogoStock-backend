@@ -3,6 +3,7 @@ import type { ConflictoConPedido } from '../../aplicacion/puertos/pedidos.puerto
 import type { PedidoConCliente } from '../../aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
+  type Destinatario,
   descuentoPromocionDe,
   type LineaPedido,
   numeroLegible,
@@ -19,6 +20,8 @@ export interface RespuestaLinea {
   catalogoId: string | null;
   codigos: string[];
   nombre: string;
+  /** D-182: lo que trae gratis (uno por unidad), o `null`. */
+  regalo: string | null;
   precioUnitario: string | null;
   cantidad: number;
   total: string;
@@ -37,6 +40,8 @@ export interface RespuestaPedido {
   estado: EstadoPedido;
   enRevision: boolean;
   nota: string | null;
+  /** D-184: quién recibe si es para otra persona, o `null`. */
+  destinatario: Destinatario | null;
   notaRevision: string | null;
   subtotalInmediata: string;
   subtotalEncargo: string;
@@ -67,7 +72,7 @@ export interface RespuestaListaPedidos {
   total: number;
 }
 
-function aLinea(linea: LineaPedido): RespuestaLinea {
+export function aLinea(linea: LineaPedido): RespuestaLinea {
   return {
     id: linea.id,
     tipo: linea.tipo,
@@ -75,6 +80,7 @@ function aLinea(linea: LineaPedido): RespuestaLinea {
     catalogoId: linea.catalogoId,
     codigos: [...linea.codigos],
     nombre: linea.nombre,
+    regalo: linea.regalo ?? null,
     precioUnitario: linea.precioUnitario?.aTexto() ?? null,
     cantidad: linea.cantidad,
     total: totalDeLinea(linea).aTexto(),
@@ -96,6 +102,7 @@ export function aRespuestaPedido(
     estado: pedido.estado,
     enRevision: pedido.enRevision,
     nota: pedido.nota,
+    destinatario: pedido.destinatario,
     notaRevision: pedido.notaRevision,
     subtotalInmediata: pedido.subtotalInmediata.aTexto(),
     subtotalEncargo: pedido.subtotalEncargo.aTexto(),

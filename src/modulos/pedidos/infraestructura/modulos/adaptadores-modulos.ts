@@ -1,4 +1,4 @@
-import type { CatalogosServicio } from '../../../catalogos/index.js';
+import type { CatalogosServicio, CodigosParaPedido } from '../../../catalogos/index.js';
 import type { InventarioServicio } from '../../../inventario/index.js';
 import type { MarcasServicio } from '../../../marcas/index.js';
 import type { ProductosServicio } from '../../../productos/index.js';
@@ -54,6 +54,15 @@ export function nombreConTono(nombre: string, descripcion: string | null): strin
   return tono === undefined || nombre.toLowerCase().includes(tono.toLowerCase()) ? nombre : `${nombre} – ${tono}`;
 }
 
+const REGALO_EN_DESCRIPCION = /¡GRATIS!\s+(.+?)\.(?:\s+Cont\.\s*([\d.,]+\s*(?:ml|g))\b)?/u;
+
+/** D-182: «¡GRATIS! Loción Perfumada. Cont. 200 ml.» → «Loción Perfumada, 200 ml»; `null` si no trae nada. */
+export function regaloDe(descripcion: string | null): string | null {
+  const [, nombre, contenido] = REGALO_EN_DESCRIPCION.exec(descripcion ?? '') ?? [];
+  if (nombre === undefined) return null;
+  return (contenido === undefined ? nombre : `${nombre}, ${contenido}`).slice(0, 200);
+}
+
 export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
   constructor(private readonly catalogos: CatalogosServicio) {}
 
@@ -62,12 +71,25 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
     codigos: readonly string[],
   ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null> {
     const encontrado = await this.catalogos.codigosParaPedido(catalogoId, codigos);
-    if (encontrado === null) {
-      return null;
-    }
-    return {
-      idVendedor: encontrado.idVendedor,
-      codigos: encontrado.codigos.flatMap((c) =>
+    return encontrado === null ? null : { idVendedor: encontrado.idVendedor, codigos: this.aCodigos(encontrado.codigos) };
+  }
+
+  async codigosVigentes(
+    catalogoId: string,
+    codigos: readonly string[],
+  ): Promise<{ catalogoId: string; idVendedor: string; codigos: CodigoParaPedido[] } | null> {
+    const encontrado = await this.catalogos.codigosVigentes(catalogoId, codigos);
+    return encontrado === null
+      ? null
+      : {
+          catalogoId: encontrado.catalogoId,
+          idVendedor: encontrado.idVendedor,
+          codigos: this.aCodigos(encontrado.codigos),
+        };
+  }
+
+  private aCodigos(codigos: CodigosParaPedido['codigos']): CodigoParaPedido[] {
+    return codigos.flatMap((c) =>
         c.precio === null
           ? []
           : [
@@ -75,13 +97,13 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
                 codigo: c.codigo,
                 nombre: nombreConTono(c.nombre, c.descripcion),
                 precio: Dinero.desdeTexto(c.precio),
+                regalo: regaloDe(c.descripcion),
                 combinacion: c.combinacion,
                 dosPorUno: c.advertencias.includes('OFERTA_DOS_POR_UNO'),
                 pagina: c.pagina,
               },
             ],
-      ),
-    };
+    );
   }
 }
 
