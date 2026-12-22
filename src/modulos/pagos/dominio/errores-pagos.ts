@@ -21,6 +21,13 @@ export class PagoYaRevisadoError extends ConflictoError {
   }
 }
 
+/** 409 (D-189): ese pago no tiene una devolución por resolver. */
+export class DevolucionNoPendienteError extends ConflictoError {
+  constructor() {
+    super('DEVOLUCION_NO_PENDIENTE', 'Este pago no tiene una devolución por resolver.');
+  }
+}
+
 /** 409: el Vendedor todavía no registró cuentas para recibir transferencias (D-120). */
 export class SinCuentasBancariasError extends ConflictoError {
   constructor() {

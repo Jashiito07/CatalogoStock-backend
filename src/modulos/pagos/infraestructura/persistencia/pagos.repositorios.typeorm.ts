@@ -8,7 +8,7 @@ import type {
   PagoRepositorio,
 } from '../../aplicacion/puertos/pagos.puertos.js';
 import type { CuentaBancaria, TipoCuenta } from '../../dominio/cuenta-bancaria.js';
-import { type EstadoPago, type MetodoPago, Pago, type TipoComprobante } from '../../dominio/pago.js';
+import { type Devolucion, type EstadoPago, type MetodoPago, Pago, type TipoComprobante } from '../../dominio/pago.js';
 import { CuentaBancariaOrmEntity, PagoOrmEntity } from './pagos.orm-entity.js';
 
 export class CuentasBancariasRepositorioTypeorm implements CuentasBancariasRepositorio {
@@ -65,6 +65,9 @@ function aDominio(fila: PagoOrmEntity): Pago {
     creadoEn: fila.creadoEn,
     revisadoPor: fila.revisadoPor,
     revisadoEn: fila.revisadoEn,
+    devolucion: fila.devolucion as Devolucion | null,
+    devolucionPor: fila.devolucionPor,
+    devolucionEn: fila.devolucionEn,
   });
 }
 
@@ -99,6 +102,9 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
         creadoEn: pago.creadoEn,
         revisadoPor: pago.revisadoPor,
         revisadoEn: pago.revisadoEn,
+        devolucion: pago.devolucion,
+        devolucionPor: pago.devolucionPor,
+        devolucionEn: pago.devolucionEn,
       }),
     );
   }
@@ -120,6 +126,15 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
 
   async listarDelPedido(idPedido: string): Promise<Pago[]> {
     const filas = await this.pagos.find({ where: { idPedido }, order: { creadoEn: 'DESC', id: 'DESC' } });
+    return filas.map(aDominio);
+  }
+
+  async devolucionesPendientes(idVendedor: string, maximo: number): Promise<Pago[]> {
+    const filas = await this.pagos.find({
+      where: { idVendedor, devolucion: 'PENDIENTE' },
+      order: { creadoEn: 'ASC', id: 'ASC' },
+      take: maximo,
+    });
     return filas.map(aDominio);
   }
 }

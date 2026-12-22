@@ -13,6 +13,7 @@ import {
   PedidoNoEncontradoError,
 } from '../../dominio/errores-pedidos.js';
 import {
+  esProblemaNuevo,
   type LineaPedido,
   MENSAJE_CAMBIOS,
   numeroLegible,
@@ -31,6 +32,7 @@ import type {
   PedidoRepositorio,
   TipoCambio,
 } from '../puertos/pedidos.puertos.js';
+import { OyentesCancelacion } from '../oyentes-cancelacion.js';
 import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
 import { puedeVer } from './consultar-pedidos.caso-uso.js';
 
@@ -62,6 +64,7 @@ export class CambiarPedidoCasoUso {
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
     private readonly fidelidad: FidelidadParaPedidos = SIN_FIDELIDAD,
+    private readonly oyentes: OyentesCancelacion = new OyentesCancelacion(),
   ) {}
 
   /** D-116: cambia cantidades o quita líneas; recalcula total y reservas. Solo el Cliente dueño. */
@@ -88,7 +91,14 @@ export class CambiarPedidoCasoUso {
           continue;
         }
         const sinStock = linea.tipo === 'INMEDIATA' && reservada < cantidad;
-        if (sinStock && linea.senal !== 'SIN_STOCK') {
+        const nueva: LineaPedido = {
+          ...linea,
+          cantidad,
+          cantidadReservada: reservada,
+          senal: linea.senal === 'CODIGO_NO_VIGENTE' ? linea.senal : sinStock ? 'SIN_STOCK' : null,
+        };
+        // RN-12: cada vez que el pedido vuelve a revisión queda su conflicto.
+        if (sinStock && esProblemaNuevo(linea, nueva)) {
           conflictos.push({
             id: this.generadorId.generar(),
             idPedido: pedido.id,
@@ -98,12 +108,7 @@ export class CambiarPedidoCasoUso {
             resueltoEn: null,
           });
         }
-        nuevas.push({
-          ...linea,
-          cantidad,
-          cantidadReservada: reservada,
-          senal: linea.senal === 'CODIGO_NO_VIGENTE' ? linea.senal : sinStock ? 'SIN_STOCK' : null,
-        });
+        nuevas.push(nueva);
       }
       if (nuevas.length === 0) {
         throw errorDeCampo('lineas', MENSAJE_CAMBIOS);
@@ -135,6 +140,10 @@ export class CambiarPedidoCasoUso {
       }
       // FID (D-100): si el pedido había reservado el premio, vuelve al Cliente.
       await this.fidelidad.devolverPremio(pedido.id, ahora);
+      // BE-07: sus conflictos ya no esperan respuesta.
+      await this.conflictos.resolverDelPedido(pedido.id, ahora);
+      // D-189: si ya había un pago, queda por resolver qué pasó con el dinero.
+      await this.oyentes.avisar(pedido.id);
       await this.auditoria.registrar({
         accion: 'PEDIDO_ESTADO_CAMBIADO',
         idUsuario: actor.id,
@@ -144,7 +153,7 @@ export class CambiarPedidoCasoUso {
       });
       return cancelado
         .sinPremio(ahora)
-        .conLineas(
+        .conReservas(
           cancelado.lineas.map((l) => ({ ...l, cantidadReservada: 0 })),
           ahora,
         );

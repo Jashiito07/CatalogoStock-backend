@@ -236,6 +236,29 @@ describe('Pedido (F6, contrato pedidos.md)', () => {
     });
   });
 
+  describe('revisión del pedido (BE-05, BE-07)', () => {
+    const corta = linea({ cantidad: 3, cantidadReservada: 1, senal: 'SIN_STOCK' });
+    const otra = linea({ id: OTRO, posicion: 1 });
+    const respondido = () => recibido([corta, otra]).resolverRevision('Llega el viernes', AHORA);
+
+    it('quitar otro producto no reabre una revisión que el Vendedor ya respondió', () => {
+      expect(respondido().conLineas([corta], AHORA).enRevision).toBe(false);
+    });
+
+    it('vuelve a revisión si faltan más unidades o se señala otra línea', () => {
+      expect(respondido().conLineas([{ ...corta, cantidad: 4 }, otra], AHORA).enRevision).toBe(true);
+      expect(respondido().conLineas([corta, { ...otra, cantidad: 5, senal: 'SIN_STOCK' }], AHORA).enRevision).toBe(true);
+    });
+
+    it('una revisión sin responder sigue abierta aunque se quite la línea señalada', () => {
+      expect(recibido([corta, otra]).conLineas([otra], AHORA).enRevision).toBe(true);
+    });
+
+    it('al cancelar se quita la marca', () => {
+      expect(recibido([corta]).cancelar('CLIENTE', null, AHORA)).toMatchObject({ estado: 'CANCELADO', enRevision: false });
+    });
+  });
+
   describe('promoción por productos iguales (D-137, D-173)', () => {
     it('stock 10 %, revista 5 %, revista 2x1 o SET 2 %; sin precio, nada', () => {
       expect(porcentajePromocionDe('INMEDIATA', true, false)).toBe(10);

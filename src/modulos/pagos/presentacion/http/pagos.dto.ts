@@ -34,6 +34,11 @@ export class ConfirmarPagoDto {
   verificado: unknown;
 }
 
+export class ResolverDevolucionDto {
+  @Allow()
+  resultado: unknown;
+}
+
 export class RechazarPagoDto {
   @Allow()
   motivo: unknown;

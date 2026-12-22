@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { GENERADOR_ID, type GeneradorId } from '../../compartido/aplicacion/generador-id.puerto.js';
@@ -10,7 +10,7 @@ import { UnidadDeTrabajoTypeorm } from '../../compartido/infraestructura/unidad-
 import { almacenR2Desde } from '../../configuracion/almacenamiento.js';
 import type { VariablesEntorno } from '../../configuracion/variables-entorno.js';
 import { AuditoriaModule, SERVICIO_AUDITORIA, type ServicioAuditoria } from '../auditoria/index.js';
-import { PedidosModule, PedidosServicio } from '../pedidos/index.js';
+import { OyentesCancelacion, PedidosModule, PedidosServicio } from '../pedidos/index.js';
 import { UsuariosModule } from '../usuarios/index.js';
 import { CuentasBancariasCasoUso } from './aplicacion/casos-uso/cuentas-bancarias.caso-uso.js';
 import { PagosCasoUso } from './aplicacion/casos-uso/pagos.caso-uso.js';
@@ -96,4 +96,14 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
     },
   ],
 })
-export class PagosModule {}
+export class PagosModule implements OnModuleInit {
+  constructor(
+    @Inject(OyentesCancelacion) private readonly oyentes: OyentesCancelacion,
+    @Inject(PagosCasoUso) private readonly pagos: PagosCasoUso,
+  ) {}
+
+  /** D-189: al cancelar un pedido, su pago queda con la devolución por resolver. */
+  onModuleInit(): void {
+    this.oyentes.registrar(this.pagos);
+  }
+}
