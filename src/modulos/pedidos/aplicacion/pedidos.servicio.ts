@@ -1,8 +1,9 @@
 import type { Reloj } from '../../../compartido/aplicacion/reloj.puerto.js';
 import type { ServicioAuditoria } from '../../auditoria/index.js';
-import type { LimpiadorDatosCliente } from '../../usuarios/index.js';
+import type { ActorAutenticado, LimpiadorDatosCliente } from '../../usuarios/index.js';
 import type { EstadoPedido, ResponsableTransicion } from '../dominio/estado-pedido.js';
 import type { Pedido } from '../dominio/pedido.js';
+import type { CambiarPedidoCasoUso } from './casos-uso/cambiar-pedido.caso-uso.js';
 import type { PedidoRepositorio } from './puertos/pedidos.puertos.js';
 
 /** Datos extra (sin datos personales ni de pago) para el registro `PEDIDO_ESTADO_CAMBIADO`. */
@@ -18,6 +19,7 @@ export class PedidosServicio implements LimpiadorDatosCliente {
     private readonly pedidos: PedidoRepositorio,
     private readonly reloj: Reloj,
     private readonly auditoria: ServicioAuditoria,
+    private readonly cambios: Pick<CambiarPedidoCasoUso, 'aceptarEfectivo'>,
   ) {}
 
   buscar(idPedido: string): Promise<Pedido | null> {
@@ -26,6 +28,11 @@ export class PedidosServicio implements LimpiadorDatosCliente {
 
   bloquear(idPedido: string): Promise<Pedido | null> {
     return this.pedidos.bloquearPorId(idPedido);
+  }
+
+  /** D-191: Pago en revisión → Confirmado, con la disponibilidad confirmada (RN-17). */
+  aceptarEfectivo(actor: ActorAutenticado, idPedido: string): Promise<Pedido> {
+    return this.cambios.aceptarEfectivo(actor, idPedido);
   }
 
   /** RF-USU-06: lo llama la eliminación de la cuenta, dentro de su transacción. */

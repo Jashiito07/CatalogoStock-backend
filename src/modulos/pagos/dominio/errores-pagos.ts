@@ -58,3 +58,36 @@ export class ComprobanteNoAdmitidoError extends ContenidoNoAdmitidoError {
     super('TIPO_NO_ADMITIDO', 'El comprobante debe ser una foto JPG o PNG, o un PDF.');
   }
 }
+
+/** 409 (D-191): la acción es de otro método (confirmar un efectivo, o cobrar una transferencia). */
+export class MetodoDelPagoError extends ConflictoError {
+  constructor(metodo: string) {
+    super(
+      'METODO_DEL_PAGO',
+      metodo === 'EFECTIVO'
+        ? 'Este pago es en efectivo: acéptalo o pide una transferencia.'
+        : 'Este pago es por transferencia.',
+    );
+  }
+}
+
+/** 409 (D-192): lo que es para otra persona se paga antes, por transferencia. */
+export class EfectivoParaOtraPersonaError extends ConflictoError {
+  constructor() {
+    super('EFECTIVO_OTRA_PERSONA', 'Este pedido es para otra persona: solo se paga por transferencia.');
+  }
+}
+
+/** 409 (D-191): el pedido no está aceptado en efectivo, o se canceló. */
+export class EfectivoNoCobrableError extends ConflictoError {
+  constructor() {
+    super('EFECTIVO_NO_COBRABLE', 'Este pedido no tiene un efectivo por cobrar.');
+  }
+}
+
+/** 409 (D-191): no se entrega sin registrar el efectivo. */
+export class EfectivoPorCobrarError extends ConflictoError {
+  constructor(monto: string) {
+    super('EFECTIVO_POR_COBRAR', `Primero toca «Recibí el efectivo» ($${monto}). Luego podrás marcarlo como entregado.`);
+  }
+}

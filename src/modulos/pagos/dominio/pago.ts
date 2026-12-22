@@ -1,13 +1,20 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
-import { DevolucionNoPendienteError, PagoYaRevisadoError } from './errores-pagos.js';
+import {
+  DevolucionNoPendienteError,
+  EfectivoNoCobrableError,
+  MetodoDelPagoError,
+  PagoYaRevisadoError,
+} from './errores-pagos.js';
+import type { LecturaComprobante } from './lectura-comprobante.js';
 
 /**
  * Pago de un pedido (F7, contrato pagos.md; RF-PAG-03 a RF-PAG-06, D-121 a D-123). TypeScript
  * puro. **Un comprobante nunca confirma un pago (RN-01):** un pago nace `EN_REVISION` y solo el
  * Vendedor lo confirma o lo rechaza (RN-02). Cada reintento (PA-05) es un pago nuevo.
  */
-export const METODOS_PAGO = ['TRANSFERENCIA'] as const;
+/** D-191: `EFECTIVO` se paga al recibir el pedido; no lleva comprobante ni referencia. */
+export const METODOS_PAGO = ['TRANSFERENCIA', 'EFECTIVO'] as const;
 export type MetodoPago = (typeof METODOS_PAGO)[number];
 
 export const ESTADOS_PAGO = ['EN_REVISION', 'CONFIRMADO', 'RECHAZADO'] as const;
@@ -56,22 +63,28 @@ export interface Comprobante {
   nombreArchivo: string;
   tipo: TipoComprobante;
   tamanioBytes: number;
+  /** D-194: SHA-256 del archivo; ausente en los anteriores al 22-12-2026. */
+  huella?: string | null;
+  /** D-194: qué parece según su texto; ausente mientras no se lea. */
+  lectura?: LecturaComprobante | null;
+  /** D-194: número del otro pedido en el que ya se usó esta misma imagen. */
+  repetidoEn?: number | null;
 }
 
 export const MONTO_MAXIMO = Dinero.desdeTexto('99999.99');
 export const LARGO_MINIMO_MOTIVO = 3;
 export const LARGO_MAXIMO_MOTIVO = 300;
 
-export const MENSAJE_METODO = 'El método de pago debe ser TRANSFERENCIA.';
+export const MENSAJE_METODO = 'El método de pago debe ser TRANSFERENCIA o EFECTIVO.';
 export const MENSAJE_MONTO = 'Escribe el monto transferido, por ejemplo 25.50 (de 0.01 a 99999.99).';
 export const MENSAJE_FECHA = 'Escribe la fecha de la transferencia (AAAA-MM-DD).';
 export const MENSAJE_FECHA_FUTURA = 'La fecha de la transferencia no puede ser futura.';
 export const MENSAJE_FECHA_ANTERIOR = 'La fecha no puede ser anterior al día en que hiciste el pedido.';
 export const MENSAJE_REFERENCIA =
-  'Escribe el número de referencia de la transferencia (3 a 40 letras, números, - o /).';
+  'El número de referencia lleva de 3 a 40 letras, números, - o /. Si no lo tienes, déjalo vacío.';
 export const MENSAJE_MOTIVO = `Escribe el motivo del rechazo (${LARGO_MINIMO_MOTIVO} a ${LARGO_MAXIMO_MOTIVO} caracteres).`;
 export const MENSAJE_VERIFICADO =
-  'Confirma que revisaste en tu cuenta la acreditación, el monto, la fecha y la referencia.';
+  'Confirma que revisaste en tu cuenta la acreditación, el monto, la fecha y la referencia, si la hay.';
 
 export const MENSAJE_DEVOLUCION = 'El resultado debe ser DEVUELTO o SIN_DINERO.';
 export const MENSAJE_DINERO_CONFIRMADO = 'Ya confirmaste que este dinero llegó: solo puedes marcarlo como devuelto.';
@@ -112,6 +125,11 @@ function diaEnEcuador(instante: Date): number {
   return Math.floor((instante.getTime() + DESFASE_ECUADOR_MS) / DIA_MS);
 }
 
+/** `AAAA-MM-DD` del instante en Ecuador. */
+export function fechaEnEcuador(instante: Date): string {
+  return new Date(instante.getTime() + DESFASE_ECUADOR_MS).toISOString().slice(0, 10);
+}
+
 /**
  * `AAAA-MM-DD` real, no futura (hora de Ecuador) y no anterior al día en que se creó el pedido.
  * Devuelve el mismo texto normalizado.
@@ -136,7 +154,11 @@ export function validarFechaTransferencia(entrada: unknown, pedidoCreadoEn: Date
   return `${partes[1]}-${partes[2]}-${partes[3]}`;
 }
 
-export function validarReferencia(entrada: unknown): string {
+/** D-193: es opcional; vacía queda en `null` y el Vendedor ve «Sin referencia». */
+export function validarReferencia(entrada: unknown): string | null {
+  if (entrada === undefined || entrada === null || (typeof entrada === 'string' && entrada.trim() === '')) {
+    return null;
+  }
   const limpia = typeof entrada === 'string' ? entrada.trim() : '';
   if (!/^[A-Za-z0-9\-/]{3,40}$/.test(limpia)) {
     throw errorDeCampo('referencia', MENSAJE_REFERENCIA);
@@ -173,8 +195,10 @@ export interface DatosPago {
   totalPedido: Dinero;
   /** `AAAA-MM-DD`. */
   fecha: string;
-  referencia: string;
-  comprobante: Comprobante;
+  /** D-193: `null` si el Cliente no la escribió, o en efectivo. */
+  referencia: string | null;
+  /** `null` solo en efectivo (D-191). */
+  comprobante: Comprobante | null;
   motivoRechazo: string | null;
   creadoEn: Date;
   revisadoPor: string | null;
@@ -183,13 +207,16 @@ export interface DatosPago {
   devolucion?: Devolucion | null;
   devolucionPor?: string | null;
   devolucionEn?: Date | null;
+  /** D-191: cuándo recibió el Vendedor el efectivo; `null` mientras esté por cobrar. */
+  cobradoPor?: string | null;
+  cobradoEn?: Date | null;
 }
 
 export class Pago {
   private constructor(private readonly datos: DatosPago) {}
 
   static reconstituir(datos: DatosPago): Pago {
-    return new Pago({ ...datos, comprobante: { ...datos.comprobante } });
+    return new Pago({ ...datos, comprobante: datos.comprobante === null ? null : { ...datos.comprobante } });
   }
 
   /** RF-PAG-03 / RF-PAG-04: el pago nace en revisión, nunca confirmado (RN-01). */
@@ -233,10 +260,10 @@ export class Pago {
   get fecha(): string {
     return this.datos.fecha;
   }
-  get referencia(): string {
+  get referencia(): string | null {
     return this.datos.referencia;
   }
-  get comprobante(): Comprobante {
+  get comprobante(): Comprobante | null {
     return this.datos.comprobante;
   }
   get motivoRechazo(): string | null {
@@ -262,6 +289,17 @@ export class Pago {
     return this.datos.devolucionEn ?? null;
   }
 
+  get cobradoPor(): string | null {
+    return this.datos.cobradoPor ?? null;
+  }
+  get cobradoEn(): Date | null {
+    return this.datos.cobradoEn ?? null;
+  }
+  /** D-191: el Vendedor aceptó el efectivo y todavía no lo recibe. */
+  get porCobrar(): boolean {
+    return this.datos.metodo === 'EFECTIVO' && this.datos.estado === 'CONFIRMADO' && this.cobradoEn === null;
+  }
+
   /** Lo ven el Cliente dueño y el Vendedor (RNF-04). */
   puedeVerlo(idUsuario: string): boolean {
     return this.datos.idCliente === idUsuario || this.datos.idVendedor === idUsuario;
@@ -269,11 +307,30 @@ export class Pago {
 
   /** RN-02 / CA-26: el Vendedor verificó los fondos en su cuenta. */
   confirmar(idVendedor: string, ahora: Date): Pago {
+    this.exigirMetodo('TRANSFERENCIA');
     this.exigirEnRevision();
     return Pago.reconstituir({ ...this.datos, estado: 'CONFIRMADO', revisadoPor: idVendedor, revisadoEn: ahora });
   }
 
-  /** CA-26: no hay evidencia del pago o hay una inconsistencia. */
+  /** D-191: el Vendedor acepta cobrar en efectivo al entregar. El dinero sigue por cobrar. */
+  aceptarEfectivo(idVendedor: string, ahora: Date): Pago {
+    this.exigirMetodo('EFECTIVO');
+    this.exigirEnRevision();
+    return Pago.reconstituir({ ...this.datos, estado: 'CONFIRMADO', revisadoPor: idVendedor, revisadoEn: ahora });
+  }
+
+  /** D-191: el Vendedor recibió el efectivo. Repetirlo no cambia nada. */
+  cobrarEfectivo(idVendedor: string, ahora: Date): Pago {
+    this.exigirMetodo('EFECTIVO');
+    if (this.datos.estado !== 'CONFIRMADO') {
+      throw new EfectivoNoCobrableError();
+    }
+    return this.cobradoEn === null
+      ? Pago.reconstituir({ ...this.datos, cobradoPor: idVendedor, cobradoEn: ahora })
+      : this;
+  }
+
+  /** CA-26: no hay evidencia del pago o hay una inconsistencia. En efectivo (D-191): el Vendedor pide transferencia. */
   rechazar(idVendedor: string, motivo: string, ahora: Date): Pago {
     this.exigirEnRevision();
     return Pago.reconstituir({
@@ -285,9 +342,12 @@ export class Pago {
     });
   }
 
-  /** D-189: el pedido se canceló. Un pago rechazado no debe nada; los demás esperan al Vendedor. */
+  /**
+   * D-189: el pedido se canceló. Un pago rechazado no debe nada, ni el efectivo que no se cobró (D-191);
+   * los demás esperan al Vendedor.
+   */
   alCancelarPedido(): Pago {
-    return this.datos.estado === 'RECHAZADO'
+    return this.datos.estado === 'RECHAZADO' || (this.datos.metodo === 'EFECTIVO' && this.cobradoEn === null)
       ? this
       : Pago.reconstituir({ ...this.datos, devolucion: 'PENDIENTE', devolucionPor: null, devolucionEn: null });
   }
@@ -310,6 +370,12 @@ export class Pago {
     const revisado =
       resultado === 'DEVUELTO' ? this.confirmar(idVendedor, ahora) : this.rechazar(idVendedor, MOTIVO_SIN_DINERO, ahora);
     return Pago.reconstituir({ ...revisado.datos, ...cierre });
+  }
+
+  private exigirMetodo(metodo: MetodoPago): void {
+    if (this.datos.metodo !== metodo) {
+      throw new MetodoDelPagoError(this.datos.metodo);
+    }
   }
 
   private exigirEnRevision(): void {

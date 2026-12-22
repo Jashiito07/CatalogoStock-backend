@@ -18,7 +18,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/pedidos';
-const VERSION_AVISO = '2026-12-3';
+const VERSION_AVISO = '2026-12-4';
 const CLAVE = 'Pedidos2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');

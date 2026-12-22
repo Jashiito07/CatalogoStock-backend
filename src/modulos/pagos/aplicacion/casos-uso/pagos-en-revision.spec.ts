@@ -42,13 +42,19 @@ function preparar(enRevision: boolean, estado: EstadoPedido = 'PENDIENTE_PAGO', 
       bloquear: async () => pedido,
       cambiarEstado: async (p: Pedido, hacia: EstadoPedido) => p.transicionar(hacia, 'CLIENTE', AHORA),
     } as never,
-    { buscarPorIdCambio: async () => previo, guardar: async (p: Pago) => void pagos.push(p) } as never,
+    {
+      buscarPorIdCambio: async () => previo,
+      guardar: async (p: Pago) => void pagos.push(p),
+      buscarRepetido: async () => null,
+      guardarLectura: async () => undefined,
+    } as never,
     { listar: async () => [{ banco: 'Banco' }] } as never,
     { guardar: async (n: string) => void archivos.add(n), eliminar: async (n: string) => void archivos.delete(n) } as never,
     { generar: () => 'pago' },
     { ahora: () => AHORA },
     { ejecutar: (tarea: () => Promise<unknown>) => tarea() } as never,
     { registrar: async () => undefined } as never,
+    { leer: async () => null },
   );
   return { caso, pagos, archivos };
 }

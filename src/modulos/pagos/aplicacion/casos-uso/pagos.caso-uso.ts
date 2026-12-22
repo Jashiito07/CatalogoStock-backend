@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id.puerto.js';
 import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
@@ -18,13 +19,18 @@ import {
   CambioDuplicadoPagoError,
   ComprobanteDemasiadoGrandeError,
   ComprobanteNoAdmitidoError,
+  EfectivoNoCobrableError,
+  EfectivoParaOtraPersonaError,
+  EfectivoPorCobrarError,
   PagoNoEncontradoError,
   SinCuentasBancariasError,
 } from '../../dominio/errores-pagos.js';
+import { evaluarTexto, type LecturaComprobante } from '../../dominio/lectura-comprobante.js';
 import {
   detectarTipoComprobante,
   EXTENSION_COMPROBANTE,
   exigirVerificado,
+  fechaEnEcuador,
   Pago,
   TAMANIO_MAXIMO_COMPROBANTE_BYTES,
   type TipoComprobante,
@@ -40,12 +46,19 @@ import type {
   AlmacenComprobantes,
   ArchivoComprobante,
   CuentasBancariasRepositorio,
+  LectorComprobantes,
   PagoRepositorio,
   PedidosParaPagos,
 } from '../puertos/pagos.puertos.js';
 
 /** RF-PAG-02: estados en los que el Cliente ve los datos para transferir. */
 const ESTADOS_CON_TRANSFERENCIA: readonly EstadoPedido[] = ['PENDIENTE_PAGO', 'PAGO_EN_REVISION', 'PAGO_RECHAZADO'];
+
+/** D-191: el Vendedor recibe el efectivo cuando ya lo aceptó y antes de entregar. */
+const ESTADOS_COBRABLES: readonly EstadoPedido[] = ['CONFIRMADO', 'PREPARADO'];
+
+/** D-194: lecturas recientes que se recuerdan (la app revisa la imagen y enseguida la envía). */
+const LECTURAS_RECORDADAS = 100;
 
 /** D-189: tope de la lista de devoluciones por resolver. */
 export const MAXIMO_DEVOLUCIONES = 50;
@@ -78,17 +91,26 @@ export interface EntradaRegistroPago {
   contenido: Uint8Array;
 }
 
+/** D-194: lo que la app avisa antes de enviar el comprobante. */
+export interface RevisionComprobante {
+  lectura: LecturaComprobante;
+  /** El Cliente ya usó esta imagen en otro de sus pedidos. */
+  repetido: boolean;
+}
+
 export interface ArchivoDeComprobante extends ArchivoComprobante {
   tipo: TipoComprobante;
   idPago: string;
 }
 
 /**
- * Pagos por transferencia (F7, contrato pagos.md). Los cambios de estado del pedido pasan por el
+ * Pagos por transferencia (F7, contrato pagos.md) y en efectivo al recibir (D-191). Los cambios de estado del pedido pasan por el
  * servicio público de `pedidos` y su máquina de estados. **Un comprobante nunca confirma un pago
  * (RN-01):** registrar deja el pedido en Pago en revisión; solo el Vendedor confirma (RN-02).
  */
 export class PagosCasoUso implements OyenteCancelacion {
+  private readonly lecturas = new Map<string, Promise<LecturaComprobante>>();
+
   constructor(
     private readonly pedidos: PedidosParaPagos,
     private readonly pagos: PagoRepositorio,
@@ -98,6 +120,7 @@ export class PagosCasoUso implements OyenteCancelacion {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly lector: LectorComprobantes,
   ) {}
 
   /**
@@ -105,9 +128,16 @@ export class PagosCasoUso implements OyenteCancelacion {
    * pago, PA-05). Si ya está en Pendiente de pago, no cambia nada (idempotente). D-124: no con el
    * pedido en revisión.
    */
-  elegirMetodo(actor: ActorAutenticado, idPedido: string, idCambio: unknown, metodo: unknown): Promise<PedidoConCuentas> {
-    validarIdCambio(idCambio);
-    validarMetodo(metodo);
+  elegirMetodo(
+    actor: ActorAutenticado,
+    idPedido: string,
+    idCambioEntrada: unknown,
+    metodo: unknown,
+  ): Promise<PedidoConCuentas> {
+    const idCambio = validarIdCambio(idCambioEntrada);
+    if (validarMetodo(metodo) === 'EFECTIVO') {
+      return this.elegirEfectivo(actor, idPedido, idCambio);
+    }
     return this.unidadTrabajo.ejecutar(async () => {
       const pedido = await this.pedidoDelCliente(actor, idPedido, true);
       const cuentas = await this.cuentas.listar(pedido.idVendedor);
@@ -121,6 +151,50 @@ export class PagosCasoUso implements OyenteCancelacion {
       }
       const nuevo = await this.pedidos.cambiarEstado(pedido, 'PENDIENTE_PAGO', 'CLIENTE', actor.id);
       return { pedido: nuevo, cuentas };
+    });
+  }
+
+  /**
+   * D-191: el Cliente pide pagar en efectivo al recibir. Queda un pago en revisión, sin comprobante, que el
+   * Vendedor acepta o rechaza («Pedir transferencia»). D-192: no si el pedido es para otra persona.
+   * Idempotente por `idCambio` (RNF-07).
+   */
+  private elegirEfectivo(actor: ActorAutenticado, idPedido: string, idCambio: string): Promise<PedidoConCuentas> {
+    return this.unidadTrabajo.ejecutar(async () => {
+      const pedido = await this.pedidoDelCliente(actor, idPedido, true);
+      const repetido = await this.yaRegistrado(actor, idPedido, idCambio);
+      if (repetido !== null) {
+        return { pedido: repetido.pedido, cuentas: [] };
+      }
+      pedido.exigirSinRevision();
+      if (pedido.destinatario !== null) {
+        throw new EfectivoParaOtraPersonaError();
+      }
+      const pendiente =
+        pedido.estado === 'PENDIENTE_PAGO'
+          ? pedido
+          : await this.pedidos.cambiarEstado(pedido, 'PENDIENTE_PAGO', 'CLIENTE', actor.id);
+      const ahora = this.reloj.ahora();
+      const pago = Pago.registrar({
+        id: this.generadorId.generar(),
+        idPedido: pedido.id,
+        idCliente: pedido.idCliente,
+        idVendedor: pedido.idVendedor,
+        idCambio,
+        metodo: 'EFECTIVO',
+        monto: pedido.total,
+        totalPedido: pedido.total,
+        fecha: fechaEnEcuador(ahora),
+        referencia: null,
+        comprobante: null,
+        creadoEn: ahora,
+      });
+      const nuevo = await this.pedidos.cambiarEstado(pendiente, 'PAGO_EN_REVISION', 'CLIENTE', actor.id, {
+        idPago: pago.id,
+        efectivo: true,
+      });
+      await this.pagos.guardar(pago);
+      return { pedido: nuevo, cuentas: [] };
     });
   }
 
@@ -145,6 +219,23 @@ export class PagosCasoUso implements OyenteCancelacion {
   }
 
   /**
+   * D-194: antes de enviar, dice si la imagen parece un comprobante y si el Cliente ya la usó. Solo avisa: no
+   * guarda nada ni impide enviarla.
+   */
+  async revisarComprobante(actor: ActorAutenticado, idPedido: string, contenido: Uint8Array): Promise<RevisionComprobante> {
+    const tipo = this.validarComprobante(contenido);
+    const pedido = await this.pedidoDelCliente(actor, idPedido, false);
+    const huella = huellaDe(contenido);
+    const repetido = await this.pagos.buscarRepetido({
+      idVendedor: pedido.idVendedor,
+      huella,
+      idPedido: pedido.id,
+      idCliente: actor.id,
+    });
+    return { lectura: await this.leer(contenido, tipo, huella), repetido: repetido !== null };
+  }
+
+  /**
    * RF-PAG-03 / RF-PAG-04 / CA-25: monto, fecha, referencia y comprobante → Pago en revisión,
    * nunca confirmado (RN-01). Idempotente por `idCambio` (RNF-07). D-123: un monto distinto al
    * total se acepta con `montoCoincide: false`.
@@ -160,16 +251,18 @@ export class PagosCasoUso implements OyenteCancelacion {
       return repetido;
     }
 
+    const huella = huellaDe(entrada.contenido);
     const idPago = this.generadorId.generar();
     const nombreArchivo = `${idPago}.${EXTENSION_COMPROBANTE[tipo]}`;
     await this.almacen.guardar(nombreArchivo, entrada.contenido);
     try {
-      return await this.unidadTrabajo.ejecutar(async () => {
+      const registrado = await this.unidadTrabajo.ejecutar(async () => {
         const pedido = await this.pedidoDelCliente(actor, idPedido, true);
         // D-124 (BE-05): no se paga un pedido que el Vendedor aún revisa.
         pedido.exigirSinRevision();
         const ahora = this.reloj.ahora();
         const fecha = validarFechaTransferencia(entrada.fecha, pedido.creadoEn, ahora);
+        const repetidoEn = await this.numeroRepetido(pedido, huella);
         const pago = Pago.registrar({
           id: idPago,
           idPedido: pedido.id,
@@ -181,7 +274,7 @@ export class PagosCasoUso implements OyenteCancelacion {
           totalPedido: pedido.total,
           fecha,
           referencia,
-          comprobante: { nombreArchivo, tipo, tamanioBytes: entrada.contenido.length },
+          comprobante: { nombreArchivo, tipo, tamanioBytes: entrada.contenido.length, huella, repetidoEn },
           creadoEn: ahora,
         });
         const nuevo = await this.pedidos.cambiarEstado(pedido, 'PAGO_EN_REVISION', 'CLIENTE', actor.id, {
@@ -191,6 +284,9 @@ export class PagosCasoUso implements OyenteCancelacion {
         await this.pagos.guardar(pago);
         return { pedido: nuevo, pago, creado: true };
       });
+      // D-194: la lectura no hace esperar al Cliente; si falla, el pago ya está registrado.
+      void this.anotarLectura(idPago, entrada.contenido, tipo, huella);
+      return registrado;
     } catch (error) {
       await this.almacen.eliminar(nombreArchivo);
       if (restriccionUnicaVioladaEn(error) === 'uq_pagos_id_cambio') {
@@ -215,7 +311,8 @@ export class PagosCasoUso implements OyenteCancelacion {
   /** RNF-04: solo el Cliente dueño y el Vendedor abren el comprobante. */
   async comprobante(actor: ActorAutenticado, idPago: string): Promise<ArchivoDeComprobante> {
     const pago = await this.pagos.buscarPorId(idPago);
-    if (pago === null || !pago.puedeVerlo(actor.id)) {
+    // D-191: un pago en efectivo no tiene comprobante.
+    if (pago === null || pago.comprobante === null || !pago.puedeVerlo(actor.id)) {
       throw new PagoNoEncontradoError();
     }
     const archivo = await this.almacen.abrir(pago.comprobante.nombreArchivo);
@@ -243,6 +340,36 @@ export class PagosCasoUso implements OyenteCancelacion {
       hacia: 'PAGO_RECHAZADO',
       detalle: { resultado: 'RECHAZADO' },
     }));
+  }
+
+  /**
+   * D-191 (cambia RN-17): el Vendedor acepta cobrar en efectivo al entregar → Confirmado, si hay
+   * disponibilidad. El dinero queda por cobrar.
+   */
+  aceptarEfectivo(actor: ActorAutenticado, idPago: string): Promise<PedidoConPago> {
+    return this.cambiarEfectivo(actor, idPago, 'ACEPTADO', async (pedido, pago) => {
+      const aceptado = pago.aceptarEfectivo(actor.id, this.reloj.ahora());
+      return { pedido: await this.pedidos.aceptarEfectivo(actor, pedido.id), pago: aceptado };
+    });
+  }
+
+  /** D-191: el Vendedor recibió el efectivo. No cambia el estado del pedido; repetirlo no hace nada. */
+  cobrarEfectivo(actor: ActorAutenticado, idPago: string): Promise<PedidoConPago> {
+    return this.cambiarEfectivo(actor, idPago, 'COBRADO', async (pedido, pago) => {
+      const cobrado = pago.cobrarEfectivo(actor.id, this.reloj.ahora());
+      if (cobrado !== pago && !ESTADOS_COBRABLES.includes(pedido.estado)) {
+        throw new EfectivoNoCobrableError();
+      }
+      return { pedido, pago: cobrado };
+    });
+  }
+
+  /** D-191: `pedidos` lo llama antes de pasar a Entregado, dentro de su transacción. */
+  async antesDeEntregar(idPedido: string): Promise<void> {
+    const porCobrar = (await this.pagos.listarDelPedido(idPedido)).find((p) => p.porCobrar);
+    if (porCobrar !== undefined) {
+      throw new EfectivoPorCobrarError(porCobrar.monto.aTexto());
+    }
   }
 
   /** D-189: `pedidos` lo llama al cancelar, dentro de su transacción y con el pedido bloqueado. */
@@ -298,6 +425,69 @@ export class PagosCasoUso implements OyenteCancelacion {
       throw new PagoNoEncontradoError();
     }
     return pago;
+  }
+
+  /** Bloquea primero el pedido y luego el pago, aplica el cambio de efectivo y lo registra si cambió algo. */
+  private async cambiarEfectivo(
+    actor: ActorAutenticado,
+    idPago: string,
+    efectivo: 'ACEPTADO' | 'COBRADO',
+    aplicar: (pedido: Pedido, pago: Pago) => Promise<PedidoConPago>,
+  ): Promise<PedidoConPago> {
+    const previo = await this.pagoDelVendedor(actor, idPago);
+    return this.unidadTrabajo.ejecutar(async () => {
+      const pedido = await this.pedidos.bloquear(previo.idPedido);
+      const pago = await this.pagos.bloquearPorId(idPago);
+      if (pedido === null || pago === null) {
+        throw new PagoNoEncontradoError();
+      }
+      const resultado = await aplicar(pedido, pago);
+      if (resultado.pago !== pago) {
+        await this.pagos.guardar(resultado.pago);
+        await this.auditoria.registrar({
+          accion: 'PAGO_VERIFICADO',
+          idUsuario: actor.id,
+          entidad: 'PAGO',
+          idEntidad: pago.id,
+          detalle: { idPedido: pedido.id, efectivo },
+        });
+      }
+      return resultado;
+    });
+  }
+
+  /** D-194: número del otro pedido del Vendedor en el que ya se usó este archivo. */
+  private async numeroRepetido(pedido: Pedido, huella: string): Promise<number | null> {
+    const previo = await this.pagos.buscarRepetido({ idVendedor: pedido.idVendedor, huella, idPedido: pedido.id });
+    return previo === null ? null : ((await this.pedidos.buscar(previo.idPedido))?.numero ?? null);
+  }
+
+  /** D-194: lee la imagen una sola vez aunque se revise y luego se envíe. */
+  private leer(contenido: Uint8Array, tipo: TipoComprobante, huella: string): Promise<LecturaComprobante> {
+    const previa = this.lecturas.get(huella);
+    if (previa !== undefined) {
+      return previa;
+    }
+    const lectura = this.lector.leer(contenido, tipo).then(evaluarTexto, (): LecturaComprobante => 'SIN_LEER');
+    this.lecturas.set(huella, lectura);
+    if (this.lecturas.size > LECTURAS_RECORDADAS) {
+      this.lecturas.delete(this.lecturas.keys().next().value as string);
+    }
+    // Un fallo pasajero no se recuerda: el siguiente intento vuelve a leer.
+    void lectura.then((resultado) => {
+      if (resultado === 'SIN_LEER') {
+        this.lecturas.delete(huella);
+      }
+    });
+    return lectura;
+  }
+
+  private async anotarLectura(idPago: string, contenido: Uint8Array, tipo: TipoComprobante, huella: string): Promise<void> {
+    try {
+      await this.pagos.guardarLectura(idPago, await this.leer(contenido, tipo, huella));
+    } catch {
+      // Sin aviso para el Vendedor: el pago sigue igual (D-194).
+    }
   }
 
   private async revisar(
@@ -365,4 +555,9 @@ export class PagosCasoUso implements OyenteCancelacion {
     }
     return { pedido, pago, creado: false };
   }
+}
+
+/** D-194: identifica el archivo por su contenido, sin guardar ningún dato de la imagen. */
+function huellaDe(contenido: Uint8Array): string {
+  return createHash('sha256').update(contenido).digest('hex');
 }

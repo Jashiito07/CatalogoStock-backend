@@ -43,8 +43,10 @@ export class CuentaBancariaOrmEntity {
 @ForeignKey('usuarios', ['revisadoPor'], ['id'], { name: 'fk_pagos_revisado_por' })
 @ForeignKey('usuarios', ['devolucionPor'], ['id'], { name: 'fk_pagos_devolucion_por' })
 @Unique('uq_pagos_id_cambio', ['idCambio'])
+@ForeignKey('usuarios', ['cobradoPor'], ['id'], { name: 'fk_pagos_cobrado_por' })
 @Index('ix_pagos_pedido', ['idPedido', 'creadoEn'])
-@Check('ck_pagos_metodo', "metodo IN ('TRANSFERENCIA')")
+@Index('ix_pagos_huella', ['idVendedor', 'huellaComprobante'])
+@Check('ck_pagos_metodo', "metodo IN ('TRANSFERENCIA', 'EFECTIVO')")
 @Check('ck_pagos_estado', "estado IN ('EN_REVISION', 'CONFIRMADO', 'RECHAZADO')")
 @Check('ck_pagos_monto', 'monto > 0')
 @Check('ck_pagos_tipo_comprobante', "tipo_comprobante IN ('image/jpeg', 'image/png', 'application/pdf')")
@@ -55,6 +57,15 @@ export class CuentaBancariaOrmEntity {
 @Check(
   'ck_pagos_devolucion',
   "(devolucion IS NULL OR devolucion IN ('PENDIENTE', 'DEVUELTO', 'SIN_DINERO')) AND (devolucion IN ('DEVUELTO', 'SIN_DINERO')) IS TRUE = (devolucion_en IS NOT NULL)",
+)
+@Check(
+  'ck_pagos_comprobante',
+  "(metodo = 'TRANSFERENCIA') = (archivo_comprobante IS NOT NULL) AND (archivo_comprobante IS NULL) = (tipo_comprobante IS NULL) AND (archivo_comprobante IS NULL) = (tamanio_comprobante IS NULL)",
+)
+@Check('ck_pagos_lectura', "lectura IS NULL OR lectura IN ('PARECE', 'NO_PARECE', 'SIN_LEER')")
+@Check(
+  'ck_pagos_cobro',
+  "(cobrado_en IS NULL) = (cobrado_por IS NULL) AND (cobrado_en IS NULL OR (metodo = 'EFECTIVO' AND estado = 'CONFIRMADO'))",
 )
 export class PagoOrmEntity {
   @PrimaryColumn({ type: 'uuid', primaryKeyConstraintName: 'pk_pagos' })
@@ -87,17 +98,18 @@ export class PagoOrmEntity {
   @Column({ type: 'date' })
   fecha: string;
 
-  @Column({ type: 'varchar', length: 40 })
-  referencia: string;
+  /** D-193: opcional. Migración AgregarPagoEfectivo. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  referencia: string | null;
 
-  @Column({ name: 'archivo_comprobante', type: 'varchar', length: 45 })
-  archivoComprobante: string;
+  @Column({ name: 'archivo_comprobante', type: 'varchar', length: 45, nullable: true })
+  archivoComprobante: string | null;
 
-  @Column({ name: 'tipo_comprobante', type: 'varchar', length: 20 })
-  tipoComprobante: string;
+  @Column({ name: 'tipo_comprobante', type: 'varchar', length: 20, nullable: true })
+  tipoComprobante: string | null;
 
-  @Column({ name: 'tamanio_comprobante', type: 'integer' })
-  tamanioComprobante: number;
+  @Column({ name: 'tamanio_comprobante', type: 'integer', nullable: true })
+  tamanioComprobante: number | null;
 
   @Column({ name: 'motivo_rechazo', type: 'varchar', length: 300, nullable: true })
   motivoRechazo: string | null;
@@ -120,4 +132,22 @@ export class PagoOrmEntity {
 
   @Column({ name: 'devolucion_en', type: 'timestamptz', nullable: true })
   devolucionEn: Date | null;
+
+  /** D-191: migración AgregarPagoEfectivo. */
+  @Column({ name: 'cobrado_por', type: 'uuid', nullable: true })
+  cobradoPor: string | null;
+
+  @Column({ name: 'cobrado_en', type: 'timestamptz', nullable: true })
+  cobradoEn: Date | null;
+
+  /** D-194: SHA-256 del archivo, para reconocer una imagen repetida. */
+  @Column({ name: 'huella_comprobante', type: 'varchar', length: 64, nullable: true })
+  huellaComprobante: string | null;
+
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lectura: string | null;
+
+  /** D-194: número del otro pedido con la misma imagen. */
+  @Column({ name: 'repetido_en', type: 'integer', nullable: true })
+  repetidoEn: number | null;
 }

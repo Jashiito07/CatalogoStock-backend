@@ -73,12 +73,17 @@ describe('Pago (F7, contrato pagos.md)', () => {
 
   it('valida método, monto, referencia y motivo', () => {
     expect(validarMetodo('TRANSFERENCIA')).toBe('TRANSFERENCIA');
-    expect(() => validarMetodo('PAYPHONE')).toThrow('El método de pago debe ser TRANSFERENCIA.');
+    expect(() => validarMetodo('PAYPHONE')).toThrow('El método de pago debe ser TRANSFERENCIA o EFECTIVO.');
     expect(validarMonto(' 25.5 ').aTexto()).toBe('25.50');
     for (const malo of ['0', '0.00', '-1', '100000', '12,50', 12.5]) {
       expect(() => validarMonto(malo)).toThrow(MENSAJE_MONTO);
     }
+    expect(validarMetodo('EFECTIVO')).toBe('EFECTIVO');
     expect(validarReferencia(' 0012-34/5 ')).toBe('0012-34/5');
+    // D-193: opcional.
+    for (const vacia of [undefined, null, '', '   ']) {
+      expect(validarReferencia(vacia)).toBeNull();
+    }
     expect(() => validarReferencia('ab')).toThrow(MENSAJE_REFERENCIA);
     expect(() => validarReferencia('con espacio')).toThrow(MENSAJE_REFERENCIA);
     expect(validarMotivoRechazo('  No  llegó  ')).toBe('No llegó');

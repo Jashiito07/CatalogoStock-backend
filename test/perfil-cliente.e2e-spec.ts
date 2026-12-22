@@ -8,7 +8,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * `catalogostock_pruebas` (D-23).
  */
 
-const VERSION_AVISO = '2026-12-3';
+const VERSION_AVISO = '2026-12-4';
 const CLAVE = 'Catalogo2026';
 const CORREO = 'ana.perfil@ejemplo.test';
 const DIA_MS = 24 * 60 * 60 * 1000;
