@@ -109,6 +109,7 @@ export class InventarioController {
       idVendedor: actor.id,
       idProducto,
       cantidad: cuerpo.cantidad,
+      cantidadVista: cuerpo.cantidadVista,
       motivo: cuerpo.motivo,
       nota: cuerpo.nota,
     });
