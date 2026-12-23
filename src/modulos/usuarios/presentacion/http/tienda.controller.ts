@@ -42,6 +42,7 @@ export class TiendaController {
       ciudad: cuerpo.ciudad,
       provincia: cuerpo.provincia,
       whatsapp: cuerpo.whatsapp,
+      costoDelivery: cuerpo.costoDelivery,
     });
   }
 

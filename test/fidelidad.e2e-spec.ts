@@ -14,7 +14,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * dejan en Preparado con SQL y se entregan con la ruta real `avanzar`.
  */
 
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Fidelidad2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');

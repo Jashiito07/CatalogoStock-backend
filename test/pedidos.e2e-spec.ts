@@ -18,7 +18,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  */
 
 const RUTA = '/api/v1/pedidos';
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Pedidos2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
@@ -411,6 +411,7 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
           creadoEnDispositivo: new Date(Date.now() - 60_000).toISOString(),
           nota: 'Tocar el timbre de Rosa',
           destinatario: { nombre: 'Rosa Vera', telefono: '0981112233', ciudad: 'Calceta' },
+          entrega: { tipo: 'ENCOMIENDA', destino: 'Calceta', transporte: 'Coactur' },
           lineas: [inmediata(crema, 1)],
         })
         .expect(201);
@@ -425,11 +426,11 @@ describe('Pedidos (e2e): F6, RF-PED-01 a RF-PED-08', () => {
     const datos = async (id: string) =>
       (
         await contexto.fuente.query<Record<string, unknown>[]>(
-          `SELECT nota, destinatario_nombre, destinatario_telefono, destinatario_ciudad, motivo_cancelacion FROM pedidos WHERE id = $1`,
+          `SELECT nota, destinatario_nombre, destinatario_telefono, destinatario_ciudad, entrega_destino, entrega_transporte, motivo_cancelacion FROM pedidos WHERE id = $1`,
           [id],
         )
       )[0];
-    expect(Object.values((await datos(deAna.id)) ?? { x: 1 })).toEqual([null, null, null, null, null]);
+    expect(Object.values((await datos(deAna.id)) ?? { x: 1 })).toEqual([null, null, null, null, null, null, null]);
     expect(await datos(deLuis.id)).toMatchObject({ nota: 'Tocar el timbre de Rosa', destinatario_nombre: 'Rosa Vera' });
     expect(await contar('lineas_pedido', 'id_pedido = $1', [deAna.id])).toBe(1);
   });

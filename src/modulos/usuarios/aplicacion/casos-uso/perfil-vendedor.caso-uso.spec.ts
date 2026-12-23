@@ -57,6 +57,7 @@ describe('RF-USU-08: perfil comercial y tienda (casos de uso)', () => {
       ciudad: null,
       provincia: null,
       whatsapp: null,
+      costoDelivery: '1.50',
     });
   });
 
@@ -74,10 +75,20 @@ describe('RF-USU-08: perfil comercial y tienda (casos de uso)', () => {
           idUsuario: ID,
           entidad: 'USUARIO',
           idEntidad: ID,
-          detalle: { campos: ['nombreComercial', 'ciudad', 'provincia', 'whatsapp'] },
+          detalle: { campos: ['nombreComercial', 'ciudad', 'provincia', 'whatsapp', 'costoDelivery'] },
         },
       },
     ]);
+  });
+
+  it('D-195: el delivery empieza en 1.50, se puede cambiar y un panel anterior no lo pisa', async () => {
+    expect((await guardar.ejecutar(ID, ENTRADA)).costoDelivery).toBe('1.50');
+    expect((await guardar.ejecutar(ID, { ...ENTRADA, costoDelivery: '2' })).costoDelivery).toBe('2.00');
+    expect((await guardar.ejecutar(ID, ENTRADA)).costoDelivery).toBe('2.00');
+    expect((await tienda.ejecutar()).costoDelivery).toBe('2.00');
+    for (const costoDelivery of ['', '100', '-1', '1.555', 2]) {
+      await expect(guardar.ejecutar(ID, { ...ENTRADA, costoDelivery })).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+    }
   });
 
   it('un campo inválido falla con 400 y no guarda ni registra nada', async () => {
@@ -100,6 +111,7 @@ describe('RF-USU-08: perfil comercial y tienda (casos de uso)', () => {
       provincia: 'Manabí',
       pais: 'EC',
       whatsapp: '+593987000111',
+      costoDelivery: '1.50',
     });
   });
 });

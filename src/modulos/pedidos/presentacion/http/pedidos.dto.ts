@@ -21,6 +21,10 @@ export class CrearPedidoDto {
   @Allow()
   destinatario?: unknown;
 
+  /** D-195: `{ tipo, direccion, ubicacionPorWhatsapp, destino, transporte }` (opcional para apps anteriores). */
+  @Allow()
+  entrega?: unknown;
+
   @Allow()
   lineas: unknown;
 
@@ -54,6 +58,12 @@ export class AvanzarPedidoDto {
 export class ResolverRevisionDto {
   @Allow()
   nota: unknown;
+}
+
+/** D-197: `"4.50"`, o `null` para borrarlo. */
+export class CostoEncomiendaDto {
+  @Allow()
+  costo: unknown;
 }
 
 /** D-185: uno o dos códigos (los valida el dominio). */

@@ -23,6 +23,11 @@ const ESTADOS =
   'ck_pedidos_destinatario',
   "num_nonnulls(destinatario_nombre, destinatario_telefono, destinatario_ciudad) IN (0, 3) AND (destinatario_telefono IS NULL OR destinatario_telefono ~ '^\\+5939[0-9]{8}$')",
 )
+@Check('ck_pedidos_entrega', "entrega IS NULL OR entrega IN ('RETIRO', 'DELIVERY', 'ENCOMIENDA')")
+@Check(
+  'ck_pedidos_costo_envio',
+  "costo_envio >= 0 AND (costo_envio = 0 OR entrega IS NOT DISTINCT FROM 'DELIVERY') AND (costo_encomienda IS NULL OR (costo_encomienda > 0 AND entrega IS NOT DISTINCT FROM 'ENCOMIENDA'))",
+)
 @Check('ck_pedidos_cancelado_por', "cancelado_por IS NULL OR cancelado_por IN ('CLIENTE', 'VENDEDOR')")
 @Check(
   'ck_pedidos_descuento_fidelidad',
@@ -59,6 +64,29 @@ export class PedidoOrmEntity {
 
   @Column({ name: 'destinatario_ciudad', type: 'varchar', length: 80, nullable: true })
   destinatarioCiudad: string | null;
+
+  /** D-195: cómo lo recibe; `null` en los pedidos anteriores. Migración AgregarEntregaYPagoMixto. */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  entrega: string | null;
+
+  @Column({ name: 'entrega_direccion', type: 'varchar', length: 200, nullable: true })
+  entregaDireccion: string | null;
+
+  @Column({ name: 'entrega_por_whatsapp', type: 'boolean', default: false })
+  entregaPorWhatsapp: boolean;
+
+  @Column({ name: 'entrega_destino', type: 'varchar', length: 80, nullable: true })
+  entregaDestino: string | null;
+
+  @Column({ name: 'entrega_transporte', type: 'varchar', length: 80, nullable: true })
+  entregaTransporte: string | null;
+
+  @Column({ name: 'costo_envio', type: 'numeric', precision: 7, scale: 2, default: '0' })
+  costoEnvio: string;
+
+  /** D-197: informativo; no entra en el total. */
+  @Column({ name: 'costo_encomienda', type: 'numeric', precision: 7, scale: 2, nullable: true })
+  costoEncomienda: string | null;
 
   @Column({ name: 'nota_revision', type: 'varchar', length: 300, nullable: true })
   notaRevision: string | null;

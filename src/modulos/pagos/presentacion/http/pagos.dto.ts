@@ -19,6 +19,10 @@ export class RegistrarPagoDto {
   @Allow()
   idCambio: unknown;
 
+  /** D-196: `MIXTO` si el resto va en efectivo (opcional). */
+  @Allow()
+  metodo?: unknown;
+
   @Allow()
   monto: unknown;
 

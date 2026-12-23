@@ -71,10 +71,23 @@ export class MetodoDelPagoError extends ConflictoError {
   }
 }
 
-/** 409 (D-192): lo que es para otra persona se paga antes, por transferencia. */
+/** 409 (D-192, D-196): lo que es para otra persona se paga por transferencia, al menos en parte. */
 export class EfectivoParaOtraPersonaError extends ConflictoError {
   constructor() {
-    super('EFECTIVO_OTRA_PERSONA', 'Este pedido es para otra persona: solo se paga por transferencia.');
+    super(
+      'EFECTIVO_OTRA_PERSONA',
+      'Este pedido es para otra persona: paga todo por transferencia, o una parte y el resto en efectivo.',
+    );
+  }
+}
+
+/** 409 (D-198): una encomienda se paga por transferencia, al menos en parte. */
+export class EfectivoEncomiendaError extends ConflictoError {
+  constructor() {
+    super(
+      'EFECTIVO_ENCOMIENDA',
+      'Este pedido va por encomienda: paga todo por transferencia, o una parte y el resto en efectivo.',
+    );
   }
 }
 

@@ -34,6 +34,7 @@ export class PerfilVendedorRepositorioTypeorm implements PerfilVendedorRepositor
         // El dominio lo validó al guardarlo; la columna solo recibe provincias de la lista.
         provincia: fila.provincia as ProvinciaEcuador,
         whatsapp: fila.whatsapp,
+        costoDelivery: fila.costoDelivery,
       },
       fila.actualizadoEn,
     );
@@ -47,6 +48,7 @@ export class PerfilVendedorRepositorioTypeorm implements PerfilVendedorRepositor
         ciudad: perfil.ciudad,
         provincia: perfil.provincia,
         whatsapp: perfil.whatsapp,
+        costoDelivery: perfil.costoDelivery,
         actualizadoEn: perfil.actualizadoEn,
       },
       ['idUsuario'],

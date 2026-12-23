@@ -13,8 +13,11 @@ import type { LecturaComprobante } from './lectura-comprobante.js';
  * puro. **Un comprobante nunca confirma un pago (RN-01):** un pago nace `EN_REVISION` y solo el
  * Vendedor lo confirma o lo rechaza (RN-02). Cada reintento (PA-05) es un pago nuevo.
  */
-/** D-191: `EFECTIVO` se paga al recibir el pedido; no lleva comprobante ni referencia. */
-export const METODOS_PAGO = ['TRANSFERENCIA', 'EFECTIVO'] as const;
+/**
+ * D-191: `EFECTIVO` se paga al recibir el pedido; no lleva comprobante ni referencia.
+ * D-196: `MIXTO` es una transferencia con comprobante por una parte y el resto en efectivo al recibir.
+ */
+export const METODOS_PAGO = ['TRANSFERENCIA', 'EFECTIVO', 'MIXTO'] as const;
 export type MetodoPago = (typeof METODOS_PAGO)[number];
 
 export const ESTADOS_PAGO = ['EN_REVISION', 'CONFIRMADO', 'RECHAZADO'] as const;
@@ -75,8 +78,10 @@ export const MONTO_MAXIMO = Dinero.desdeTexto('99999.99');
 export const LARGO_MINIMO_MOTIVO = 3;
 export const LARGO_MAXIMO_MOTIVO = 300;
 
-export const MENSAJE_METODO = 'El método de pago debe ser TRANSFERENCIA o EFECTIVO.';
+export const MENSAJE_METODO = 'El método de pago debe ser TRANSFERENCIA, EFECTIVO o MIXTO.';
 export const MENSAJE_MONTO = 'Escribe el monto transferido, por ejemplo 25.50 (de 0.01 a 99999.99).';
+export const MENSAJE_MONTO_MIXTO =
+  'Para pagar el resto en efectivo, transfiere menos que el total. Si transfieres todo, elige «Todo por transferencia».';
 export const MENSAJE_FECHA = 'Escribe la fecha de la transferencia (AAAA-MM-DD).';
 export const MENSAJE_FECHA_FUTURA = 'La fecha de la transferencia no puede ser futura.';
 export const MENSAJE_FECHA_ANTERIOR = 'La fecha no puede ser anterior al día en que hiciste el pedido.';
@@ -114,6 +119,14 @@ export function validarMonto(entrada: unknown): Dinero {
     throw errorDeCampo('monto', MENSAJE_MONTO);
   }
   return monto;
+}
+
+/** D-196: el servidor calcula el resto en efectivo con su propio total (RN-07); nunca lo envía la app. */
+export function restoEnEfectivo(total: Dinero, transferido: Dinero): Dinero {
+  if (!transferido.esMenorQue(total)) {
+    throw errorDeCampo('monto', MENSAJE_MONTO_MIXTO);
+  }
+  return total.restarHastaCero(transferido);
 }
 
 /** Ecuador continental: UTC−5 todo el año. */
@@ -190,7 +203,10 @@ export interface DatosPago {
   idCambio: string;
   metodo: MetodoPago;
   estado: EstadoPago;
+  /** Lo transferido, o todo el efectivo en `EFECTIVO`. */
   monto: Dinero;
+  /** D-196: el resto en efectivo; solo en `MIXTO`. */
+  montoEfectivo?: Dinero | null;
   /** Total del pedido al registrar (D-123). */
   totalPedido: Dinero;
   /** `AAAA-MM-DD`. */
@@ -253,9 +269,23 @@ export class Pago {
   get totalPedido(): Dinero {
     return this.datos.totalPedido;
   }
+  /** D-196: el resto en efectivo de un pago mixto; `null` en los demás. */
+  get montoEfectivo(): Dinero | null {
+    return this.datos.montoEfectivo ?? null;
+  }
+  /** Lo que el Vendedor recibe en efectivo al entregar (0 si todo es transferencia). */
+  get efectivo(): Dinero {
+    return this.datos.metodo === 'EFECTIVO' ? this.datos.monto : (this.montoEfectivo ?? Dinero.CERO);
+  }
+  /** D-189 / D-196: lo que se devuelve si se cancela: el efectivo solo cuenta si ya se recibió. */
+  get montoRecibido(): Dinero {
+    return this.montoEfectivo !== null && this.cobradoEn !== null
+      ? this.datos.monto.sumar(this.montoEfectivo)
+      : this.datos.monto;
+  }
   /** D-123: si no coincide, el panel lo avisa y decide el Vendedor. */
   get montoCoincide(): boolean {
-    return this.datos.monto.esIgualA(this.datos.totalPedido);
+    return this.datos.monto.sumar(this.montoEfectivo ?? Dinero.CERO).esIgualA(this.datos.totalPedido);
   }
   get fecha(): string {
     return this.datos.fecha;
@@ -295,9 +325,14 @@ export class Pago {
   get cobradoEn(): Date | null {
     return this.datos.cobradoEn ?? null;
   }
-  /** D-191: el Vendedor aceptó el efectivo y todavía no lo recibe. */
+  /** D-191 / D-196: el Vendedor aceptó el efectivo y todavía no lo recibe. */
   get porCobrar(): boolean {
-    return this.datos.metodo === 'EFECTIVO' && this.datos.estado === 'CONFIRMADO' && this.cobradoEn === null;
+    return (
+      this.datos.metodo !== 'TRANSFERENCIA' &&
+      this.datos.estado === 'CONFIRMADO' &&
+      this.cobradoEn === null &&
+      this.devolucion === null
+    );
   }
 
   /** Lo ven el Cliente dueño y el Vendedor (RNF-04). */
@@ -305,9 +340,9 @@ export class Pago {
     return this.datos.idCliente === idUsuario || this.datos.idVendedor === idUsuario;
   }
 
-  /** RN-02 / CA-26: el Vendedor verificó los fondos en su cuenta. */
+  /** RN-02 / CA-26: el Vendedor verificó los fondos en su cuenta. En mixto (D-196) acepta además cobrar el resto. */
   confirmar(idVendedor: string, ahora: Date): Pago {
-    this.exigirMetodo('TRANSFERENCIA');
+    this.exigirMetodo('TRANSFERENCIA', 'MIXTO');
     this.exigirEnRevision();
     return Pago.reconstituir({ ...this.datos, estado: 'CONFIRMADO', revisadoPor: idVendedor, revisadoEn: ahora });
   }
@@ -321,8 +356,8 @@ export class Pago {
 
   /** D-191: el Vendedor recibió el efectivo. Repetirlo no cambia nada. */
   cobrarEfectivo(idVendedor: string, ahora: Date): Pago {
-    this.exigirMetodo('EFECTIVO');
-    if (this.datos.estado !== 'CONFIRMADO') {
+    this.exigirMetodo('EFECTIVO', 'MIXTO');
+    if (this.datos.estado !== 'CONFIRMADO' || (this.cobradoEn === null && !this.porCobrar)) {
       throw new EfectivoNoCobrableError();
     }
     return this.cobradoEn === null
@@ -372,8 +407,8 @@ export class Pago {
     return Pago.reconstituir({ ...revisado.datos, ...cierre });
   }
 
-  private exigirMetodo(metodo: MetodoPago): void {
-    if (this.datos.metodo !== metodo) {
+  private exigirMetodo(...metodos: MetodoPago[]): void {
+    if (!metodos.includes(this.datos.metodo)) {
       throw new MetodoDelPagoError(this.datos.metodo);
     }
   }

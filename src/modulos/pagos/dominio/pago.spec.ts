@@ -73,7 +73,7 @@ describe('Pago (F7, contrato pagos.md)', () => {
 
   it('valida método, monto, referencia y motivo', () => {
     expect(validarMetodo('TRANSFERENCIA')).toBe('TRANSFERENCIA');
-    expect(() => validarMetodo('PAYPHONE')).toThrow('El método de pago debe ser TRANSFERENCIA o EFECTIVO.');
+    expect(() => validarMetodo('PAYPHONE')).toThrow('El método de pago debe ser TRANSFERENCIA, EFECTIVO o MIXTO.');
     expect(validarMonto(' 25.5 ').aTexto()).toBe('25.50');
     for (const malo of ['0', '0.00', '-1', '100000', '12,50', 12.5]) {
       expect(() => validarMonto(malo)).toThrow(MENSAJE_MONTO);

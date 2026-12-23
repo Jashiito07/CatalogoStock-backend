@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
+import { MENSAJE_COSTO_ENCOMIENDA, validarCostoEncomienda } from '../../dominio/entrega.js';
 import type { Pedido } from '../../dominio/pedido.js';
 import type { CodigoParaPedido, Conflicto, PedidoRepositorio } from '../puertos/pedidos.puertos.js';
 import { nombreConTono, regaloDe } from '../../infraestructura/modulos/adaptadores-modulos.js';
@@ -30,7 +31,7 @@ const INDICE = new Map(
 );
 
 /** Crea un pedido de una línea con esos códigos y devuelve su línea y los conflictos. */
-async function pedir(codigos: string[], cantidad = 1, destinatario?: unknown) {
+async function pedir(codigos: string[], cantidad = 1, destinatario?: unknown, entrega?: unknown) {
   const conflictos: Conflicto[] = [];
   let id = 0;
   const caso = new CrearPedidoCasoUso(
@@ -51,12 +52,14 @@ async function pedir(codigos: string[], cantidad = 1, destinatario?: unknown) {
     { ahora: () => new Date('2026-12-21T12:00:00Z') },
     { ejecutar: (tarea: () => Promise<Pedido>) => tarea() } as never,
     { registrar: async () => undefined } as unknown as ServicioAuditoria,
+    { delivery: async () => ({ costo: Dinero.desdeTexto('1.50'), ciudad: 'Portoviejo' }) },
   );
   const { pedido } = await caso.ejecutar({
     idCliente: CLIENTE,
     idCambio: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
     creadoEnDispositivo: '2026-12-21T11:59:00Z',
     destinatario,
+    entrega,
     lineas: [{ tipo: 'ENCARGO', catalogoId: CATALOGO, codigos, cantidad, precioVisto: '26.00' }],
   });
   return { pedido, linea: pedido.lineas[0], conflictos };
@@ -111,5 +114,61 @@ describe('oferta 2x1: se paga uno y se llevan dos (D-171, DEC-119)', () => {
     expect(nombreConTono('BB Lips – Natural', 'Tono: Natural.')).toBe('BB Lips – Natural');
     expect(nombreConTono('Mango', 'Cont. 200 ml')).toBe('Mango');
     expect(nombreConTono('Mango', null)).toBe('Mango');
+  });
+});
+
+const ana = (ciudad: string) => ({ nombre: 'Ana Vera', telefono: '0991234567', ciudad });
+
+describe('D-195: forma de entrega', () => {
+  it('el delivery suma lo que cuesta en la tienda, sin descuentos, y no lo que diga la app (RN-07)', async () => {
+    const { pedido } = await pedir(['2037'], 2, undefined, { tipo: 'DELIVERY', direccion: ' Calle  Olmedo 12 ', costo: '0.01' });
+    expect(pedido.entrega).toMatchObject({ tipo: 'DELIVERY', direccion: 'Calle Olmedo 12', ubicacionPorWhatsapp: false });
+    expect(pedido.costoEnvio.aTexto()).toBe('1.50');
+    expect(pedido.descuentoPromociones.aTexto()).not.toBe('0.00');
+    expect(pedido.total.aTexto()).toBe(
+      pedido.subtotal.restarHastaCero(pedido.descuentoPromociones).sumar(Dinero.desdeTexto('1.50')).aTexto(),
+    );
+  });
+
+  it('sin dirección vale si envía la ubicación por WhatsApp', async () => {
+    const entrega = { tipo: 'DELIVERY', direccion: '', ubicacionPorWhatsapp: true };
+    expect((await pedir(['2037'], 1, undefined, entrega)).pedido.entrega).toMatchObject({ direccion: null, ubicacionPorWhatsapp: true });
+    await expect(pedir(['2037'], 1, undefined, { ...entrega, ubicacionPorWhatsapp: false })).rejects.toMatchObject({
+      codigo: 'DATOS_INVALIDOS',
+    });
+  });
+
+  it('retirar y encomienda no cambian el total; el transporte es opcional', async () => {
+    const retiro = (await pedir(['2037'], 1, undefined, { tipo: 'RETIRO', direccion: 'sobra' })).pedido;
+    expect(retiro.entrega?.direccion).toBeNull();
+    const encomienda = (await pedir(['2037'], 1, undefined, { tipo: 'ENCOMIENDA', destino: 'Loja' })).pedido;
+    expect(encomienda.entrega).toMatchObject({ destino: 'Loja', transporte: null, costoEncomienda: null });
+    for (const pedido of [retiro, encomienda]) expect(pedido.total.aTexto()).toBe('26.00');
+    await expect(pedir(['2037'], 1, undefined, { tipo: 'ENCOMIENDA' })).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+  });
+
+  it('para otra persona, el delivery es solo dentro de la ciudad del Vendedor', async () => {
+    const entrega = { tipo: 'DELIVERY', ubicacionPorWhatsapp: true };
+    expect((await pedir(['2037'], 1, ana('portoviéjo'), entrega)).pedido.costoEnvio.aTexto()).toBe('1.50');
+    await expect(pedir(['2037'], 1, ana('Quito'), entrega)).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+  });
+
+  it('una app anterior no la envía y el pedido entra igual; un tipo desconocido falla', async () => {
+    const { pedido } = await pedir(['2037']);
+    expect([pedido.entrega, pedido.total.aTexto()]).toEqual([null, '26.00']);
+    await expect(pedir(['2037'], 1, undefined, { tipo: 'DRON' })).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+  });
+
+  it('D-197: el costo de la encomienda se anota aparte y no entra en el total', async () => {
+    const { pedido } = await pedir(['2037'], 1, undefined, { tipo: 'ENCOMIENDA', destino: 'Loja' });
+    const ahora = new Date('2026-12-22T00:00:00Z');
+    const anotado = pedido.conCostoEncomienda(validarCostoEncomienda('4.5'), ahora);
+    expect([anotado.entrega?.costoEncomienda?.aTexto(), anotado.total.aTexto()]).toEqual(['4.50', '26.00']);
+    expect(anotado.conCostoEncomienda(validarCostoEncomienda(null), ahora).entrega?.costoEncomienda).toBeNull();
+    const cancelado = pedido.cancelar('CLIENTE', null, ahora);
+    expect(() => cancelado.conCostoEncomienda(null, ahora)).toThrow('no puede pasar a ese estado');
+    const retiro = (await pedir(['2037'], 1, undefined, { tipo: 'RETIRO' })).pedido;
+    expect(() => retiro.conCostoEncomienda(null, ahora)).toThrow('no va por encomienda');
+    for (const costo of ['0', '-1', '1000', '', 4]) expect(() => validarCostoEncomienda(costo)).toThrow(MENSAJE_COSTO_ENCOMIENDA);
   });
 });

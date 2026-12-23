@@ -4,6 +4,7 @@ import { In, IsNull, type Repository } from 'typeorm';
 import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { desplazamiento, type Pagina, type Paginacion } from '../../../../compartido/dominio/paginacion.js';
+import type { TipoEntrega } from '../../dominio/entrega.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
   type CanceladoPor,
@@ -47,6 +48,18 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
       fila.destinatarioNombre !== null && fila.destinatarioTelefono !== null && fila.destinatarioCiudad !== null
         ? { nombre: fila.destinatarioNombre, telefono: fila.destinatarioTelefono, ciudad: fila.destinatarioCiudad }
         : null,
+    entrega:
+      fila.entrega === null
+        ? null
+        : {
+            tipo: fila.entrega as TipoEntrega,
+            direccion: fila.entregaDireccion,
+            ubicacionPorWhatsapp: fila.entregaPorWhatsapp,
+            destino: fila.entregaDestino,
+            transporte: fila.entregaTransporte,
+            costo: Dinero.desdeTexto(fila.costoEnvio),
+            costoEncomienda: dinero(fila.costoEncomienda),
+          },
     notaRevision: fila.notaRevision,
     creadoEnDispositivo: fila.creadoEnDispositivo,
     creadoEn: fila.creadoEn,
@@ -118,6 +131,13 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
         destinatarioNombre: pedido.destinatario?.nombre ?? null,
         destinatarioTelefono: pedido.destinatario?.telefono ?? null,
         destinatarioCiudad: pedido.destinatario?.ciudad ?? null,
+        entrega: pedido.entrega?.tipo ?? null,
+        entregaDireccion: pedido.entrega?.direccion ?? null,
+        entregaPorWhatsapp: pedido.entrega?.ubicacionPorWhatsapp ?? false,
+        entregaDestino: pedido.entrega?.destino ?? null,
+        entregaTransporte: pedido.entrega?.transporte ?? null,
+        costoEnvio: pedido.costoEnvio.aTexto(),
+        costoEncomienda: pedido.entrega?.costoEncomienda?.aTexto() ?? null,
         notaRevision: pedido.notaRevision,
         creadoEnDispositivo: pedido.creadoEnDispositivo,
         creadoEn: pedido.creadoEn,
@@ -167,7 +187,15 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
   async borrarDatosPersonales(idCliente: string): Promise<void> {
     await this.pedidos.update(
       { idCliente },
-      { nota: null, destinatarioNombre: null, destinatarioTelefono: null, destinatarioCiudad: null },
+      {
+        nota: null,
+        destinatarioNombre: null,
+        destinatarioTelefono: null,
+        destinatarioCiudad: null,
+        entregaDireccion: null,
+        entregaDestino: null,
+        entregaTransporte: null,
+      },
     );
     await this.pedidos.update({ idCliente, canceladoPor: 'CLIENTE' }, { motivoCancelacion: null });
   }

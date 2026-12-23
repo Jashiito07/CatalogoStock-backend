@@ -21,7 +21,7 @@ export interface PedidoRepositorio {
   bloquearPorId(id: string): Promise<Pedido | null>;
   /**
    * RF-USU-06: borra de los pedidos del Cliente lo que él escribió o identifica a alguien: la nota, quién
-   * recibe (D-184) y el motivo si canceló él. Productos, montos, estados y fechas se conservan.
+   * recibe (D-184), dónde (D-195) y el motivo si canceló él. Productos, montos, estados y fechas se conservan.
    */
   borrarDatosPersonales(idCliente: string): Promise<void>;
   /** Del más nuevo al más viejo. */
@@ -146,6 +146,13 @@ export interface UsuariosParaPedidos {
   telefono(id: string): Promise<string | null>;
 }
 export const USUARIOS_PARA_PEDIDOS = Symbol('USUARIOS_PARA_PEDIDOS');
+
+/** D-195: lo que el Vendedor configuró en «Mi negocio» para el delivery. */
+export interface TiendaParaPedidos {
+  /** `ciudad` es `null` si todavía no completó su perfil. */
+  delivery(idVendedor: string): Promise<{ costo: Dinero; ciudad: string | null }>;
+}
+export const TIENDA_PARA_PEDIDOS = Symbol('TIENDA_PARA_PEDIDOS');
 
 /**
  * FID (contrato fidelidad.md): premios y fichas del módulo `fidelidad`. Se llama dentro de la unidad de

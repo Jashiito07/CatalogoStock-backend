@@ -1,3 +1,4 @@
+import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { ErrorDominio } from '../../../compartido/dominio/errores.js';
 import { errorDeCampo } from './error-campo.js';
 import { Telefono } from './telefono.js';
@@ -20,6 +21,11 @@ export const MENSAJE_PROVINCIA_INVALIDA =
   'Elija una de las 24 provincias del Ecuador.';
 export const MENSAJE_WHATSAPP_INVALIDO =
   'El WhatsApp debe ser un celular de Ecuador válido, por ejemplo 0991234567.';
+
+/** D-195: lo que cuesta el delivery mientras el Vendedor no lo cambie. */
+export const COSTO_DELIVERY_INICIAL = '1.50';
+export const MENSAJE_COSTO_DELIVERY_INVALIDO =
+  'Escribe el costo del delivery, por ejemplo 1.50 (de 0 a 99.99).';
 
 /** País de la tienda: la versión 1 solo opera en Ecuador. */
 export const PAIS_TIENDA = 'EC';
@@ -60,6 +66,7 @@ export const CAMPOS_PERFIL_VENDEDOR = [
   'ciudad',
   'provincia',
   'whatsapp',
+  'costoDelivery',
 ] as const;
 
 export type CampoPerfilVendedor = (typeof CAMPOS_PERFIL_VENDEDOR)[number];
@@ -136,12 +143,23 @@ export function validarWhatsapp(entrada: unknown): string {
   throw errorDeCampo('whatsapp', MENSAJE_WHATSAPP_INVALIDO);
 }
 
+/** D-195: «1.5» → «1.50». */
+export function validarCostoDelivery(entrada: unknown): string {
+  const texto = typeof entrada === 'string' ? entrada.trim() : '';
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(texto)) {
+    throw errorDeCampo('costoDelivery', MENSAJE_COSTO_DELIVERY_INVALIDO);
+  }
+  return Dinero.desdeTexto(texto).aTexto();
+}
+
 export interface DatosPerfilVendedor {
   nombreComercial: string;
   ciudad: string;
   provincia: ProvinciaEcuador;
   /** Celular de Ecuador en E.164 (`+5939XXXXXXXX`). */
   whatsapp: string;
+  /** D-195: texto decimal con 2 decimales. */
+  costoDelivery: string;
 }
 
 export interface EntradaPerfilVendedor {
@@ -149,6 +167,8 @@ export interface EntradaPerfilVendedor {
   ciudad: unknown;
   provincia: unknown;
   whatsapp: unknown;
+  /** D-195: ausente en paneles anteriores; se conserva el que había. */
+  costoDelivery?: unknown;
 }
 
 /** El perfil comercial del Vendedor con todos sus campos válidos. Inmutable. */
@@ -159,7 +179,7 @@ export class PerfilVendedor {
     readonly actualizadoEn: Date,
   ) {}
 
-  /** Valida los cuatro campos (los cuatro son obligatorios). */
+  /** Valida los campos; el costo del delivery, si falta, es el inicial. */
   static crear(
     idUsuario: string,
     entrada: EntradaPerfilVendedor,
@@ -172,6 +192,7 @@ export class PerfilVendedor {
         ciudad: validarCiudad(entrada.ciudad),
         provincia: validarProvincia(entrada.provincia),
         whatsapp: validarWhatsapp(entrada.whatsapp),
+        costoDelivery: validarCostoDelivery(entrada.costoDelivery ?? COSTO_DELIVERY_INICIAL),
       },
       ahora,
     );
@@ -197,6 +218,9 @@ export class PerfilVendedor {
   }
   get whatsapp(): string {
     return this.datos.whatsapp;
+  }
+  get costoDelivery(): string {
+    return this.datos.costoDelivery;
   }
 
   /**

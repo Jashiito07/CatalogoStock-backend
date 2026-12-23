@@ -16,7 +16,7 @@ import { PNG_PRUEBA } from './preparacion/imagenes-prueba.js';
  * correo es un doble en memoria (ningún correo real). Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.cuenta@ejemplo.test';
@@ -536,7 +536,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
           version: (aviso.body as { version: string }).version,
           url: `${URL_PUBLICA}/politicas/privacidad`,
         },
-        terminos: { version: '2026-12-2', url: `${URL_PUBLICA}/politicas/terminos` },
+        terminos: { version: '2026-12-3', url: `${URL_PUBLICA}/politicas/terminos` },
         eliminarCuenta: { url: `${URL_PUBLICA}/politicas/eliminar-cuenta` },
       });
     });
@@ -563,6 +563,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         ciudad: null,
         provincia: null,
         whatsapp: null,
+        costoDelivery: '1.50',
       });
 
       const guardado = await conToken(http().put('/api/v1/vendedor/perfil'), vendedor.tokenAcceso)
@@ -573,6 +574,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         ciudad: 'Portoviejo',
         provincia: 'Manabí',
         whatsapp: WHATSAPP_E164,
+        costoDelivery: '1.50',
       });
       expect(
         (await conToken(http().get('/api/v1/vendedor/perfil'), vendedor.tokenAcceso).expect(200)).body,
@@ -612,7 +614,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
       await put({ ...perfil, ciudad: 'Manta' }).expect(200);
       const filas = await auditoria('PERFIL_VENDEDOR_ACTUALIZADO');
       expect(filas.map((f) => f.detalle)).toEqual([
-        { campos: ['nombreComercial', 'ciudad', 'provincia', 'whatsapp'] },
+        { campos: ['nombreComercial', 'ciudad', 'provincia', 'whatsapp', 'costoDelivery'] },
         { campos: ['ciudad'] },
         { campos: [] },
       ]);
@@ -648,6 +650,7 @@ describe('Cuenta, políticas, perfil y dueño del producto (e2e)', () => {
         provincia: 'Manabí',
         pais: 'EC',
         whatsapp: WHATSAPP_E164,
+        costoDelivery: '1.50',
       };
       expect((await conToken(http().get('/api/v1/tienda'), cliente.tokenAcceso).expect(200)).body).toEqual(esperado);
       expect((await conToken(http().get('/api/v1/tienda'), vendedor.tokenAcceso).expect(200)).body).toEqual(esperado);
