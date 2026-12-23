@@ -9,7 +9,7 @@ import {
 
 /**
  * e2e del contrato usuarios-gestion (D-52, D-53, RF-USU-01, RF-USU-03, CA-02)
- * contra `catalogostock_pruebas` (D-23): mensajes de ingreso de la app y
+ * contra `catalogostock_e2e_pruebas` (D-23): mensajes de ingreso de la app y
  * desactivar / reactivar clientes. Datos ficticios; el correo es un doble.
  */
 

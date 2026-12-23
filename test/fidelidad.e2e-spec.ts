@@ -10,7 +10,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e del programa de fidelidad (FID; contrato fidelidad.md; D-97 a D-102, D-126 a D-129) contra
- * `catalogostock_pruebas`. Para no repetir el flujo de pago (cubierto en pagos.e2e) los pedidos se
+ * `catalogostock_e2e_pruebas`. Para no repetir el flujo de pago (cubierto en pagos.e2e) los pedidos se
  * dejan en Preparado con SQL y se entregan con la ruta real `avanzar`.
  */
 

@@ -12,7 +12,7 @@ import { CrearVendedorCasoUso } from '../src/modulos/usuarios/index.js';
 import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
- * e2e de pedidos (F6; contrato pedidos.md; D-113 a D-118) contra `catalogostock_pruebas` (D-23).
+ * e2e de pedidos (F6; contrato pedidos.md; D-113 a D-118) contra `catalogostock_e2e_pruebas` (D-23).
  * Pruebas obligatorias: última unidad con dos clientes (CA-23) y doble envío (RNF-07).
  * Datos ficticios y PDF sintéticos.
  */

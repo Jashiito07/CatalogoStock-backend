@@ -13,7 +13,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e del índice de códigos del PDF para el pedido por encargo (D-91 a D-93; contrato
- * `catalogos`) contra `catalogostock_pruebas` (D-23). Los PDF son sintéticos, generados
+ * `catalogos`) contra `catalogostock_e2e_pruebas` (D-23). Los PDF son sintéticos, generados
  * en las pruebas (nunca un catálogo real de una marca). Datos ficticios.
  */
 

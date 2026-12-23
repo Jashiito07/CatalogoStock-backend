@@ -14,10 +14,11 @@ import {
 } from '../src/modulos/auditoria/index.js';
 import { CrearVendedorCasoUso } from '../src/modulos/usuarios/index.js';
 import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
+import { envejecerRotaciones } from './preparacion/sesiones.js';
 
 /**
  * e2e de la subfase 1.5 (RF-USU-04, RF-USU-03, CA-02, D-18, D-19, D-20)
- * contra `catalogostock_pruebas` (D-23): cada acción deja su registro, la
+ * contra `catalogostock_e2e_pruebas` (D-23): cada acción deja su registro, la
  * bitácora nunca guarda datos prohibidos y `GET /api/v1/auditoria` es la ruta
  * administrativa real de CA-02. Datos ficticios.
  */
@@ -310,6 +311,7 @@ describe('Subfase 1.5 (e2e): bitácora de actividades (RF-USU-04)', () => {
         .send({ tokenRenovacion: cliente.tokenRenovacion })
         .expect(200);
       expect(await filas('SESION_REUTILIZACION_DETECTADA')).toHaveLength(0);
+      await envejecerRotaciones(contexto.fuente);
 
       await http()
         .post('/api/v1/autenticacion/renovacion')
@@ -335,6 +337,7 @@ describe('Subfase 1.5 (e2e): bitácora de actividades (RF-USU-04)', () => {
         .post('/api/v1/autenticacion/renovacion')
         .send({ tokenRenovacion: cliente.tokenRenovacion })
         .expect(200);
+      await envejecerRotaciones(contexto.fuente);
       const repositorio = contexto.app.get<RegistroActividadRepositorio>(
         REGISTRO_ACTIVIDAD_REPOSITORIO,
         { strict: false },

@@ -8,7 +8,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e de pagos por transferencia y cierre del ciclo (F7; contrato pagos.md; D-120 a D-124) contra
- * `catalogostock_pruebas` (D-23). Prueba obligatoria: **el comprobante no confirma el pago** (RN-01).
+ * `catalogostock_e2e_pruebas` (D-23). Prueba obligatoria: **el comprobante no confirma el pago** (RN-01).
  * Datos ficticios; los comprobantes son bytes sintéticos.
  */
 

@@ -7,7 +7,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e de los catálogos en PDF (RF-CAT-01, D-65; contrato `catalogos`) contra
- * `catalogostock_pruebas` (D-23). Los PDF son sintéticos y mínimos, generados
+ * `catalogostock_e2e_pruebas` (D-23). Los PDF son sintéticos y mínimos, generados
  * aquí (nunca un catálogo real de una marca). Datos ficticios.
  */
 

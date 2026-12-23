@@ -6,7 +6,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e de los arreglos de la auditoría de seguridad E3 (docs/seguridad/
- * auditoria-2026-12.md) contra `catalogostock_pruebas` (D-23):
+ * auditoria-2026-12.md) contra `catalogostock_e2e_pruebas` (D-23):
  *
  * - S-06 (D-66): el acceso se corta al instante al cerrar sesión, desactivar o
  *   eliminar la cuenta, y el rol sale de la base.

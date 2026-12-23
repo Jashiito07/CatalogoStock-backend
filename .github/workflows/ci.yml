@@ -18,14 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
-      # Base temporal solo para CI (D-23: el nombre termina en _pruebas).
+      # Base temporal solo para CI (D-23: el nombre termina en _e2e_pruebas).
       # La clave es falsa y solo existe dentro de este contenedor efímero.
       postgres:
         image: postgres:17
         env:
           POSTGRES_USER: catalogostock
           POSTGRES_PASSWORD: clave_solo_ci
-          POSTGRES_DB: catalogostock_pruebas
+          POSTGRES_DB: catalogostock_e2e_pruebas
         ports:
           - 5432:5432
         options: >-
@@ -47,7 +47,7 @@ jobs:
         run: npm test
       - name: Configurar la base de pruebas
         run: |
-          printf 'BD_HOST=127.0.0.1\nBD_PUERTO=5432\nBD_NOMBRE=catalogostock_pruebas\nBD_USUARIO=catalogostock\nBD_CLAVE=clave_solo_ci\n' > .env.pruebas
+          printf 'BD_HOST=127.0.0.1\nBD_PUERTO=5432\nBD_NOMBRE=catalogostock_e2e_pruebas\nBD_USUARIO=catalogostock\nBD_CLAVE=clave_solo_ci\n' > .env.e2e
       - name: Pruebas e2e
         run: npm run test:e2e
       - name: Build

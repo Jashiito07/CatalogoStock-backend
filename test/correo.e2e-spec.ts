@@ -9,7 +9,7 @@ import {
 
 /**
  * e2e de la verificación del correo y la recuperación por correo (contrato de
- * correo, RF-USU-05, D-50, «Pruebas mínimas») contra `catalogostock_pruebas`
+ * correo, RF-USU-05, D-50, «Pruebas mínimas») contra `catalogostock_e2e_pruebas`
  * (D-23). El transporte de correo es un doble en memoria: **ningún correo
  * real se envía**. Datos ficticios.
  */
