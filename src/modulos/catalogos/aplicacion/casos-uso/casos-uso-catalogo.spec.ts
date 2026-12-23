@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   AlmacenEnMemoria,
   AuditoriaFalsa,
@@ -315,6 +316,24 @@ describe('Casos de uso de catálogos (D-65, RF-CAT-01)', () => {
   });
 
   describe('D-119: páginas de la revista', () => {
+
+    it('si el PDF falla justo después de abrirlo, queda FALLIDA y el error no tumba el servidor', async () => {
+      const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
+      const flujo = new Readable({ read() {} });
+      almacen.abrir = () => {
+        setImmediate(() => flujo.destroy(new Error('Se cortó la lectura')));
+        return Promise.resolve({ contenido: flujo, tamanioBytes: 10 });
+      };
+      // Borrar las páginas anteriores tarda más que la falla del archivo.
+      let atendido = true;
+      almacen.eliminarPaginas = async () => {
+        atendido &&= flujo.destroyed || flujo.listenerCount('error') > 0;
+        await new Promise((listo) => setTimeout(listo, 20));
+      };
+      const resultado = await new GenerarPaginasCatalogoCasoUso(catalogos, almacen, renderizador(1)).ejecutar(catalogo.id);
+      expect(resultado).toEqual({ estado: 'FALLIDA', motivo: 'Se cortó la lectura' });
+      expect(atendido).toBe(true);
+    });
 
     it('dibuja y guarda cada página (grande y miniatura) y marca LISTA con el total', async () => {
       const { catalogo } = await nuevo(ID_YANBAL, 'Campaña 12');
