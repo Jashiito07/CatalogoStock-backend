@@ -65,6 +65,18 @@ export function validarCantidad(entrada: unknown): number {
   return entrada;
 }
 
+/** PAN-01: la cantidad que veía el Vendedor; `null` si estaba sin registrar. Opcional. */
+export function validarCantidadVista(entrada: unknown): number | null | undefined {
+  if (entrada === undefined || entrada === null) {
+    return entrada;
+  }
+  try {
+    return validarCantidad(entrada);
+  } catch {
+    throw errorDeCampo('cantidadVista', MENSAJE_CANTIDAD_INVALIDA);
+  }
+}
+
 export function validarMotivo(entrada: unknown): MotivoAjuste {
   if (
     typeof entrada !== 'string' ||

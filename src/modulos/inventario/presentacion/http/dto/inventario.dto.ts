@@ -11,6 +11,7 @@ import {
   MENSAJE_MOTIVO_INVALIDO,
   MENSAJE_PENDIENTE_INVALIDO,
   validarCantidad,
+  validarCantidadVista,
   validarMotivo,
 } from '../../../dominio/existencia.js';
 
@@ -44,6 +45,11 @@ export class ConsultaInventarioDto extends PaginacionDto {
 export class AjustarStockDto {
   @CumpleReglaDominio(validarCantidad, MENSAJE_CANTIDAD_INVALIDA)
   cantidad: number;
+
+  /** PAN-01: la que veía el Vendedor (`null`: sin registrar). */
+  @IsOptional()
+  @CumpleReglaDominio(validarCantidadVista, MENSAJE_CANTIDAD_INVALIDA)
+  cantidadVista?: number | null;
 
   @CumpleReglaDominio(validarMotivo, MENSAJE_MOTIVO_INVALIDO)
   motivo: string;

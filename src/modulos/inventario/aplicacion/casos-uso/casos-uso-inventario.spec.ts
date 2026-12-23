@@ -279,6 +279,29 @@ describe('AjustarStockCasoUso (RF-INV-01, RF-INV-02, CA-07, CA-08)', () => {
     ).not.toContain('Muestra');
   });
 
+  it('PAN-01: si el stock ya no es el que veía el Vendedor, no lo cambia y dice el actual', async () => {
+    const c = preparar();
+    const ajuste = { idVendedor: VENDEDOR, idProducto: P1, motivo: 'REPOSICION' };
+    // Sin registrar: `null` es lo que veía.
+    await c.ajustar.ejecutar({ ...ajuste, cantidad: 3, cantidadVista: null });
+
+    // Lo abrió con 5 y un pedido reservó 2 mientras tanto.
+    await expect(
+      c.ajustar.ejecutar({ ...ajuste, cantidad: 15, cantidadVista: 5 }),
+    ).rejects.toMatchObject({ codigo: 'STOCK_CAMBIADO', detalles: { cantidadActual: 3 } });
+    expect(c.existencias.filas.get(P1)?.cantidad).toBe(3);
+    expect(c.existencias.movimientos).toHaveLength(1);
+
+    await c.ajustar.ejecutar({ ...ajuste, cantidad: 13, cantidadVista: 3 });
+    expect(c.existencias.filas.get(P1)?.cantidad).toBe(13);
+    // Un panel anterior no la envía: sigue funcionando.
+    await c.ajustar.ejecutar({ ...ajuste, cantidad: 12 });
+    expect(c.existencias.filas.get(P1)?.cantidad).toBe(12);
+    await expect(
+      c.ajustar.ejecutar({ ...ajuste, cantidad: 1, cantidadVista: 'x' }),
+    ).rejects.toMatchObject({ codigo: 'DATOS_INVALIDOS' });
+  });
+
   it('la misma cantidad no escribe ni registra', async () => {
     const c = preparar();
     await c.ajustar.ejecutar({
