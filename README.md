@@ -47,7 +47,7 @@ inválida, la API no inicia y el error solo nombra la variable, nunca su valor.
 | `CORS_ORIGENES` | Orígenes permitidos, separados por comas | `http://localhost:4200,http://localhost:8100` |
 | `BD_HOST` | Servidor de PostgreSQL | `localhost` |
 | `BD_PUERTO` | Puerto de PostgreSQL | `5432` |
-| `BD_NOMBRE` | Base de datos (las pruebas e2e usan el sufijo `_pruebas`) | `catalogostock` |
+| `BD_NOMBRE` | Base de datos (las pruebas e2e usan el sufijo `_e2e_pruebas`) | `catalogostock` |
 | `BD_USUARIO` | Usuario de PostgreSQL | `catalogostock_usuario` |
 | `BD_CLAVE` | Clave de PostgreSQL | `cambie_esta_clave_falsa` |
 | `BCRYPT_COSTO` | Opcional. Costo de bcrypt para las claves (10 a 14; por defecto 12, D-08) | `12` |
@@ -71,7 +71,7 @@ inválida, la API no inicia y el error solo nombra la variable, nunca su valor.
 | `npm run lint` | oxlint (`.oxlintrc.json`); los avisos también hacen fallar |
 | `npm test` | Pruebas unitarias (`src/**/*.spec.ts`) |
 | `npm run test:cov` | Unitarias con cobertura (mínimo 70 % en `dominio`, RNF-15) |
-| `npm run test:e2e` | Pruebas e2e (`test/**/*.e2e-spec.ts`) contra `catalogostock_pruebas` (ver «Pruebas e2e») |
+| `npm run test:e2e` | Pruebas e2e (`test/**/*.e2e-spec.ts`) contra `catalogostock_e2e_pruebas` (ver «Pruebas e2e») |
 | `npm run migracion:generar -- src/migraciones/<Nombre>` | Compila y genera una migración comparando entidades y base |
 | `npm run migracion:ejecutar` | Compila y aplica las migraciones pendientes |
 | `npm run migracion:revertir` | Compila y revierte la última migración |
@@ -319,39 +319,40 @@ Contrato en `docs/contrato-api/correo.md`. Usa `nodemailer` detrás del puerto `
   Con `CORREO_ACTIVO=false` no se envía nada y no se exigen las demás.
 - Las pruebas usan un transporte falso en memoria: **nunca envían correos reales**.
 
-## Pruebas e2e (base `catalogostock_pruebas`, D-23)
+## Pruebas e2e (base `catalogostock_e2e_pruebas`, D-23)
 
 Las pruebas e2e levantan la API completa contra una base **local y exclusiva de
-pruebas**, nunca la de desarrollo ni la de producción.
+pruebas**, nunca la de desarrollo ni la de producción. Tampoco usan `catalogostock_pruebas`,
+la base donde se revisa a mano con `.env.pruebas`, porque la vaciarían (D-205).
 
 1. Cree la base una sola vez, con un usuario que pueda crear bases (por ejemplo
    `postgres`), desde pgAdmin o `psql`, y désela al usuario de la API:
 
    ```sql
-   CREATE DATABASE catalogostock_pruebas OWNER catalogostock_usuario;
+   CREATE DATABASE catalogostock_e2e_pruebas OWNER catalogostock_usuario;
    ```
 
    Con el PostgreSQL de `docker-compose.yml` (su usuario es superusuario):
 
    ```bash
-   docker compose exec postgres psql -U <BD_USUARIO> -d <BD_NOMBRE> -c "CREATE DATABASE catalogostock_pruebas"
+   docker compose exec postgres psql -U <BD_USUARIO> -d <BD_NOMBRE> -c "CREATE DATABASE catalogostock_e2e_pruebas"
    ```
 
-2. Copie `.env.pruebas.example` como `.env.pruebas` (está en `.gitignore`) y complete
+2. Copie `.env.e2e.example` como `.env.e2e` (está en `.gitignore`) y complete
    `BD_HOST`, `BD_PUERTO`, `BD_NOMBRE`, `BD_USUARIO` y `BD_CLAVE`.
 3. Ejecute `npm run test:e2e`.
 
 Cómo funciona (`vitest.config.e2e.ts` y `test/preparacion/`):
 
-- La conexión sale **solo** de `.env.pruebas`; nunca de `.env` ni de las variables `BD_*`
+- La conexión sale **solo** de `.env.e2e`; nunca de `.env` ni de las variables `BD_*`
   de la terminal. El resto (`JWT_SECRETO`, `BCRYPT_COSTO=10`…) son valores falsos fijos.
-- Si `BD_NOMBRE` no termina en `_pruebas`, las pruebas **abortan** antes de conectarse.
+- Si `BD_NOMBRE` no termina en `_e2e_pruebas`, las pruebas **abortan** antes de conectarse.
   Se vuelve a comprobar con `current_database()` antes de migrar y antes de cada limpieza.
 - Antes de empezar, `preparacion-global.ts` **borra el esquema** de esa base y aplica todas
   las migraciones de `src/migraciones/` desde cero.
 - Antes de cada prueba se vacían todas las tablas (salvo `migraciones`) y se reinicia el
   contador del límite de intentos. Las suites se ejecutan una a la vez.
-- Si falta `.env.pruebas`, `npm run test:e2e` falla con un mensaje que indica qué hacer.
+- Si falta `.env.e2e`, `npm run test:e2e` falla con un mensaje que indica qué hacer.
 
 ## Registro, sesión y aviso de privacidad (subfase 1.3)
 
@@ -453,7 +454,7 @@ src/
       index.ts                    API pública del módulo
   migraciones/                    Migraciones de TypeORM
 test/                             Pruebas e2e
-  preparacion/                    Entorno, migraciones y limpieza de catalogostock_pruebas
+  preparacion/                    Entorno, migraciones y limpieza de catalogostock_e2e_pruebas
 ```
 
 Módulos previstos: `usuarios`, `productos`, `inventario`, `catalogo`, `pedidos`, `pagos`,

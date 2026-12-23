@@ -3,7 +3,7 @@ import { revertirHasta } from './preparacion/migraciones.js';
 
 /**
  * e2e de la migración AgregarCorreoVerificadoYPropositoCodigos (D-50) contra
- * `catalogostock_pruebas` (D-23): sin diferencias entre entidades y esquema
+ * `catalogostock_e2e_pruebas` (D-23): sin diferencias entre entidades y esquema
  * (dryrun), y aplicar → revertir → aplicar. Las suites corren una a la vez.
  */
 describe('Migración del correo (e2e): esquema, reversión y reaplicación', () => {

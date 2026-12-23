@@ -4,7 +4,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e del contrato google-y-verificacion (D-83, D-84, D-85) contra
- * `catalogostock_pruebas` (D-23). Google nunca se llama: los tokens los emite
+ * `catalogostock_e2e_pruebas` (D-23). Google nunca se llama: los tokens los emite
  * el doble `GoogleFalso`. Datos ficticios.
  */
 

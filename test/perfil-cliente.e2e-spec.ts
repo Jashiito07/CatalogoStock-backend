@@ -5,7 +5,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e del contrato perfil-cliente (D-71, D-72, D-73) contra
- * `catalogostock_pruebas` (D-23).
+ * `catalogostock_e2e_pruebas` (D-23).
  */
 
 const VERSION_AVISO = '2026-12-5';

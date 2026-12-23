@@ -6,6 +6,11 @@ export interface SesionRepositorio {
   /** Busca por el hash del token de renovación (nunca por el token). */
   buscarPorHashToken(hashToken: string): Promise<Sesion | null>;
   /**
+   * D-202: la sesión que reemplazó a `rotada` (misma familia, creada en el instante en que
+   * `rotada` se revocó), esté vigente o no.
+   */
+  buscarReemplazo(rotada: Sesion): Promise<Sesion | null>;
+  /**
    * Guarda una rotación de forma **atómica**: marca `anterior` como rotada solo
    * si seguía sin revocar y, en la misma transacción, inserta `siguiente`.
    * Devuelve `false` (sin insertar nada) si otra solicitud ya la había revocado:

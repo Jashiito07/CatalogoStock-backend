@@ -16,6 +16,12 @@ export type MotivoRevocacion = (typeof MOTIVOS_REVOCACION)[number];
 
 export type EstadoSesion = 'VIGENTE' | 'VENCIDA' | 'REVOCADA';
 
+/**
+ * D-202: tiempo en el que un token recién rotado todavía se acepta, una sola vez. Cubre el corte
+ * de internet que hace perder la respuesta de la renovación.
+ */
+export const TOLERANCIA_ROTACION_MS = 60_000;
+
 const MILISEGUNDOS_POR_DIA = 24 * 60 * 60 * 1000;
 
 export interface PropiedadesSesion {
@@ -169,6 +175,19 @@ export class Sesion {
    */
   fueRotada(): boolean {
     return this.#propiedades.motivoRevocacion === 'ROTADA';
+  }
+
+  /**
+   * D-202: `true` si se rotó hace 60 segundos o menos. No basta para renovar: además, la sesión
+   * que la reemplazó debe seguir sin usarse.
+   */
+  fueRotadaHacePoco(ahora: Date): boolean {
+    const { revocadaEn } = this.#propiedades;
+    return (
+      this.fueRotada() &&
+      revocadaEn !== null &&
+      ahora.getTime() - revocadaEn.getTime() <= TOLERANCIA_ROTACION_MS
+    );
   }
 
   perteneceA(idUsuario: string): boolean {

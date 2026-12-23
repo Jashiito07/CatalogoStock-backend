@@ -12,7 +12,7 @@ import {
 
 /**
  * e2e de RF-USU-05 (D-35, D-39; contrato de recuperación de clave, «Pruebas
- * mínimas») contra `catalogostock_pruebas` (D-23). Datos ficticios.
+ * mínimas») contra `catalogostock_e2e_pruebas` (D-23). Datos ficticios.
  */
 
 const VERSION_AVISO = '2026-12-5';

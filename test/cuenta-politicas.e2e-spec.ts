@@ -12,7 +12,7 @@ import { PNG_PRUEBA } from './preparacion/imagenes-prueba.js';
 
 /**
  * e2e del contrato cuenta-y-politicas (RF-USU-06, RF-USU-07, RF-USU-08, D-60,
- * PA-21, D-20, «Pruebas mínimas») contra `catalogostock_pruebas` (D-23). El
+ * PA-21, D-20, «Pruebas mínimas») contra `catalogostock_e2e_pruebas` (D-23). El
  * correo es un doble en memoria (ningún correo real). Datos ficticios.
  */
 

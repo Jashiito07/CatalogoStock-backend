@@ -29,6 +29,18 @@ export class SesionRepositorioTypeorm implements SesionRepositorio {
     return fila ? SesionMapeador.aDominio(fila) : null;
   }
 
+  async buscarReemplazo(rotada: Sesion): Promise<Sesion | null> {
+    if (rotada.revocadaEn === null) {
+      return null;
+    }
+    const fila = await this.filas.findOneBy({
+      familia: rotada.familia,
+      fechaCreacion: rotada.revocadaEn,
+      id: Not(rotada.id),
+    });
+    return fila ? SesionMapeador.aDominio(fila) : null;
+  }
+
   /**
    * D-09: el `UPDATE … WHERE fecha_revocacion IS NULL` es la condición
    * atómica. Si dos solicitudes rotan el mismo token a la vez, PostgreSQL

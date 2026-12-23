@@ -2,9 +2,10 @@ import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { CrearVendedorCasoUso } from '../src/modulos/usuarios/index.js';
 import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
+import { envejecerRotaciones } from './preparacion/sesiones.js';
 
 /**
- * e2e de la subfase 1.3 contra la base `catalogostock_pruebas` (D-23):
+ * e2e de la subfase 1.3 contra la base `catalogostock_e2e_pruebas` (D-23):
  * registro, ingreso por canal, renovación con rotación, salida, aviso de
  * privacidad y límite de intentos. Datos ficticios.
  */
@@ -424,6 +425,7 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
       const inicial = await registrarEIngresar();
       const renovada = (await renovar(inicial.tokenRenovacion).expect(200))
         .body as CuerpoSesion;
+      await envejecerRotaciones(contexto.fuente);
 
       const reutilizado = await renovar(inicial.tokenRenovacion).expect(401);
 
@@ -435,6 +437,19 @@ describe('Subfase 1.3 (e2e): registro, inicio de sesión y tokens', () => {
       expect(await sesionesVigentes()).toBe(0);
       // El token legítimo más reciente tampoco sirve: hay que volver a ingresar.
       await renovar(renovada.tokenRenovacion).expect(401);
+    });
+
+    it('D-202: si la respuesta se perdió, el token anterior sirve una sola vez más', async () => {
+      const inicial = await registrarEIngresar();
+      await renovar(inicial.tokenRenovacion).expect(200);
+
+      const recuperada = (await renovar(inicial.tokenRenovacion).expect(200))
+        .body as CuerpoSesion;
+
+      expect(await sesionesVigentes()).toBe(1);
+      await renovar(recuperada.tokenRenovacion).expect(200);
+      await renovar(inicial.tokenRenovacion).expect(401);
+      expect(await sesionesVigentes()).toBe(0);
     });
 
     it('un token inexistente → 401 TOKEN_INVALIDO; sin token → 400', async () => {

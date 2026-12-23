@@ -8,7 +8,7 @@ import {
 } from './preparacion/controlador-pruebas-autorizacion.js';
 
 /**
- * e2e de la subfase 1.4 (RF-USU-03, CA-02) contra `catalogostock_pruebas`
+ * e2e de la subfase 1.4 (RF-USU-03, CA-02) contra `catalogostock_e2e_pruebas`
  * (D-23): guard global de autenticación, `@Publico()`, `@Roles`,
  * `GET /usuarios/yo` y orden de los guards respecto del límite de intentos.
  *

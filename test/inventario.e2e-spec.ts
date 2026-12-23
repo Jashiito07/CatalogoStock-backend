@@ -6,7 +6,7 @@ import { revertirHasta } from './preparacion/migraciones.js';
 /**
  * e2e de F3 (RF-INV-01 a RF-INV-05, CA-07, CA-08, D-74 a D-77; contrato de
  * inventario, «Pruebas mínimas») y de la migración CrearTablasInventario,
- * contra `catalogostock_pruebas` (D-23). Datos ficticios.
+ * contra `catalogostock_e2e_pruebas` (D-23). Datos ficticios.
  */
 
 const RUTA = '/api/v1/inventario';
