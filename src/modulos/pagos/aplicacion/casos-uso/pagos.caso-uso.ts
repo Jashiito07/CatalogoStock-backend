@@ -3,6 +3,7 @@ import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id
 import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import type { Dinero } from '../../../../compartido/dominio/dinero.js';
+import { errorDeCampo } from '../../../../compartido/dominio/error-campo.js';
 import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructura/errores-base-datos.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import {
@@ -19,6 +20,7 @@ import {
   CambioDuplicadoPagoError,
   ComprobanteDemasiadoGrandeError,
   ComprobanteNoAdmitidoError,
+  EfectivoEncomiendaError,
   EfectivoNoCobrableError,
   EfectivoParaOtraPersonaError,
   EfectivoPorCobrarError,
@@ -32,6 +34,7 @@ import {
   exigirVerificado,
   fechaEnEcuador,
   Pago,
+  restoEnEfectivo,
   TAMANIO_MAXIMO_COMPROBANTE_BYTES,
   type TipoComprobante,
   validarFechaTransferencia,
@@ -60,6 +63,8 @@ const ESTADOS_COBRABLES: readonly EstadoPedido[] = ['CONFIRMADO', 'PREPARADO'];
 /** D-194: lecturas recientes que se recuerdan (la app revisa la imagen y enseguida la envía). */
 const LECTURAS_RECORDADAS = 100;
 
+const MENSAJE_METODO_COMPROBANTE = 'Con comprobante el método es TRANSFERENCIA o MIXTO.';
+
 /** D-189: tope de la lista de devoluciones por resolver. */
 export const MAXIMO_DEVOLUCIONES = 50;
 
@@ -85,6 +90,8 @@ export interface ResultadoRegistro extends PedidoConPago {
 
 export interface EntradaRegistroPago {
   idCambio: unknown;
+  /** D-196: `MIXTO` si el resto va en efectivo; ausente, todo por transferencia. */
+  metodo?: unknown;
   monto: unknown;
   fecha: unknown;
   referencia: unknown;
@@ -170,6 +177,9 @@ export class PagosCasoUso implements OyenteCancelacion {
       if (pedido.destinatario !== null) {
         throw new EfectivoParaOtraPersonaError();
       }
+      if (pedido.entrega?.tipo === 'ENCOMIENDA') {
+        throw new EfectivoEncomiendaError();
+      }
       const pendiente =
         pedido.estado === 'PENDIENTE_PAGO'
           ? pedido
@@ -238,10 +248,14 @@ export class PagosCasoUso implements OyenteCancelacion {
   /**
    * RF-PAG-03 / RF-PAG-04 / CA-25: monto, fecha, referencia y comprobante → Pago en revisión,
    * nunca confirmado (RN-01). Idempotente por `idCambio` (RNF-07). D-123: un monto distinto al
-   * total se acepta con `montoCoincide: false`.
+   * total se acepta con `montoCoincide: false`. D-196: en `MIXTO` el resto queda en efectivo.
    */
   async registrar(actor: ActorAutenticado, idPedido: string, entrada: EntradaRegistroPago): Promise<ResultadoRegistro> {
     const idCambio = validarIdCambio(entrada.idCambio);
+    const metodo = validarMetodo(entrada.metodo ?? 'TRANSFERENCIA');
+    if (metodo === 'EFECTIVO') {
+      throw errorDeCampo('metodo', MENSAJE_METODO_COMPROBANTE);
+    }
     const monto = validarMonto(entrada.monto);
     const referencia = validarReferencia(entrada.referencia);
     const tipo = this.validarComprobante(entrada.contenido);
@@ -269,8 +283,9 @@ export class PagosCasoUso implements OyenteCancelacion {
           idCliente: pedido.idCliente,
           idVendedor: pedido.idVendedor,
           idCambio,
-          metodo: 'TRANSFERENCIA',
+          metodo,
           monto,
+          montoEfectivo: metodo === 'MIXTO' ? restoEnEfectivo(pedido.total, monto) : null,
           totalPedido: pedido.total,
           fecha,
           referencia,
@@ -368,7 +383,7 @@ export class PagosCasoUso implements OyenteCancelacion {
   async antesDeEntregar(idPedido: string): Promise<void> {
     const porCobrar = (await this.pagos.listarDelPedido(idPedido)).find((p) => p.porCobrar);
     if (porCobrar !== undefined) {
-      throw new EfectivoPorCobrarError(porCobrar.monto.aTexto());
+      throw new EfectivoPorCobrarError(porCobrar.efectivo.aTexto());
     }
   }
 

@@ -5,6 +5,7 @@ import { errorDeCampo } from '../../../../compartido/dominio/error-campo.js';
 import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructura/errores-base-datos.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
 import type { ActorAutenticado } from '../../../usuarios/index.js';
+import { validarCostoEncomienda } from '../../dominio/entrega.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
   CambioDuplicadoError,
@@ -182,6 +183,27 @@ export class CambiarPedidoCasoUso {
         detalle: { estadoAnterior: pedido.estado, estadoNuevo: pedido.estado, revisionResuelta: true },
       });
       return resuelto;
+    });
+  }
+
+  /** D-197: el Vendedor anota (o borra) lo que cuesta la encomienda. Es informativo: no cambia el total. */
+  async anotarCostoEncomienda(actor: ActorAutenticado, idPedido: string, costoEntrada: unknown): Promise<Pedido> {
+    const costo = validarCostoEncomienda(costoEntrada);
+    return this.unidadTrabajo.ejecutar(async () => {
+      const pedido = await this.pedidos.bloquearPorId(idPedido);
+      if (pedido === null || actor.rol !== 'VENDEDOR' || pedido.idVendedor !== actor.id) {
+        throw new PedidoNoEncontradoError();
+      }
+      const anotado = pedido.conCostoEncomienda(costo, this.reloj.ahora());
+      await this.pedidos.guardar(anotado);
+      await this.auditoria.registrar({
+        accion: 'PEDIDO_ESTADO_CAMBIADO',
+        idUsuario: actor.id,
+        entidad: 'PEDIDO',
+        idEntidad: pedido.id,
+        detalle: { estadoAnterior: pedido.estado, estadoNuevo: pedido.estado, costoEncomienda: costo?.aTexto() ?? null },
+      });
+      return anotado;
     });
   }
 

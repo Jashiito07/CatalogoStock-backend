@@ -1,5 +1,6 @@
 import { Dinero } from '../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../compartido/dominio/error-campo.js';
+import type { Entrega } from './entrega.js';
 import {
   ESTADOS_MODIFICABLES,
   exigirTransicion,
@@ -13,6 +14,7 @@ import {
   PedidoEnRevisionError,
   PedidoNoModificableError,
   PedidoSinRevisionError,
+  SinEncomiendaError,
   TransicionNoPermitidaError,
   UnicaLineaError,
 } from './errores-pedidos.js';
@@ -360,6 +362,8 @@ export interface DatosPedido {
   nota: string | null;
   /** D-184: `null` o ausente si el pedido es para quien lo hace. */
   destinatario?: Destinatario | null;
+  /** D-195: `null` o ausente en los pedidos anteriores. */
+  entrega?: Entrega | null;
   notaRevision: string | null;
   creadoEnDispositivo: Date;
   creadoEn: Date;
@@ -427,6 +431,13 @@ export class Pedido {
   get destinatario(): Destinatario | null {
     return this.datos.destinatario ?? null;
   }
+  get entrega(): Entrega | null {
+    return this.datos.entrega ?? null;
+  }
+  /** D-195: solo el delivery suma al total; la encomienda se paga aparte (D-197). */
+  get costoEnvio(): Dinero {
+    return this.entrega?.costo ?? Dinero.CERO;
+  }
   get notaRevision(): string | null {
     return this.datos.notaRevision;
   }
@@ -470,10 +481,14 @@ export class Pedido {
   }
   /**
    * Lo que paga el Cliente (F7 cobra este total): subtotal, menos la promoción (D-137) y luego el
-   * premio de fidelidad (calculado sobre el precio completo, D-100; D-137).
+   * premio de fidelidad (calculado sobre el precio completo, D-100; D-137). El delivery se suma al final: no
+   * recibe descuentos (D-195).
    */
   get total(): Dinero {
-    return this.subtotal.restarHastaCero(this.descuentoPromociones).restarHastaCero(this.descuentoFidelidad);
+    return this.subtotal
+      .restarHastaCero(this.descuentoPromociones)
+      .restarHastaCero(this.descuentoFidelidad)
+      .sumar(this.costoEnvio);
   }
 
   /** FID (D-100): al cancelarse, el premio vuelve al Cliente y el pedido queda sin descuento. */
@@ -591,6 +606,24 @@ export class Pedido {
       ...this.datos,
       lineas: this.datos.lineas.map((l) => (l.id === nueva.id ? nueva : l)),
       enRevision: true,
+      actualizadoEn: ahora,
+    });
+  }
+
+  /**
+   * D-197: el Vendedor anota cuánto cuesta la encomienda (`null` lo borra). El Cliente lo ve «aparte»: no
+   * cambia el total ni detiene el pago.
+   */
+  conCostoEncomienda(costo: Dinero | null, ahora: Date): Pedido {
+    if (this.entrega?.tipo !== 'ENCOMIENDA') {
+      throw new SinEncomiendaError();
+    }
+    if (this.datos.estado === 'ENTREGADO' || this.datos.estado === 'CANCELADO') {
+      throw new TransicionNoPermitidaError(this.datos.estado, this.datos.estado);
+    }
+    return Pedido.reconstituir({
+      ...this.datos,
+      entrega: { ...this.entrega, costoEncomienda: costo },
       actualizadoEn: ahora,
     });
   }

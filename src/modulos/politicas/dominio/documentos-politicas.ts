@@ -12,9 +12,9 @@
  */
 
 /** Versión vigente de la política de privacidad (la misma del aviso que se acepta al registrarse). */
-export const VERSION_PRIVACIDAD = '2026-12-4';
+export const VERSION_PRIVACIDAD = '2026-12-5';
 /** Versión vigente de los términos de uso. */
-export const VERSION_TERMINOS = '2026-12-2';
+export const VERSION_TERMINOS = '2026-12-3';
 /** Fecha de la última actualización de los textos. */
 export const FECHA_ACTUALIZACION = '22 de diciembre de 2026';
 
@@ -149,6 +149,7 @@ export function paginaPrivacidad(): string {
 <li><strong>Ingreso con Google (solo si lo eliges):</strong> tu nombre, tu correo y el identificador de tu cuenta de Google. No recibimos tu contraseña de Google.</li>
 <li><strong>Tus pedidos:</strong> productos, cantidades, precios, estado, fechas y la nota que escribas.</li>
 <li><strong>Datos de quien recibe:</strong> si tu pedido es para otra persona, su nombre, celular y ciudad. Pide su permiso antes de escribirlos.</li>
+<li><strong>Entrega:</strong> si retiras tu pedido, si va por delivery (tu dirección, si la escribes) o por encomienda (la ciudad de destino y el transporte que prefieras). Si envías tu ubicación, lo haces tú por WhatsApp: CatálogoStock no la guarda.</li>
 <li><strong>Comprobantes de pago:</strong> las imágenes o PDF de transferencias que decides subir. Se guardan en un almacenamiento privado y solo las ven el vendedor y tú. Nuestro servidor lee el texto de la imagen de forma automática para avisar si no parece un comprobante o si ya se usó; no guarda ese texto y la decisión siempre es del vendedor.</li>
 <li><strong>Registro de seguridad:</strong> cuando alguien intenta ingresar o pide un código con un correo, guardamos ese correo, la fecha y el resultado, para detectar abusos. Nunca guardamos claves.</li>
 </ul>
@@ -159,14 +160,14 @@ export function paginaPrivacidad(): string {
 <p>Tratamos tus datos con tu consentimiento, que das al registrarte aceptando esta política y los términos de uso. Puedes retirarlo eliminando tu cuenta.</p>
 <h2>Con quién se comparten</h2>
 <ul>
-<li><strong>El vendedor</strong> de la tienda ve tus datos de contacto, tus pedidos y los datos de quien recibe, para atenderlos.</li>
+<li><strong>El vendedor</strong> de la tienda ve tus datos de contacto, tus pedidos, los datos de quien recibe y los de entrega, para atenderlos.</li>
 <li><strong>Google:</strong> comprueba tu identidad si eliges entrar con Google y envía los correos con los códigos de seguridad.</li>
 <li><strong>Railway</strong> aloja el servidor y la base de datos, y <strong>Cloudflare R2</strong> guarda los archivos, como los comprobantes. Solo almacenan la información por encargo de la tienda y sus servidores pueden estar fuera del Ecuador.</li>
 <li><strong>WhatsApp:</strong> el botón de contacto abre WhatsApp en tu teléfono; la conversación es entre tú y el vendedor y la inicias tú.</li>
 </ul>
 <p>No vendemos tus datos ni los usamos para publicidad.</p>
 <h2>Cuánto tiempo los conservamos</h2>
-<p>Mientras tu cuenta esté activa. Si la eliminas, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de seguridad. De tus pedidos se borran la nota y los datos de quien recibe. Los productos, los montos y las fechas se conservan para la contabilidad del vendedor.</p>
+<p>Mientras tu cuenta esté activa. Si la eliminas, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de seguridad. De tus pedidos se borran la nota, los datos de quien recibe y la dirección o el destino de entrega. Los productos, los montos y las fechas se conservan para la contabilidad del vendedor.</p>
 <p>Los comprobantes de pago también se conservan como respaldo contable y pueden mostrar el nombre del titular de la cuenta bancaria. Solo los ve el vendedor.</p>
 <p>Además, cada día borramos automáticamente:</p>
 <ul>
@@ -200,7 +201,9 @@ export function paginaTerminos(): string {
 <h2>Pedidos, reservas y abono</h2>
 <p>Un pedido no está confirmado hasta que el vendedor lo confirme: la disponibilidad la decide el servidor y el stock se reserva por orden de llegada. Si el pedido es por encargo, el vendedor puede pedir un abono antes de confirmarlo; las condiciones del abono y de las reservas las informa el vendedor en cada pedido.</p>
 <h2>Pagos</h2>
-<p>Puedes pagar por transferencia: el vendedor revisa tu comprobante y confirma el pago. Subir un comprobante no confirma un pago por sí solo. También puedes pedir pagar en efectivo al recibir, si el vendedor lo acepta. Los pedidos para otra persona se pagan solo por transferencia.</p>
+<p>Puedes pagar por transferencia: el vendedor revisa tu comprobante y confirma el pago. Subir un comprobante no confirma un pago por sí solo. También puedes pedir pagar en efectivo al recibir, o una parte por transferencia y el resto en efectivo, si el vendedor lo acepta. Los pedidos para otra persona y los que van por encomienda no se pueden pagar todo en efectivo.</p>
+<h2>Entrega</h2>
+<p>Retirar tu pedido no cuesta. El delivery es solo dentro de la ciudad del vendedor y su costo se suma al total antes de crear el pedido. La encomienda a otra ciudad se paga aparte y su costo te lo informa el vendedor. Los descuentos no se aplican a la entrega.</p>
 <h2>Precios e inventario</h2>
 <p>Los precios y existencias son los oficiales del servidor. Los datos que ves sin conexión pueden estar desactualizados hasta que sincronices.</p>
 <h2>Responsabilidad</h2>
@@ -241,7 +244,7 @@ export function paginaEliminarCuenta(): string {
 <p id="mensaje" role="status"></p>
 <h2>Qué se elimina y qué se conserva</h2>
 <ul>
-<li><strong>Se elimina:</strong> tu nombre, correo y teléfono (quedan anonimizados de forma irreversible), tu clave, tus sesiones abiertas y, en tus pedidos, la nota y los datos de quien recibe. Tu correo y teléfono podrán usarse para registrar una cuenta nueva.</li>
+<li><strong>Se elimina:</strong> tu nombre, correo y teléfono (quedan anonimizados de forma irreversible), tu clave, tus sesiones abiertas y, en tus pedidos, la nota, los datos de quien recibe y la dirección o el destino de entrega. Tu correo y teléfono podrán usarse para registrar una cuenta nueva.</li>
 <li><strong>Se conserva:</strong> los productos, montos y fechas de tus pedidos, tus pagos con sus comprobantes y el registro de actividad, apuntando a una cuenta anónima: tu correo también se reemplaza en ese registro. Se guardan para la contabilidad del vendedor. Un comprobante puede mostrar el nombre del titular de la cuenta bancaria.</li>
 </ul>
 `,

@@ -49,6 +49,7 @@ describe('RF-USU-08: perfil comercial del Vendedor (dominio)', () => {
       'ciudad',
       'provincia',
       'whatsapp',
+      'costoDelivery',
     ]);
     const segundo = PerfilVendedor.crear(
       ID,

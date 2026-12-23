@@ -79,6 +79,13 @@ export class UnicaLineaError extends ConflictoError {
   }
 }
 
+/** 409 (D-197): solo una encomienda lleva costo aparte. */
+export class SinEncomiendaError extends ConflictoError {
+  constructor() {
+    super('SIN_ENCOMIENDA', 'Este pedido no va por encomienda.');
+  }
+}
+
 /** 409: el código nuevo no se puede pedir en el catálogo vigente de la marca. */
 export class CodigoNoDisponibleError extends ConflictoError {
   constructor(codigos: readonly string[]) {

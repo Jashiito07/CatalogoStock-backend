@@ -18,7 +18,12 @@ export interface RespuestaPago {
   pedidoId: string;
   metodo: MetodoPago;
   estado: EstadoPago;
+  /** Lo transferido, o todo el efectivo en `EFECTIVO`. */
   monto: string;
+  /** D-196: el resto en efectivo de un pago mixto; `null` en los demás. */
+  montoEfectivo: string | null;
+  /** D-189 / D-196: lo que hay que devolver si se cancela. */
+  montoRecibido: string;
   totalPedido: string;
   montoCoincide: boolean;
   fecha: string;
@@ -72,6 +77,8 @@ export function aRespuestaPago(pago: Pago, paraVendedor: boolean): RespuestaPago
     metodo: pago.metodo,
     estado: pago.estado,
     monto: pago.monto.aTexto(),
+    montoEfectivo: pago.montoEfectivo?.aTexto() ?? null,
+    montoRecibido: pago.montoRecibido.aTexto(),
     totalPedido: pago.totalPedido.aTexto(),
     montoCoincide: pago.montoCoincide,
     fecha: pago.fecha,
@@ -93,7 +100,7 @@ export function aRespuestaPago(pago: Pago, paraVendedor: boolean): RespuestaPago
 }
 
 export function aRespuestaDevolucion(pedido: Pedido, pago: Pago): RespuestaDevolucion {
-  return { pagoId: pago.id, pedidoId: pedido.id, numero: numeroLegible(pedido.numero), monto: pago.monto.aTexto() };
+  return { pagoId: pago.id, pedidoId: pedido.id, numero: numeroLegible(pedido.numero), monto: pago.montoRecibido.aTexto() };
 }
 
 export function aRespuestaPedidoConCuentas(

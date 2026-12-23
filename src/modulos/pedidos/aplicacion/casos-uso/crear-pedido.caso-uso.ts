@@ -1,9 +1,11 @@
 import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id.puerto.js';
 import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
+import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { errorDeCampo } from '../../../../compartido/dominio/error-campo.js';
 import { restriccionUnicaVioladaEn } from '../../../../compartido/infraestructura/errores-base-datos.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
+import { type Entrega, mismaCiudad, validarEntrega } from '../../dominio/entrega.js';
 import { CambioDuplicadoError } from '../../dominio/errores-pedidos.js';
 import {
   type Destinatario,
@@ -29,6 +31,7 @@ import type {
   PedidoRepositorio,
   ProductoParaPedido,
   ProductosParaPedidos,
+  TiendaParaPedidos,
 } from '../puertos/pedidos.puertos.js';
 import { resolverEncargo } from '../linea-encargo.js';
 import { SIN_FIDELIDAD } from '../puertos/pedidos.puertos.js';
@@ -40,6 +43,8 @@ export interface DatosCrearPedido {
   nota?: unknown;
   /** D-184: `{ nombre, telefono, ciudad }` de quien recibe, si es para otra persona. */
   destinatario?: unknown;
+  /** D-195: `{ tipo, direccion?, ubicacionPorWhatsapp?, destino?, transporte? }`; ausente en apps anteriores. */
+  entrega?: unknown;
   lineas: unknown;
   /** FID (D-99): el Cliente quiere usar su premio de fidelidad en este pedido. */
   usarPremio?: unknown;
@@ -65,6 +70,8 @@ function validarUsarPremio(valor: unknown): boolean {
 
 export const MENSAJE_VENDEDORES = 'Todos los productos del pedido deben ser del mismo vendedor.';
 export const MENSAJE_SIN_PRODUCTOS = 'Ningún producto del pedido está disponible.';
+export const mensajeDeliveryLejos = (ciudad: string): string =>
+  `El delivery es solo dentro de ${ciudad}. Para otra ciudad elige encomienda.`;
 export const NOMBRE_NO_DISPONIBLE = 'Producto no disponible';
 
 /** Una línea ya resuelta contra los datos del servidor, antes de reservar. */
@@ -105,6 +112,7 @@ export class CrearPedidoCasoUso {
     private readonly reloj: Reloj,
     private readonly unidadTrabajo: UnidadDeTrabajo,
     private readonly auditoria: ServicioAuditoria,
+    private readonly tienda: TiendaParaPedidos,
     private readonly fidelidad: FidelidadParaPedidos = SIN_FIDELIDAD,
   ) {}
 
@@ -114,6 +122,7 @@ export class CrearPedidoCasoUso {
     const creadoEnDispositivo = validarFechaDispositivo(datos.creadoEnDispositivo, ahora);
     const nota = validarNota(datos.nota);
     const destinatario = validarDestinatario(datos.destinatario);
+    const elegida = validarEntrega(datos.entrega);
     const lineas = validarLineas(datos.lineas);
     const usarPremio = validarUsarPremio(datos.usarPremio);
 
@@ -131,9 +140,19 @@ export class CrearPedidoCasoUso {
       throw errorDeCampo('lineas', MENSAJE_SIN_PRODUCTOS);
     }
 
+    const entrega = await this.conCosto(elegida, idVendedor, destinatario);
+
     try {
       const pedido = await this.unidadTrabajo.ejecutar(() =>
-        this.recibir(idCambio, datos.idCliente, idVendedor, creadoEnDispositivo, { nota, destinatario }, resueltas, usarPremio),
+        this.recibir(
+          idCambio,
+          datos.idCliente,
+          idVendedor,
+          creadoEnDispositivo,
+          { nota, destinatario, entrega },
+          resueltas,
+          usarPremio,
+        ),
       );
       return { pedido, creado: true };
     } catch (error) {
@@ -147,6 +166,25 @@ export class CrearPedidoCasoUso {
       }
       throw error;
     }
+  }
+
+  /** D-195 / RN-07: el costo del delivery lo pone el servidor y solo llega dentro de la ciudad del Vendedor. */
+  private async conCosto(
+    elegida: ReturnType<typeof validarEntrega>,
+    idVendedor: string,
+    destinatario: Destinatario | null,
+  ): Promise<Entrega | null> {
+    if (elegida === null) {
+      return null;
+    }
+    if (elegida.tipo !== 'DELIVERY') {
+      return { ...elegida, costo: Dinero.CERO, costoEncomienda: null };
+    }
+    const { costo, ciudad } = await this.tienda.delivery(idVendedor);
+    if (destinatario !== null && ciudad !== null && !mismaCiudad(destinatario.ciudad, ciudad)) {
+      throw errorDeCampo('entrega.tipo', mensajeDeliveryLejos(ciudad));
+    }
+    return { ...elegida, costo, costoEncomienda: null };
   }
 
   private async yaProcesado(idCambio: string, idCliente: string): Promise<Pedido | null> {
@@ -203,7 +241,7 @@ export class CrearPedidoCasoUso {
     idCliente: string,
     idVendedor: string,
     creadoEnDispositivo: Date,
-    { nota, destinatario }: { nota: string | null; destinatario: Destinatario | null },
+    { nota, destinatario, entrega }: { nota: string | null; destinatario: Destinatario | null; entrega: Entrega | null },
     resueltas: readonly LineaResuelta[],
     usarPremio: boolean,
   ): Promise<Pedido> {
@@ -278,6 +316,7 @@ export class CrearPedidoCasoUso {
       idVendedor,
       nota,
       destinatario,
+      entrega,
       creadoEnDispositivo,
       creadoEn: ahora,
       lineas,

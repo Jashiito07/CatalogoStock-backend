@@ -28,6 +28,7 @@ import {
   AvanzarPedidoDto,
   CambiarCodigosDto,
   CancelarPedidoDto,
+  CostoEncomiendaDto,
   CrearPedidoDto,
   ListarConflictosDto,
   ListarPedidosDto,
@@ -73,6 +74,7 @@ export class PedidosController {
       creadoEnDispositivo: cuerpo.creadoEnDispositivo,
       nota: cuerpo.nota,
       destinatario: cuerpo.destinatario,
+      entrega: cuerpo.entrega,
       lineas: cuerpo.lineas,
       usarPremio: cuerpo.usarPremio,
     });
@@ -157,6 +159,17 @@ export class PedidosController {
     @Body() cuerpo: ResolverRevisionDto,
   ): Promise<RespuestaPedido> {
     return aRespuestaPedido(await this.cambiar.resolverRevision(actor, id, cuerpo.nota));
+  }
+
+  /** D-197: lo que cuesta la encomienda, aparte del total. */
+  @Put(':id/costo-encomienda')
+  @Roles('VENDEDOR')
+  async costoEncomienda(
+    @UsuarioActual() actor: ActorAutenticado,
+    @Param('id', idUuid) id: string,
+    @Body() cuerpo: CostoEncomiendaDto,
+  ): Promise<RespuestaPedido> {
+    return aRespuestaPedido(await this.cambiar.anotarCostoEncomienda(actor, id, cuerpo.costo));
   }
 
   /** D-185: cómo quedaría un producto sin precio con otros códigos; no guarda nada. */

@@ -12,7 +12,12 @@ import { FidelidadModule, FidelidadServicio } from '../fidelidad/index.js';
 import { InventarioModule, InventarioServicio } from '../inventario/index.js';
 import { MarcasModule, MarcasServicio } from '../marcas/index.js';
 import { ProductosModule, ProductosServicio } from '../productos/index.js';
-import { ConsultarResumenesUsuariosCasoUso, LimpiadoresCuenta, UsuariosModule } from '../usuarios/index.js';
+import {
+  ConsultarResumenesUsuariosCasoUso,
+  LimpiadoresCuenta,
+  ObtenerPerfilVendedorCasoUso,
+  UsuariosModule,
+} from '../usuarios/index.js';
 import { CambiarPedidoCasoUso } from './aplicacion/casos-uso/cambiar-pedido.caso-uso.js';
 import {
   ConsultarPedidosCasoUso,
@@ -39,6 +44,8 @@ import {
   type PedidoRepositorio,
   PRODUCTOS_PARA_PEDIDOS,
   type ProductosParaPedidos,
+  TIENDA_PARA_PEDIDOS,
+  type TiendaParaPedidos,
   USUARIOS_PARA_PEDIDOS,
   type UsuariosParaPedidos,
 } from './aplicacion/puertos/pedidos.puertos.js';
@@ -47,6 +54,7 @@ import {
   InventarioModuloInventario,
   MarcasModuloMarcas,
   ProductosModuloProductos,
+  TiendaModuloUsuarios,
   UsuariosModuloUsuarios,
 } from './infraestructura/modulos/adaptadores-modulos.js';
 import {
@@ -117,6 +125,11 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
       useFactory: (resumenes: ConsultarResumenesUsuariosCasoUso) => new UsuariosModuloUsuarios(resumenes),
     },
     {
+      provide: TIENDA_PARA_PEDIDOS,
+      inject: [ObtenerPerfilVendedorCasoUso],
+      useFactory: (perfil: ObtenerPerfilVendedorCasoUso) => new TiendaModuloUsuarios(perfil),
+    },
+    {
       provide: CrearPedidoCasoUso,
       inject: [
         PEDIDO_REPOSITORIO,
@@ -130,6 +143,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         RELOJ,
         UNIDAD_DE_TRABAJO,
         SERVICIO_AUDITORIA,
+        TIENDA_PARA_PEDIDOS,
         FIDELIDAD_PARA_PEDIDOS,
       ],
       useFactory: (
@@ -144,6 +158,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
         reloj: Reloj,
         unidadTrabajo: UnidadDeTrabajo,
         auditoria: ServicioAuditoria,
+        tienda: TiendaParaPedidos,
         fidelidad: FidelidadParaPedidos,
       ) =>
         new CrearPedidoCasoUso(
@@ -158,6 +173,7 @@ import { PedidosController } from './presentacion/http/pedidos.controller.js';
           reloj,
           unidadTrabajo,
           auditoria,
+          tienda,
           fidelidad,
         ),
     },

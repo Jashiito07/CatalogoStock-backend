@@ -47,7 +47,7 @@ interface ArchivoSubido {
   buffer?: Uint8Array;
 }
 
-const SUBIDA = { limits: { fileSize: TAMANIO_MAXIMO_COMPROBANTE_BYTES, files: 1, fields: 4 } };
+const SUBIDA = { limits: { fileSize: TAMANIO_MAXIMO_COMPROBANTE_BYTES, files: 1, fields: 5 } };
 
 function contenidoDe(archivo: ArchivoSubido | undefined): Uint8Array {
   if (archivo?.buffer === undefined) {
@@ -127,6 +127,7 @@ export class PagosController {
     const contenido = contenidoDe(archivo);
     const resultado = await this.pagos.registrar(actor, id, {
       idCambio: cuerpo.idCambio,
+      metodo: cuerpo.metodo,
       monto: cuerpo.monto,
       fecha: cuerpo.fecha,
       referencia: cuerpo.referencia,

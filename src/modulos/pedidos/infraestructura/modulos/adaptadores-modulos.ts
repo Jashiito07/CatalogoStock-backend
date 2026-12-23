@@ -2,7 +2,7 @@ import type { CatalogosServicio, CodigosParaPedido } from '../../../catalogos/in
 import type { InventarioServicio } from '../../../inventario/index.js';
 import type { MarcasServicio } from '../../../marcas/index.js';
 import type { ProductosServicio } from '../../../productos/index.js';
-import type { ConsultarResumenesUsuariosCasoUso } from '../../../usuarios/index.js';
+import type { ConsultarResumenesUsuariosCasoUso, ObtenerPerfilVendedorCasoUso } from '../../../usuarios/index.js';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import type {
   CatalogosParaPedidos,
@@ -12,6 +12,7 @@ import type {
   MovimientoReserva,
   ProductoParaPedido,
   ProductosParaPedidos,
+  TiendaParaPedidos,
   UsuariosParaPedidos,
 } from '../../aplicacion/puertos/pedidos.puertos.js';
 
@@ -116,6 +117,16 @@ export class InventarioModuloInventario implements InventarioParaPedidos {
 
   liberar(datos: MovimientoReserva): Promise<void> {
     return this.inventario.liberar(datos);
+  }
+}
+
+/** D-195: costo del delivery y ciudad de «Mi negocio». */
+export class TiendaModuloUsuarios implements TiendaParaPedidos {
+  constructor(private readonly perfil: Pick<ObtenerPerfilVendedorCasoUso, 'ejecutar'>) {}
+
+  async delivery(idVendedor: string): Promise<{ costo: Dinero; ciudad: string | null }> {
+    const { costoDelivery, ciudad } = await this.perfil.ejecutar(idVendedor);
+    return { costo: Dinero.desdeTexto(costoDelivery), ciudad };
   }
 }
 

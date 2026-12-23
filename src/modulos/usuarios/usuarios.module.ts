@@ -981,6 +981,7 @@ type Configuracion = ConfigService<VariablesEntorno, true>;
   exports: [
     LimpiadoresCuenta,
     ConsultarVendedorTiendaCasoUso,
+    ObtenerPerfilVendedorCasoUso,
     CrearVendedorCasoUso,
     RestablecerClaveVendedorCasoUso,
     EMISOR_TOKEN_ACCESO,

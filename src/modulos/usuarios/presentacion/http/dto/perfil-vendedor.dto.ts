@@ -1,9 +1,12 @@
+import { IsOptional } from 'class-validator';
 import {
   MENSAJE_CIUDAD_INVALIDA,
+  MENSAJE_COSTO_DELIVERY_INVALIDO,
   MENSAJE_NOMBRE_COMERCIAL_INVALIDO,
   MENSAJE_PROVINCIA_INVALIDA,
   MENSAJE_WHATSAPP_INVALIDO,
   validarCiudad,
+  validarCostoDelivery,
   validarNombreComercial,
   validarProvincia,
   validarWhatsapp,
@@ -27,4 +30,9 @@ export class PerfilVendedorDto {
 
   @CumpleReglaDominio(validarWhatsapp, MENSAJE_WHATSAPP_INVALIDO)
   whatsapp: string;
+
+  /** D-195: opcional; sin él se conserva el que había. */
+  @IsOptional()
+  @CumpleReglaDominio(validarCostoDelivery, MENSAJE_COSTO_DELIVERY_INVALIDO)
+  costoDelivery?: string;
 }
