@@ -8,7 +8,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * el doble `GoogleFalso`. Datos ficticios.
  */
 
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Catalogo2026';
 const CORREO = 'ana.google@ejemplo.test';
 

@@ -12,7 +12,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
  * Datos ficticios; los comprobantes son bytes sintéticos.
  */
 
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Pagos2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const RAIZ_ALMACENAMIENTO = resolve(process.env.RUTA_ALMACENAMIENTO ?? '');
@@ -74,11 +74,12 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     s.set('Authorization', `Bearer ${sesion.tokenAcceso}`);
 
   // D-173: 2 unidades de 10.00 en stock pagan 19.00 (10 % en la segunda).
-  const pedir = async (sesion: Sesion, productoId: string, cantidad = 2): Promise<CuerpoPedido> =>
+  const pedir = async (sesion: Sesion, productoId: string, cantidad = 2, entrega?: object): Promise<CuerpoPedido> =>
     (
       await con(http().post('/api/v1/pedidos'), sesion)
         .send({
           idCambio: randomUUID(),
+          entrega,
           creadoEnDispositivo: new Date(Date.now() - 60_000).toISOString(),
           lineas: [{ tipo: 'INMEDIATA', productoId, cantidad, precioVisto: '10.00' }],
         })
@@ -91,9 +92,10 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
   const registrar = (
     sesion: Sesion,
     idPedido: string,
-    datos: { monto?: string; fecha?: string; referencia?: string; archivo?: Buffer; idCambio?: string } = {},
+    datos: { monto?: string; fecha?: string; referencia?: string; archivo?: Buffer; idCambio?: string; metodo?: string } = {},
   ) =>
     con(http().post(`/api/v1/pedidos/${idPedido}/pagos`), sesion)
+      .field(datos.metodo === undefined ? {} : { metodo: datos.metodo })
       .field('idCambio', datos.idCambio ?? randomUUID())
       .field('monto', datos.monto ?? '19.00')
       .field('fecha', datos.fecha ?? hoyEnEcuador())
@@ -429,6 +431,39 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     expect((await pagos(vendedor, primero.id))[0]).toMatchObject({ referencia: null, repetidoEn: null });
     expect((await pagos(vendedor, segundo.id))[0]?.repetidoEn).toMatch(/^P-\d{6}$/);
     expect((await pagos(ana, segundo.id))[0]?.repetidoEn).toBeNull();
+  });
+
+  it('D-195 / D-196: delivery dentro del total y pago mixto de punta a punta', async () => {
+    await guardarCuentas([CUENTA]).expect(200);
+    const pedido = await pedir(ana, crema, 2, { tipo: 'DELIVERY', direccion: 'Calle Olmedo 12', ubicacionPorWhatsapp: false });
+    expect(pedido).toMatchObject({ total: '20.50', costoEnvio: '1.50', entrega: { tipo: 'DELIVERY', direccion: 'Calle Olmedo 12' } });
+    await elegir(ana, pedido.id).expect(200);
+    await registrar(ana, pedido.id, { metodo: 'MIXTO', monto: '20.50' }).expect(400);
+    const { pago } = (await registrar(ana, pedido.id, { metodo: 'MIXTO', monto: '12.00' }).expect(201)).body as { pago: CuerpoPago };
+    expect(pago).toMatchObject({ metodo: 'MIXTO', monto: '12.00', montoEfectivo: '8.50', montoCoincide: true });
+
+    const accion = (nombre: string, cuerpo = {}) => con(http().post(`/api/v1/pagos/${pago.id}/${nombre}`), vendedor).send(cuerpo);
+    const avanzar = (estado: string) => con(http().post(`/api/v1/pedidos/${pedido.id}/avanzar`), vendedor).send({ estado });
+    const confirmado = (await accion('confirmar', { verificado: true }).expect(200)).body as { pedido: CuerpoPedido; pago: CuerpoPago };
+    expect([confirmado.pedido.estado, confirmado.pago.porCobrar]).toEqual(['PAGO_CONFIRMADO', true]);
+    await avanzar('CONFIRMADO').expect(200);
+    await avanzar('PREPARADO').expect(200);
+    await avanzar('ENTREGADO').expect(409);
+    await accion('cobrar-efectivo').expect(200);
+    await avanzar('ENTREGADO').expect(200);
+  });
+
+  it('D-197 / D-198: la encomienda se paga aparte y no admite todo en efectivo', async () => {
+    const pedido = await pedir(ana, crema, 2, { tipo: 'ENCOMIENDA', destino: 'Loja' });
+    expect(pedido.total).toBe('19.00');
+    const efectivo = con(http().post(`/api/v1/pedidos/${pedido.id}/metodo-pago`), ana).send({ idCambio: randomUUID(), metodo: 'EFECTIVO' });
+    expect(((await efectivo.expect(409)).body as { codigo: string }).codigo).toBe('EFECTIVO_ENCOMIENDA');
+    const anotar = (sesion: Sesion, costo: string | null) =>
+      con(http().put(`/api/v1/pedidos/${pedido.id}/costo-encomienda`), sesion).send({ costo });
+    await anotar(ana, '4.50').expect(403);
+    await anotar(vendedor, '0').expect(400);
+    expect((await anotar(vendedor, '4.50').expect(200)).body).toMatchObject({ total: '19.00', entrega: { costoEncomienda: '4.50' } });
+    expect((await anotar(vendedor, null).expect(200)).body).toMatchObject({ entrega: { costoEncomienda: null } });
   });
 
   it('CA-21 / RN-17: el Vendedor avanza en orden hasta Entregado; sin pago no hay Confirmado', async () => {

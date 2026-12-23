@@ -8,7 +8,7 @@ import type { AvisoPrivacidad } from '../../dominio/aviso-privacidad.js';
  * los registros nuevos deben aceptar la versión vigente.
  */
 export const AVISO_PRIVACIDAD_VIGENTE: AvisoPrivacidad = Object.freeze({
-  version: '2026-12-4',
+  version: '2026-12-5',
   titulo: 'Aviso de privacidad de CatálogoStock',
   vigenteDesde: new Date('2026-12-22T00:00:00-05:00'),
   contenido: `PROVISIONAL – revisar antes de publicar
@@ -27,7 +27,8 @@ El responsable de tus datos es la persona vendedora que administra esta tienda e
 - **Ingreso con Google, solo si lo eliges:** tu nombre, tu correo y el identificador de tu cuenta de Google. No recibimos tu contraseña de Google.
 - **Tus pedidos:** productos, cantidades, precios, estados, fechas y la nota que escribas.
 - **Datos de quien recibe:** si tu pedido es para otra persona, su nombre, celular y ciudad. Pide su permiso antes de escribirlos.
-- **Tus pagos:** si pagas por transferencia o en efectivo, y los comprobantes que subas. El servidor lee el texto de la imagen de forma automática solo para avisar si no parece un comprobante o si ya se usó; no guarda ese texto y la decisión es de la persona vendedora. Nunca guardamos números de tarjeta, códigos de seguridad ni claves bancarias.
+- **Cómo recibes tu pedido:** si lo retiras, si va por delivery (tu dirección, si la escribes) o por encomienda (la ciudad de destino y el transporte que prefieras). Si prefieres enviar tu ubicación, lo haces tú por WhatsApp: CatálogoStock no la guarda.
+- **Tus pagos:** si pagas por transferencia, en efectivo o una parte de cada forma, y los comprobantes que subas. El servidor lee el texto de la imagen de forma automática solo para avisar si no parece un comprobante o si ya se usó; no guarda ese texto y la decisión es de la persona vendedora. Nunca guardamos números de tarjeta, códigos de seguridad ni claves bancarias.
 - **Registro de actividad:** guardamos las acciones importantes de la cuenta (registro, inicio y cierre de sesión). Si alguien intenta iniciar sesión sin éxito o pide un código de seguridad, guardamos el correo que escribió, aunque no exista una cuenta con ese correo, para detectar intentos de acceso indebidos. Nunca guardamos la clave intentada.
 
 ## 3. Para qué usamos tus datos
@@ -51,7 +52,7 @@ Los servidores de estos servicios pueden estar fuera del Ecuador.
 
 ## 5. Cuánto tiempo conservamos tus datos
 
-Tus datos se conservan mientras tu cuenta esté activa. Tienes 30 días desde el registro para verificar tu correo; si no lo verificas, la cuenta se elimina automáticamente. Si eliminas tu cuenta, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de actividad. De tus pedidos se borran la nota y los datos de quien recibe; los productos, los montos y las fechas se conservan para la contabilidad de la tienda.
+Tus datos se conservan mientras tu cuenta esté activa. Tienes 30 días desde el registro para verificar tu correo; si no lo verificas, la cuenta se elimina automáticamente. Si eliminas tu cuenta, tus datos personales se anonimizan de forma irreversible, también tu correo en el registro de actividad. De tus pedidos se borran la nota, los datos de quien recibe y la dirección o el destino de entrega; los productos, los montos y las fechas se conservan para la contabilidad de la tienda.
 
 Además, cada día borramos automáticamente:
 

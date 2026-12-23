@@ -14,6 +14,7 @@ import { Check, Column, Entity, ForeignKey, PrimaryColumn } from 'typeorm';
 @ForeignKey('usuarios', ['idUsuario'], ['id'], {
   name: 'fk_perfiles_vendedor_usuario',
 })
+@Check('ck_perfiles_vendedor_costo_delivery', 'costo_delivery >= 0')
 @Check('ck_perfiles_vendedor_whatsapp', `whatsapp ~ '^\\+5939[0-9]{8}$'`)
 export class PerfilVendedorOrmEntity {
   @PrimaryColumn({
@@ -34,6 +35,10 @@ export class PerfilVendedorOrmEntity {
 
   @Column({ type: 'varchar', length: 13 })
   whatsapp: string;
+
+  /** D-195. Migración AgregarEntregaYPagoMixto. */
+  @Column({ name: 'costo_delivery', type: 'numeric', precision: 4, scale: 2, default: () => '1.5' })
+  costoDelivery: string;
 
   @Column({
     name: 'actualizado_en',

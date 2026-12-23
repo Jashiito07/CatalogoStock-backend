@@ -1,6 +1,7 @@
 import type { Pagina } from '../../../../compartido/dominio/paginacion.js';
 import type { ConflictoConPedido } from '../../aplicacion/puertos/pedidos.puertos.js';
 import type { PedidoConCliente } from '../../aplicacion/casos-uso/consultar-pedidos.caso-uso.js';
+import type { TipoEntrega } from '../../dominio/entrega.js';
 import type { EstadoPedido } from '../../dominio/estado-pedido.js';
 import {
   type Destinatario,
@@ -34,6 +35,16 @@ export interface RespuestaLinea {
   descuentoPromocion: string;
 }
 
+export interface RespuestaEntrega {
+  tipo: TipoEntrega;
+  direccion: string | null;
+  ubicacionPorWhatsapp: boolean;
+  destino: string | null;
+  transporte: string | null;
+  /** D-197: se paga aparte; no está en `total`. */
+  costoEncomienda: string | null;
+}
+
 export interface RespuestaPedido {
   id: string;
   numero: string;
@@ -42,6 +53,8 @@ export interface RespuestaPedido {
   nota: string | null;
   /** D-184: quién recibe si es para otra persona, o `null`. */
   destinatario: Destinatario | null;
+  /** D-195: cómo lo recibe, o `null` en los pedidos anteriores. */
+  entrega: RespuestaEntrega | null;
   notaRevision: string | null;
   subtotalInmediata: string;
   subtotalEncargo: string;
@@ -53,7 +66,9 @@ export interface RespuestaPedido {
   premioFidelidad: boolean;
   /** FID (D-100): descuento del premio («0.00» si no usa ninguno). */
   descuentoFidelidad: string;
-  /** Lo que paga el Cliente: `subtotal - descuentoPromociones - descuentoFidelidad`. */
+  /** D-195: lo que suma el delivery («0.00» si no hay). */
+  costoEnvio: string;
+  /** Lo que paga el Cliente: `subtotal - descuentoPromociones - descuentoFidelidad + costoEnvio`. */
   total: string;
   creadoEnDispositivo: string;
   creadoEn: string;
@@ -92,6 +107,19 @@ export function aLinea(linea: LineaPedido): RespuestaLinea {
   };
 }
 
+function aEntrega(entrega: Pedido['entrega']): RespuestaEntrega | null {
+  return entrega === null
+    ? null
+    : {
+        tipo: entrega.tipo,
+        direccion: entrega.direccion,
+        ubicacionPorWhatsapp: entrega.ubicacionPorWhatsapp,
+        destino: entrega.destino,
+        transporte: entrega.transporte,
+        costoEncomienda: entrega.costoEncomienda?.aTexto() ?? null,
+      };
+}
+
 export function aRespuestaPedido(
   pedido: Pedido,
   cliente?: { id: string; nombre: string | null; telefono?: string | null },
@@ -103,6 +131,7 @@ export function aRespuestaPedido(
     enRevision: pedido.enRevision,
     nota: pedido.nota,
     destinatario: pedido.destinatario,
+    entrega: aEntrega(pedido.entrega),
     notaRevision: pedido.notaRevision,
     subtotalInmediata: pedido.subtotalInmediata.aTexto(),
     subtotalEncargo: pedido.subtotalEncargo.aTexto(),
@@ -110,6 +139,7 @@ export function aRespuestaPedido(
     descuentoPromociones: pedido.descuentoPromociones.aTexto(),
     premioFidelidad: pedido.idPremioFidelidad !== null,
     descuentoFidelidad: pedido.descuentoFidelidad.aTexto(),
+    costoEnvio: pedido.costoEnvio.aTexto(),
     total: pedido.total.aTexto(),
     creadoEnDispositivo: pedido.creadoEnDispositivo.toISOString(),
     creadoEn: pedido.creadoEn.toISOString(),

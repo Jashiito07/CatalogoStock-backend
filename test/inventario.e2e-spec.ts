@@ -10,7 +10,7 @@ import { revertirHasta } from './preparacion/migraciones.js';
  */
 
 const RUTA = '/api/v1/inventario';
-const VERSION_AVISO = '2026-12-4';
+const VERSION_AVISO = '2026-12-5';
 const CLAVE = 'Catalogo2026';
 const CLAVE_VENDEDOR = 'Vendedor2026';
 const CORREO_VENDEDOR = 'vendedor.inventario@ejemplo.test';

@@ -46,7 +46,11 @@ export class CuentaBancariaOrmEntity {
 @ForeignKey('usuarios', ['cobradoPor'], ['id'], { name: 'fk_pagos_cobrado_por' })
 @Index('ix_pagos_pedido', ['idPedido', 'creadoEn'])
 @Index('ix_pagos_huella', ['idVendedor', 'huellaComprobante'])
-@Check('ck_pagos_metodo', "metodo IN ('TRANSFERENCIA', 'EFECTIVO')")
+@Check('ck_pagos_metodo', "metodo IN ('TRANSFERENCIA', 'EFECTIVO', 'MIXTO')")
+@Check(
+  'ck_pagos_monto_efectivo',
+  "(metodo = 'MIXTO') = (monto_efectivo IS NOT NULL) AND (monto_efectivo IS NULL OR monto_efectivo > 0)",
+)
 @Check('ck_pagos_estado', "estado IN ('EN_REVISION', 'CONFIRMADO', 'RECHAZADO')")
 @Check('ck_pagos_monto', 'monto > 0')
 @Check('ck_pagos_tipo_comprobante', "tipo_comprobante IN ('image/jpeg', 'image/png', 'application/pdf')")
@@ -60,12 +64,12 @@ export class CuentaBancariaOrmEntity {
 )
 @Check(
   'ck_pagos_comprobante',
-  "(metodo = 'TRANSFERENCIA') = (archivo_comprobante IS NOT NULL) AND (archivo_comprobante IS NULL) = (tipo_comprobante IS NULL) AND (archivo_comprobante IS NULL) = (tamanio_comprobante IS NULL)",
+  "(metodo <> 'EFECTIVO') = (archivo_comprobante IS NOT NULL) AND (archivo_comprobante IS NULL) = (tipo_comprobante IS NULL) AND (archivo_comprobante IS NULL) = (tamanio_comprobante IS NULL)",
 )
 @Check('ck_pagos_lectura', "lectura IS NULL OR lectura IN ('PARECE', 'NO_PARECE', 'SIN_LEER')")
 @Check(
   'ck_pagos_cobro',
-  "(cobrado_en IS NULL) = (cobrado_por IS NULL) AND (cobrado_en IS NULL OR (metodo = 'EFECTIVO' AND estado = 'CONFIRMADO'))",
+  "(cobrado_en IS NULL) = (cobrado_por IS NULL) AND (cobrado_en IS NULL OR (metodo <> 'TRANSFERENCIA' AND estado = 'CONFIRMADO'))",
 )
 export class PagoOrmEntity {
   @PrimaryColumn({ type: 'uuid', primaryKeyConstraintName: 'pk_pagos' })
@@ -91,6 +95,10 @@ export class PagoOrmEntity {
 
   @Column({ type: 'numeric', precision: 7, scale: 2 })
   monto: string;
+
+  /** D-196: el resto en efectivo; solo en MIXTO. Migración AgregarEntregaYPagoMixto. */
+  @Column({ name: 'monto_efectivo', type: 'numeric', precision: 9, scale: 2, nullable: true })
+  montoEfectivo: string | null;
 
   @Column({ name: 'total_pedido', type: 'numeric', precision: 9, scale: 2 })
   totalPedido: string;
