@@ -2,8 +2,11 @@ import type { GeneradorId } from '../../../../compartido/aplicacion/generador-id
 import type { Reloj } from '../../../../compartido/aplicacion/reloj.puerto.js';
 import type { UnidadDeTrabajo } from '../../../../compartido/aplicacion/unidad-trabajo.puerto.js';
 import type { ServicioAuditoria } from '../../../auditoria/index.js';
-import { ProductoNoEncontradoError } from '../../dominio/errores-inventario.js';
-import { Existencia } from '../../dominio/existencia.js';
+import {
+  ProductoNoEncontradoError,
+  StockCambiadoError,
+} from '../../dominio/errores-inventario.js';
+import { Existencia, validarCantidadVista } from '../../dominio/existencia.js';
 import type {
   CatalogoProductos,
   DirectorioMarcasInventario,
@@ -20,6 +23,8 @@ export interface DatosAjustarStock {
   idVendedor: string;
   idProducto: string;
   cantidad: unknown;
+  /** La que veía al ajustar (`null`: sin registrar). Sin ella no se comprueba. */
+  cantidadVista?: unknown;
   motivo: unknown;
   nota?: unknown;
 }
@@ -32,7 +37,9 @@ export interface DatosAjustarStock {
  * 2. guarda el movimiento;
  * 3. recalcula la disponibilidad mediante `productos` (D-47, D-74);
  * 4. registra `INVENTARIO_AJUSTADO` (sin la nota).
- * Si la cantidad no cambia, no escribe ni registra nada.
+ * Si la cantidad no cambia, no escribe ni registra nada. Si el stock ya no es el
+ * que veía el Vendedor, responde 409 `STOCK_CAMBIADO` para no borrar una reserva
+ * reciente (PAN-01).
  */
 export class AjustarStockCasoUso {
   constructor(
@@ -56,6 +63,11 @@ export class AjustarStockCasoUso {
         throw new ProductoNoEncontradoError();
       }
       const anterior = await this.existencias.buscar(idProducto);
+      const vista = validarCantidadVista(datos.cantidadVista);
+      const actual = anterior?.cantidad ?? null;
+      if (vista !== undefined && vista !== actual) {
+        throw new StockCambiadoError(actual);
+      }
       const ahora = this.reloj.ahora();
       const resultado = Existencia.ajustar(anterior, {
         idMovimiento: this.generadorId.generar(),
