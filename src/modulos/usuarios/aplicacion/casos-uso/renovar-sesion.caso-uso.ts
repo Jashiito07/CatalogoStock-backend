@@ -21,9 +21,11 @@ import type { UsuarioRepositorio } from '../puertos/usuario.repositorio.js';
  *   nueva conserva el usuario, el canal y la familia.
  * - Token inexistente, vencido o revocado, o cuenta inactiva → 401
  *   `TOKEN_INVALIDO`.
- * - **Reutilización:** si llega un token ya rotado (o dos solicitudes usan el
- *   mismo token a la vez), se revoca toda la familia y se responde 401
- *   `TOKEN_INVALIDO`; el usuario debe volver a iniciar sesión. La revocación
+ * - **Corte de internet (D-202):** un token rotado hace 60 segundos o menos se
+ *   acepta una sola vez si el que lo reemplazó sigue sin usarse: la respuesta
+ *   se perdió o llegaron dos solicitudes a la vez. El reemplazo se rota.
+ * - **Reutilización:** en cualquier otro caso, si llega un token ya rotado se
+ *   revoca toda la familia y se responde 401 `TOKEN_INVALIDO`; el usuario debe volver a iniciar sesión. La revocación
  *   se confirma siempre; `SESION_REUTILIZACION_DETECTADA` se registra
  *   después y sin interrumpir (decisión del usuario, 1.5).
  */
@@ -41,23 +43,28 @@ export class RenovarSesionCasoUso {
 
   async ejecutar(tokenRenovacion: string): Promise<SesionEmitida> {
     const ahora = this.reloj.ahora();
-    const actual = await this.sesiones.buscarPorHashToken(
-      this.generadorToken.calcularHash(tokenRenovacion),
-    );
-    if (actual === null) {
+    const hashToken = this.generadorToken.calcularHash(tokenRenovacion);
+    // Segundo intento: otra solicitud rotó la misma sesión un instante antes; se vuelve a leer y
+    // se aplica la tolerancia de D-202.
+    const emitida =
+      (await this.intentarRenovar(hashToken, ahora)) ??
+      (await this.intentarRenovar(hashToken, ahora));
+    if (emitida === null) {
       throw new TokenRenovacionInvalidoError();
     }
+    return emitida;
+  }
 
-    const estado = actual.estadoEn(ahora);
-    if (estado === 'REVOCADA') {
-      if (actual.fueRotada()) {
-        await this.revocarPorReutilizacion(actual, ahora);
-      }
+  /** Devuelve `null` si otra solicitud rotó la sesión entre la lectura y la escritura. */
+  private async intentarRenovar(
+    hashToken: string,
+    ahora: Date,
+  ): Promise<SesionEmitida | null> {
+    const presentada = await this.sesiones.buscarPorHashToken(hashToken);
+    if (presentada === null) {
       throw new TokenRenovacionInvalidoError();
     }
-    if (estado === 'VENCIDA') {
-      throw new TokenRenovacionInvalidoError();
-    }
+    const actual = await this.sesionPorRotar(presentada, ahora);
 
     const usuario = await this.usuarios.buscarPorId(actual.idUsuario);
     if (
@@ -76,9 +83,7 @@ export class RenovarSesionCasoUso {
       vidaDias: this.configuracion.vidaRenovacionDias,
     });
     if (!(await this.sesiones.guardarRotacion(actual, siguiente))) {
-      // Otra solicitud rotó este mismo token un instante antes.
-      await this.revocarPorReutilizacion(actual, ahora);
-      throw new TokenRenovacionInvalidoError();
+      return null;
     }
 
     const acceso = await this.emisorAcceso.emitir(
@@ -86,6 +91,29 @@ export class RenovarSesionCasoUso {
       ahora,
     );
     return componerSesionEmitida(acceso, nuevoToken, siguiente, usuario);
+  }
+
+  /**
+   * La sesión que se debe rotar: la presentada si está vigente, o su reemplazo sin usar si se
+   * rotó hace poco (D-202). Si no, rechaza y, ante una reutilización, revoca la familia (D-09).
+   */
+  private async sesionPorRotar(
+    presentada: Sesion,
+    ahora: Date,
+  ): Promise<Sesion> {
+    if (presentada.estadoEn(ahora) === 'VIGENTE') {
+      return presentada;
+    }
+    if (presentada.fueRotadaHacePoco(ahora)) {
+      const reemplazo = await this.sesiones.buscarReemplazo(presentada);
+      if (reemplazo?.estadoEn(ahora) === 'VIGENTE') {
+        return reemplazo;
+      }
+    }
+    if (presentada.fueRotada()) {
+      await this.revocarPorReutilizacion(presentada, ahora);
+    }
+    throw new TokenRenovacionInvalidoError();
   }
 
   private async revocarPorReutilizacion(
