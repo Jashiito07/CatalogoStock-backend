@@ -14,6 +14,7 @@ import { OyentesCancelacion, PedidosModule, PedidosServicio } from '../pedidos/i
 import { UsuariosModule } from '../usuarios/index.js';
 import { CuentasBancariasCasoUso } from './aplicacion/casos-uso/cuentas-bancarias.caso-uso.js';
 import { PagosCasoUso } from './aplicacion/casos-uso/pagos.caso-uso.js';
+import { PagosServicio } from './aplicacion/pagos.servicio.js';
 import {
   ALMACEN_COMPROBANTES,
   type AlmacenComprobantes,
@@ -45,7 +46,14 @@ import { PagosController } from './presentacion/http/pagos.controller.js';
     UsuariosModule,
   ],
   controllers: [PagosController],
+  // D-200: el informe de ventas pregunta aquí cómo se pagó cada pedido.
+  exports: [PagosServicio],
   providers: [
+    {
+      provide: PagosServicio,
+      inject: [PAGO_REPOSITORIO],
+      useFactory: (pagos: PagoRepositorio) => new PagosServicio(pagos),
+    },
     { provide: CUENTAS_BANCARIAS_REPOSITORIO, useClass: CuentasBancariasRepositorioTypeorm },
     { provide: PAGO_REPOSITORIO, useClass: PagoRepositorioTypeorm },
     { provide: PEDIDOS_PARA_PAGOS, useExisting: PedidosServicio },

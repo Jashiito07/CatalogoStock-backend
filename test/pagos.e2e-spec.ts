@@ -56,6 +56,12 @@ interface CuerpoPago {
   comprobante: { tipo: string; tamanioBytes: number };
 }
 
+interface CuerpoInforme {
+  resumen: { pedidos: number; ventas: string; delivery: string };
+  cobrado: { transferencia: string; efectivo: string };
+  marcas: { marca: string | null }[];
+}
+
 /** Hoy en Ecuador (UTC−5), `AAAA-MM-DD`. */
 function hoyEnEcuador(): string {
   return new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -435,6 +441,8 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
 
   it('D-195 / D-196: delivery dentro del total y pago mixto de punta a punta', async () => {
     await guardarCuentas([CUENTA]).expect(200);
+    const informe = async () => (await con(http().get('/api/v1/informes/ventas'), vendedor).expect(200)).body as CuerpoInforme;
+    const antes = await informe();
     const pedido = await pedir(ana, crema, 2, { tipo: 'DELIVERY', direccion: 'Calle Olmedo 12', ubicacionPorWhatsapp: false });
     expect(pedido).toMatchObject({ total: '20.50', costoEnvio: '1.50', entrega: { tipo: 'DELIVERY', direccion: 'Calle Olmedo 12' } });
     await elegir(ana, pedido.id).expect(200);
@@ -450,7 +458,19 @@ describe('Pagos (e2e): F7, RF-PAG-01 a RF-PAG-06 y RF-PED-06', () => {
     await avanzar('PREPARADO').expect(200);
     await avanzar('ENTREGADO').expect(409);
     await accion('cobrar-efectivo').expect(200);
+    expect((await informe()).resumen.pedidos).toBe(antes.resumen.pedidos);
     await avanzar('ENTREGADO').expect(200);
+
+    // D-200: cuenta al entregarse, con el delivery aparte, la marca del producto y el pago mixto repartido.
+    const despues = await informe();
+    const suben = (de: (i: CuerpoInforme) => string) => (Number(de(despues)) - Number(de(antes))).toFixed(2);
+    expect(despues.resumen.pedidos - antes.resumen.pedidos).toBe(1);
+    expect([suben((i) => i.resumen.ventas), suben((i) => i.resumen.delivery)]).toEqual(['19.00', '1.50']);
+    expect([suben((i) => i.cobrado.transferencia), suben((i) => i.cobrado.efectivo)]).toEqual(['12.00', '8.50']);
+    expect(despues.marcas.every((m) => m.marca !== null)).toBe(true);
+    await con(http().get('/api/v1/informes/ventas'), ana).expect(403);
+    await http().get('/api/v1/informes/ventas').expect(401);
+    await con(http().get('/api/v1/informes/ventas?mes=2099-01'), vendedor).expect(400);
   });
 
   it('D-197 / D-198: la encomienda se paga aparte y no admite todo en efectivo', async () => {

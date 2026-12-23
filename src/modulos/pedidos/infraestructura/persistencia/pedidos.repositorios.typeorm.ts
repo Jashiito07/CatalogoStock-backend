@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { In, IsNull, type Repository } from 'typeorm';
+import { And, In, IsNull, LessThan, MoreThanOrEqual, Not, type Repository } from 'typeorm';
 import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { desplazamiento, type Pagina, type Paginacion } from '../../../../compartido/dominio/paginacion.js';
@@ -68,6 +68,7 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
       fila.canceladoPor !== null && fila.canceladoEn !== null
         ? { por: fila.canceladoPor as CanceladoPor, motivo: fila.motivoCancelacion, en: fila.canceladoEn }
         : null,
+    entregadoEn: fila.entregadoEn,
     idPremioFidelidad: fila.idPremioFidelidad,
     lineas: lineas
       .toSorted((a, b) => a.posicion - b.posicion)
@@ -78,6 +79,7 @@ function aDominio(fila: PedidoOrmEntity, lineas: readonly LineaPedidoOrmEntity[]
           tipo: l.tipo as TipoLinea,
           productoId: l.idProducto,
           catalogoId: l.idCatalogo,
+          marcaId: l.idMarca,
           codigos: l.codigos === null ? [] : l.codigos.split('+'),
           nombre: l.nombre,
           regalo: l.regalo,
@@ -145,6 +147,7 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
         canceladoPor: pedido.cancelacion?.por ?? null,
         motivoCancelacion: pedido.cancelacion?.motivo ?? null,
         canceladoEn: pedido.cancelacion?.en ?? null,
+        entregadoEn: pedido.entregadoEn,
         idPremioFidelidad: pedido.idPremioFidelidad,
         descuentoFidelidad: pedido.descuentoFidelidad.aTexto(),
       }),
@@ -159,6 +162,7 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
           tipo: l.tipo,
           idProducto: l.productoId,
           idCatalogo: l.catalogoId,
+          idMarca: l.marcaId ?? null,
           codigos: l.tipo === 'ENCARGO' ? l.codigos.join('+') : null,
           nombre: l.nombre,
           regalo: l.regalo ?? null,
@@ -198,6 +202,28 @@ export class PedidoRepositorioTypeorm implements PedidoRepositorio {
       },
     );
     await this.pedidos.update({ idCliente, canceladoPor: 'CLIENTE' }, { motivoCancelacion: null });
+  }
+
+  async entregadosEntre(idVendedor: string, desde: Date, hasta: Date): Promise<Pedido[]> {
+    const filas = await this.pedidos.find({
+      where: { idVendedor, estado: 'ENTREGADO', entregadoEn: And(MoreThanOrEqual(desde), LessThan(hasta)) },
+      order: { entregadoEn: 'ASC', numero: 'ASC' },
+    });
+    const lineas = new Map<string, LineaPedidoOrmEntity[]>(filas.map((f) => [f.id, []]));
+    if (filas.length > 0) {
+      for (const linea of await this.lineas.findBy({ idPedido: In([...lineas.keys()]) })) {
+        lineas.get(linea.idPedido)?.push(linea);
+      }
+    }
+    return filas.map((f) => aDominio(f, lineas.get(f.id) ?? []));
+  }
+
+  async primeraEntrega(idVendedor: string): Promise<Date | null> {
+    const fila = await this.pedidos.findOne({
+      where: { idVendedor, entregadoEn: Not(IsNull()) },
+      order: { entregadoEn: 'ASC' },
+    });
+    return fila?.entregadoEn ?? null;
   }
 
   async listar(filtro: FiltroPedidos, paginacion: Paginacion): Promise<Pagina<Pedido>> {
