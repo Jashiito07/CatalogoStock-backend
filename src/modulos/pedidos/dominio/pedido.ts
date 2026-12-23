@@ -268,6 +268,8 @@ export interface LineaPedido {
   readonly porcentajePromocion: number;
   /** D-173: `true` en pedidos anteriores al 21-12-2026: descuentan una de cada par y no solo la 2.ª unidad. */
   readonly promocionPorPares?: boolean;
+  /** D-200: marca del producto al recibir el pedido; ausente o `null` si no se conoce. */
+  readonly marcaId?: string | null;
 }
 
 /** BE-05: la línea quedó señalada por algo que antes no tenía, o le faltan más unidades que antes. */
@@ -369,6 +371,8 @@ export interface DatosPedido {
   creadoEn: Date;
   actualizadoEn: Date;
   cancelacion: Cancelacion | null;
+  /** D-200: cuándo pasó a Entregado; `null` o ausente si todavía no. */
+  entregadoEn?: Date | null;
   lineas: LineaPedido[];
   /** FID (D-99): premio de fidelidad que usa este pedido; `null` si no usa ninguno. */
   idPremioFidelidad: string | null;
@@ -452,6 +456,9 @@ export class Pedido {
   }
   get cancelacion(): Cancelacion | null {
     return this.datos.cancelacion;
+  }
+  get entregadoEn(): Date | null {
+    return this.datos.entregadoEn ?? null;
   }
   get lineas(): readonly LineaPedido[] {
     return this.datos.lineas;
@@ -556,7 +563,12 @@ export class Pedido {
     if (hacia !== 'PAGO_CONFIRMADO' && hacia !== 'PAGO_RECHAZADO') {
       this.exigirConPrecio(responsable === 'CLIENTE');
     }
-    return Pedido.reconstituir({ ...this.datos, estado: hacia, actualizadoEn: ahora });
+    return Pedido.reconstituir({
+      ...this.datos,
+      estado: hacia,
+      entregadoEn: hacia === 'ENTREGADO' ? ahora : null,
+      actualizadoEn: ahora,
+    });
   }
 
   /** D-185: el Cliente ve que su Vendedor lo revisa; el Vendedor, qué producto debe quitar o cambiar. */

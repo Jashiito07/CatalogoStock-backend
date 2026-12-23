@@ -24,6 +24,10 @@ export interface PedidoRepositorio {
    * recibe (D-184), dónde (D-195) y el motivo si canceló él. Productos, montos, estados y fechas se conservan.
    */
   borrarDatosPersonales(idCliente: string): Promise<void>;
+  /** D-200: los que pasaron a Entregado desde `desde` y antes de `hasta`, con sus líneas. */
+  entregadosEntre(idVendedor: string, desde: Date, hasta: Date): Promise<Pedido[]>;
+  /** D-200: la primera entrega del Vendedor; `null` si aún no entrega ninguno. */
+  primeraEntrega(idVendedor: string): Promise<Date | null>;
   /** Del más nuevo al más viejo. */
   listar(filtro: FiltroPedidos, paginacion: Paginacion): Promise<Pagina<Pedido>>;
 }
@@ -112,7 +116,7 @@ export interface CatalogosParaPedidos {
   codigosParaPedido(
     catalogoId: string,
     codigos: readonly string[],
-  ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null>;
+  ): Promise<{ idVendedor: string; marcaId?: string; codigos: CodigoParaPedido[] } | null>;
   /**
    * D-185: los códigos en el catálogo **vigente hoy** de la misma marca y vendedor que `catalogoId`, aunque
    * ese ya esté archivado; `null` si no hay uno disponible.
@@ -120,7 +124,7 @@ export interface CatalogosParaPedidos {
   codigosVigentes(
     catalogoId: string,
     codigos: readonly string[],
-  ): Promise<{ catalogoId: string; idVendedor: string; codigos: CodigoParaPedido[] } | null>;
+  ): Promise<{ catalogoId: string; idVendedor: string; marcaId?: string; codigos: CodigoParaPedido[] } | null>;
 }
 export const CATALOGOS_PARA_PEDIDOS = Symbol('CATALOGOS_PARA_PEDIDOS');
 

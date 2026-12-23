@@ -70,21 +70,28 @@ export class CatalogosModuloCatalogos implements CatalogosParaPedidos {
   async codigosParaPedido(
     catalogoId: string,
     codigos: readonly string[],
-  ): Promise<{ idVendedor: string; codigos: CodigoParaPedido[] } | null> {
+  ): Promise<{ idVendedor: string; marcaId: string; codigos: CodigoParaPedido[] } | null> {
     const encontrado = await this.catalogos.codigosParaPedido(catalogoId, codigos);
-    return encontrado === null ? null : { idVendedor: encontrado.idVendedor, codigos: this.aCodigos(encontrado.codigos) };
+    return encontrado === null
+      ? null
+      : {
+          idVendedor: encontrado.idVendedor,
+          marcaId: encontrado.marcaId,
+          codigos: this.aCodigos(encontrado.codigos),
+        };
   }
 
   async codigosVigentes(
     catalogoId: string,
     codigos: readonly string[],
-  ): Promise<{ catalogoId: string; idVendedor: string; codigos: CodigoParaPedido[] } | null> {
+  ): Promise<{ catalogoId: string; idVendedor: string; marcaId: string; codigos: CodigoParaPedido[] } | null> {
     const encontrado = await this.catalogos.codigosVigentes(catalogoId, codigos);
     return encontrado === null
       ? null
       : {
           catalogoId: encontrado.catalogoId,
           idVendedor: encontrado.idVendedor,
+          marcaId: encontrado.marcaId,
           codigos: this.aCodigos(encontrado.codigos),
         };
   }

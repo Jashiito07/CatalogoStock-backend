@@ -29,6 +29,8 @@ export interface PagoRepositorio {
   buscarPorIdCambio(idCambio: string): Promise<Pago | null>;
   /** Del más nuevo al más viejo (PA-05: se conserva el historial). */
   listarDelPedido(idPedido: string): Promise<Pago[]>;
+  /** D-200: los CONFIRMADOS de esos pedidos, sin orden garantizado. */
+  confirmadosDe(idsPedido: readonly string[]): Promise<Pago[]>;
   /** D-189: las que el Vendedor aún no resuelve, de la más vieja a la más nueva. */
   devolucionesPendientes(idVendedor: string, maximo: number): Promise<Pago[]>;
   /** D-194: el primer pago de **otro** pedido del Vendedor con el mismo archivo; `idCliente` limita a los suyos. */

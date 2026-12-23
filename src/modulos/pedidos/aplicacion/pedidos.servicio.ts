@@ -30,6 +30,16 @@ export class PedidosServicio implements LimpiadorDatosCliente {
     return this.pedidos.bloquearPorId(idPedido);
   }
 
+  /** D-200: ventas del Vendedor en un período (los pedidos que pasaron a Entregado). */
+  entregadosEntre(idVendedor: string, desde: Date, hasta: Date): Promise<Pedido[]> {
+    return this.pedidos.entregadosEntre(idVendedor, desde, hasta);
+  }
+
+  /** D-200: desde cuándo hay ventas; `null` si aún no hay ninguna. */
+  primeraEntrega(idVendedor: string): Promise<Date | null> {
+    return this.pedidos.primeraEntrega(idVendedor);
+  }
+
   /** D-191: Pago en revisión → Confirmado, con la disponibilidad confirmada (RN-17). */
   aceptarEfectivo(actor: ActorAutenticado, idPedido: string): Promise<Pedido> {
     return this.cambios.aceptarEfectivo(actor, idPedido);

@@ -82,6 +82,8 @@ interface LineaResuelta {
   /** D-182: lo que trae gratis según la revista. */
   regalo?: string | null;
   precio: LineaPedido['precioUnitario'];
+  /** D-200: para el informe de ventas. */
+  marcaId: string | null;
   /** Para reservar (solo inmediata con producto válido). */
   producto: ProductoParaPedido | null;
   codigoNoVigente: boolean;
@@ -214,6 +216,7 @@ export class CrearPedidoCasoUso {
           nombre: valido ? producto.nombre : NOMBRE_NO_DISPONIBLE,
           precio: valido ? producto.precio : null,
           producto: valido ? producto : null,
+          marcaId: producto?.marcaId ?? null,
           codigoNoVigente: false,
           esOfertaRevista: false,
         });
@@ -228,6 +231,7 @@ export class CrearPedidoCasoUso {
         regalo: linea?.regalo ?? null,
         precio: linea?.precio ?? null,
         producto: null,
+        marcaId: encontrado?.marcaId ?? null,
         codigoNoVigente: linea === null,
         esOfertaRevista: linea?.esOfertaRevista ?? false,
       });
@@ -292,6 +296,7 @@ export class CrearPedidoCasoUso {
         tipo: entrada.tipo,
         productoId: entrada.tipo === 'INMEDIATA' ? entrada.productoId : null,
         catalogoId: entrada.tipo === 'ENCARGO' ? entrada.catalogoId : null,
+        marcaId: linea.marcaId,
         codigos: entrada.tipo === 'ENCARGO' ? [...entrada.codigos] : [],
         nombre: linea.nombre.slice(0, 200),
         regalo: linea.regalo ?? null,
