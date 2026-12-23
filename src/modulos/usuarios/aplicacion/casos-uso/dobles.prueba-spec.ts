@@ -410,6 +410,16 @@ export class SesionRepositorioEnMemoria implements SesionRepositorio {
     return Promise.resolve(fila ? copiar(fila) : null);
   }
 
+  buscarReemplazo(rotada: Sesion): Promise<Sesion | null> {
+    const fila = this.sesiones.find(
+      (s) =>
+        s.familia === rotada.familia &&
+        s.id !== rotada.id &&
+        s.creadaEn.getTime() === rotada.revocadaEn?.getTime(),
+    );
+    return Promise.resolve(fila ? copiar(fila) : null);
+  }
+
   guardarRotacion(anterior: Sesion, siguiente: Sesion): Promise<boolean> {
     const indice = this.sesiones.findIndex((s) => s.id === anterior.id);
     if (indice < 0 || this.sesiones[indice].revocadaEn !== null) {

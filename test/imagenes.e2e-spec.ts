@@ -8,7 +8,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 
 /**
  * e2e de la subfase 2.4 (RF-PRO-01, CA-02, RNF-03, D-46; contrato de productos,
- * «Endpoints: imágenes» y «Pruebas mínimas») contra `catalogostock_pruebas`
+ * «Endpoints: imágenes» y «Pruebas mínimas») contra `catalogostock_e2e_pruebas`
  * (D-23). Los archivos se escriben en una carpeta TEMPORAL del sistema
  * (`RUTA_ALMACENAMIENTO` de las pruebas), nunca en la de desarrollo. Datos ficticios.
  *

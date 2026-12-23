@@ -3,7 +3,7 @@ import { revertirHasta } from './preparacion/migraciones.js';
 
 /**
  * e2e de las migraciones del contrato cuenta-y-politicas (RF-USU-06, RF-USU-08,
- * D-60) contra `catalogostock_pruebas` (D-23): dryrun sin diferencias, aditivas,
+ * D-60) contra `catalogostock_e2e_pruebas` (D-23): dryrun sin diferencias, aditivas,
  * con `down()`, relleno de `id_vendedor` con el único Vendedor y fallo claro sin
  * Vendedor. Las suites corren una a la vez.
  */

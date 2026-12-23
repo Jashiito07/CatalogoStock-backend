@@ -9,7 +9,7 @@ import {
 
 /**
  * Preparación global de `npm run test:e2e` (D-23). Se ejecuta una vez:
- * 1. Lee la conexión de `.env.pruebas` y aborta si la base no termina en `_pruebas`.
+ * 1. Lee la conexión de `.env.e2e` y aborta si la base no termina en `_e2e_pruebas`.
  * 2. Comprueba con `current_database()` que la conexión es a esa base.
  * 3. Borra el esquema de pruebas y aplica todas las migraciones desde cero,
  *    para que el esquema sea siempre el de las migraciones actuales.
@@ -18,8 +18,8 @@ export default async function prepararBasePruebas(): Promise<void> {
   const variables = leerArchivoPruebas();
   if (variables === null) {
     throw new Error(
-      `Falta ${ARCHIVO_ENTORNO_PRUEBAS}: copie .env.pruebas.example y complete la conexión ` +
-        'a la base catalogostock_pruebas (ver README, «Pruebas e2e»).',
+      `Falta ${ARCHIVO_ENTORNO_PRUEBAS}: copie .env.e2e.example y complete la conexión ` +
+        'a la base catalogostock_e2e_pruebas (ver README, «Pruebas e2e»).',
     );
   }
   const nombre = asegurarBasePruebas(variables.BD_NOMBRE);

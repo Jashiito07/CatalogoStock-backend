@@ -7,7 +7,7 @@ const VENDEDOR = '00000000-0000-4000-8000-0000000000aa';
 
 /**
  * e2e de la migración de los catálogos mensuales (AgregarCodigoProductoYCicloImportacion,
- * D-57) contra `catalogostock_pruebas` (D-23): dryrun sin diferencias, relleno
+ * D-57) contra `catalogostock_e2e_pruebas` (D-23): dryrun sin diferencias, relleno
  * de `codigo` desde el sufijo «Cód. …», índice único parcial, estados de las
  * importaciones existentes y reversión. Las suites corren una a la vez.
  */

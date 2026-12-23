@@ -8,7 +8,7 @@ const MARCA = '00000000-0000-4000-8000-0000000000a1';
 
 /**
  * e2e de la migración RetirarImportacionYCrearCatalogos (D-65) contra
- * `catalogostock_pruebas` (D-23): dryrun sin diferencias, tabla `catalogos`
+ * `catalogostock_e2e_pruebas` (D-23): dryrun sin diferencias, tabla `catalogos`
  * con su índice único parcial, retiro de las tablas de importación, valores
  * nuevos de la bitácora (conservando los de la importación), reversión y
  * reaplicación. Las suites corren una a la vez.

@@ -5,7 +5,7 @@ import { type AppPruebas, crearAppPruebas } from './preparacion/app-pruebas.js';
 /**
  * e2e de la subfase 2.3 (RF-PRO-01 a RF-PRO-05, RF-INV-03, RF-CAT-03, CA-02,
  * CA-04 a CA-07, RNF-03, PA-07; contrato de productos, «Endpoints: productos»
- * y «Pruebas mínimas») contra `catalogostock_pruebas` (D-23). Datos ficticios.
+ * y «Pruebas mínimas») contra `catalogostock_e2e_pruebas` (D-23). Datos ficticios.
  */
 
 const RUTA = '/api/v1/productos';

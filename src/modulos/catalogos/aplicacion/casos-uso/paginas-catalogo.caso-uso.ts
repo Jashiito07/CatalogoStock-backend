@@ -96,10 +96,11 @@ export class GenerarPaginasCatalogoCasoUso {
         await this.catalogos.actualizarPaginas(catalogo.conPaginas('FALLIDA'));
         return { estado: 'FALLIDA', motivo: 'Falta el archivo PDF en el almacenamiento.' };
       }
+      // Se lee apenas se abre: si el archivo falla mientras nadie lo escucha, Node cierra el servidor.
+      const bytes = await aBytes(archivo.contenido);
       await this.almacen.eliminarPaginas(catalogo.carpetaPaginas);
       const { porPagina, actuales } = await this.codigosPorPagina(catalogo.id);
       const cambiados = new Set<string>();
-      const bytes = await aBytes(archivo.contenido);
       const textos = await this.textosDe(bytes);
       const total = await this.renderizador.dibujar(bytes, async (numero, imagenes, pixeles) => {
         for (const [tamanio, contenido] of Object.entries(imagenes) as [TamanioPagina, Uint8Array][]) {

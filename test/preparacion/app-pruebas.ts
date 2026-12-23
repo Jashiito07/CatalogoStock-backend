@@ -68,7 +68,7 @@ export interface OpcionesAppPruebas {
 
 /**
  * Levanta la API completa (AppModule, misma configuración HTTP que
- * producción) contra la base `catalogostock_pruebas` (D-23).
+ * producción) contra la base `catalogostock_e2e_pruebas` (D-23).
  */
 export async function crearAppPruebas(
   opciones: OpcionesAppPruebas = {},

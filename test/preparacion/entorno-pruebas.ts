@@ -6,13 +6,13 @@ import { parseEnv } from 'node:util';
 /**
  * Variables de entorno de las pruebas e2e (D-23).
  *
- * La conexión con PostgreSQL sale **solo** de `.env.pruebas` (local, fuera de
- * Git; ver `.env.pruebas.example`). Nunca se toma de `.env` ni de las
- * variables `BD_*` de la terminal, para que el e2e no pueda apuntar a la base
- * de desarrollo por error. El resto son valores falsos fijos.
+ * La conexión con PostgreSQL sale **solo** de `.env.e2e` (local, fuera de
+ * Git; ver `.env.e2e.example`). Nunca se toma de `.env` ni de las
+ * variables `BD_*` de la terminal, para que el e2e no pueda apuntar por error a
+ * la base de desarrollo ni a la de revisión manual (`.env.pruebas`). El resto son valores falsos fijos.
  */
-export const ARCHIVO_ENTORNO_PRUEBAS = '.env.pruebas';
-export const SUFIJO_BASE_PRUEBAS = '_pruebas';
+export const ARCHIVO_ENTORNO_PRUEBAS = '.env.e2e';
+export const SUFIJO_BASE_PRUEBAS = '_e2e_pruebas';
 
 const VARIABLES_BD = [
   'BD_HOST',
@@ -46,11 +46,11 @@ const VALORES_FIJOS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Sin `.env.pruebas`, BD_NOMBRE queda con un nombre que no existe: las
+ * Sin `.env.e2e`, BD_NOMBRE queda con un nombre que no existe: las
  * pruebas que no usan la base (salud) siguen funcionando y la preparación
  * global explica qué falta.
  */
-const BASE_SIN_CONFIGURAR = 'base_sin_configurar_pruebas';
+const BASE_SIN_CONFIGURAR = 'base_sin_configurar_e2e_pruebas';
 
 export function leerArchivoPruebas(
   raiz: string = process.cwd(),
@@ -87,7 +87,8 @@ export function variablesEntornoPruebas(
 }
 
 /**
- * Aborta si el nombre de la base no termina en `_pruebas` (D-23). Se llama
+ * Aborta si el nombre de la base no termina en `_e2e_pruebas` (D-23,
+ * D-205): así la base donde Jhon revisa (`catalogostock_pruebas`) nunca se vacía. Se llama
  * antes de migrar, antes de limpiar y con el nombre real que devuelve
  * PostgreSQL (`current_database()`).
  */

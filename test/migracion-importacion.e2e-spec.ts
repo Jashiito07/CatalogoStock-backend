@@ -3,7 +3,7 @@ import { revertirHasta } from './preparacion/migraciones.js';
 
 /**
  * e2e de las migraciones de la importación del catálogo (CrearTablasImportacionProducto y
- * AgregarAccionesImportacionAuditoria; D-49) contra `catalogostock_pruebas`
+ * AgregarAccionesImportacionAuditoria; D-49) contra `catalogostock_e2e_pruebas`
  * (D-23): sin diferencias entre entidades y esquema (dryrun) y aplicar →
  * revertir → aplicar. D-65 retiró la importación (RetirarImportacionYCrearCatalogos):
  * con todas las migraciones aplicadas las tablas ya no existen, pero las
