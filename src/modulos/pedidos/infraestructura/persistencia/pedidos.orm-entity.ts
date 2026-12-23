@@ -14,6 +14,8 @@ const ESTADOS =
 @Unique('uq_pedidos_numero', ['numero'])
 @Index('ix_pedidos_cliente', ['idCliente', 'creadoEn'])
 @Index('ix_pedidos_vendedor', ['idVendedor', 'creadoEn'])
+@Index('ix_pedidos_entregados', ['idVendedor', 'entregadoEn'])
+@Check('ck_pedidos_entregado_en', "entregado_en IS NULL OR estado = 'ENTREGADO'")
 @Check('ck_pedidos_estado', `estado IN (${ESTADOS})`)
 @Check(
   'ck_pedidos_cancelacion',
@@ -109,6 +111,10 @@ export class PedidoOrmEntity {
   @Column({ name: 'cancelado_en', type: 'timestamptz', nullable: true })
   canceladoEn: Date | null;
 
+  /** D-200: cuándo pasó a Entregado. Migración AgregarFechaEntregaYMarcaLinea. */
+  @Column({ name: 'entregado_en', type: 'timestamptz', nullable: true })
+  entregadoEn: Date | null;
+
   /** FID (D-126): premio de fidelidad que usa el pedido. Migración: CrearProgramaFidelidad. */
   @Column({ name: 'id_premio_fidelidad', type: 'uuid', nullable: true })
   idPremioFidelidad: string | null;
@@ -121,6 +127,7 @@ export class PedidoOrmEntity {
 /** Tabla `lineas_pedido`: copia del nombre y del precio del servidor al recibir (PA-07). */
 @Entity('lineas_pedido')
 @ForeignKey('pedidos', ['idPedido'], ['id'], { name: 'fk_lineas_pedido_pedido', onDelete: 'CASCADE' })
+@ForeignKey('marcas', ['idMarca'], ['id'], { name: 'fk_lineas_pedido_marca' })
 @Index('ix_lineas_pedido_pedido', ['idPedido', 'posicion'])
 @Check(
   'ck_lineas_pedido_tipo',
@@ -151,6 +158,10 @@ export class LineaPedidoOrmEntity {
 
   @Column({ name: 'id_catalogo', type: 'uuid', nullable: true })
   idCatalogo: string | null;
+
+  /** D-200: copia, porque el catálogo se puede eliminar. */
+  @Column({ name: 'id_marca', type: 'uuid', nullable: true })
+  idMarca: string | null;
 
   /** «4683» o «4683+5104» (SET de combinación, D-111). */
   @Column({ type: 'varchar', length: 41, nullable: true })

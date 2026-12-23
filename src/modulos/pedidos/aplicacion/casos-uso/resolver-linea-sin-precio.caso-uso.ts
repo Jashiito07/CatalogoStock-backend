@@ -92,6 +92,7 @@ export class ResolverLineaSinPrecioCasoUso {
     return {
       ...linea,
       catalogoId: vigente.catalogoId,
+      marcaId: vigente.marcaId ?? linea.marcaId ?? null,
       codigos: [...codigos],
       nombre: encargo.nombre.slice(0, 200),
       regalo: encargo.regalo,

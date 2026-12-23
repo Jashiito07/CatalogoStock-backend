@@ -1,6 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Not, type Repository } from 'typeorm';
+import { In, Not, type Repository } from 'typeorm';
 import { Dinero } from '../../../../compartido/dominio/dinero.js';
 import { repositorioEnCurso } from '../../../../compartido/infraestructura/unidad-trabajo.typeorm.js';
 import type {
@@ -139,6 +139,13 @@ export class PagoRepositorioTypeorm implements PagoRepositorio {
   async buscarPorIdCambio(idCambio: string): Promise<Pago | null> {
     const fila = await this.pagos.findOneBy({ idCambio });
     return fila === null ? null : aDominio(fila);
+  }
+
+  async confirmadosDe(idsPedido: readonly string[]): Promise<Pago[]> {
+    if (idsPedido.length === 0) {
+      return [];
+    }
+    return (await this.pagos.findBy({ idPedido: In([...idsPedido]), estado: 'CONFIRMADO' })).map(aDominio);
   }
 
   async listarDelPedido(idPedido: string): Promise<Pago[]> {
